@@ -1415,31 +1415,6 @@ function advanceTodayReadingSlide(sliderEl){
   if(dotsEl)dotsEl.querySelectorAll('.tl-reading-dot').forEach((el,i)=>el.classList.toggle('on',i===idx));
 }
 
-async function openReportPanel(cacheKey,title){
-  document.getElementById('report-panel-title').innerHTML=`<i class="ti ti-sparkles" aria-hidden="true"></i>${escapeHtml(title)}`;
-  const bodyEl=document.getElementById('report-panel-body');
-  bodyEl.innerHTML='<div class="loading-msg">불러오는 중...</div>';
-  document.getElementById('report-overlay').classList.add('on');
-  const rows=await supaFetch(`ai_cache?cache_key=eq.${cacheKey}&select=content`);
-  const content=rows&&rows[0]&&rows[0].content;
-  if(!content){bodyEl.innerHTML='<div class="empty-msg">내용을 불러오지 못했어요</div>';return;}
-  // monthly_report_ 캐시는 본앱에서 {comment, keywords} JSON으로 저장됨 — 파싱해서 mr-ai-card 스타일로 렌더링.
-  // 그 외(weekly_summary_ 등)는 이미 완성된 HTML 문자열이라 그대로 삽입.
-  if(cacheKey.startsWith('monthly_report_')){
-    try{
-      const report=JSON.parse(content);
-      bodyEl.innerHTML=`<div class="mr-ai-card">
-        <div class="mr-sec-title"><i class="ti ti-sparkles" aria-hidden="true"></i> 이번 달 한눈에</div>
-        <p class="mr-ai-comment">${escapeHtml(report.comment||'')}</p>
-        ${report.keywords&&report.keywords.length?`<div class="mr-tag-cloud">${report.keywords.map(k=>`<span class="mr-tag">${escapeHtml(k)}</span>`).join('')}</div>`:''}
-      </div>`;
-    }catch(e){
-      bodyEl.innerHTML=sanitizeAiHtml(content);
-    }
-  }else{
-    bodyEl.innerHTML=`<div class="mr-ai-comment">${sanitizeAiHtml(content)}</div>`;
-  }
-}
 function closeReportPanel(){
   document.getElementById('report-overlay').classList.remove('on');
 }
@@ -2978,7 +2953,7 @@ async function callClaudeForJsonText(sys,dataContext,cacheKey){
 }
 
 // ══════════════════════════════════════════════════════════
-// 리포트탭 — 월간종합/주간종합/주간습관(챌린지리뷰)/주간메모, 월 단위로 모아보기
+// 리포트탭 — 월간종합/주간 리뷰(2026-11-30 주간종합·습관·메모 통합), 월 단위로 모아보기
 // ══════════════════════════════════════════════════════════
 let _reportMonthDate=new Date();
 let _reportFilter=null;
@@ -3095,14 +3070,11 @@ function _allWeeksOfYear(y){
 async function loadReportsTab(){
   await _syncReadReportsFromServer();
   const filter=_reportFilter;
-  // 필터가 지정돼 있으면(월간종합/주간종합/습관/메모 중 하나 클릭) 해당 섹션만 연간으로 모아보기,
-  // 필터 없음(초기 진입/월 이동 직후)이면 기존처럼 그 달 전체를 보여줌.
+  // 필터가 지정돼 있으면(월간종합/주간 중 하나 클릭) 해당 섹션만 연간으로 모아보기,
+  // 필터 없음(초기 진입/월 이동 직후)이면 그 달 전체를 보여줌.
   document.querySelectorAll('.report-sec').forEach(el=>{
     const sec=el.dataset.sec;
-    const show=!filter
-      ||((filter==='monthly'||filter==='weekly')&&sec==='summary')
-      ||(filter==='habit'&&sec==='habit')
-      ||(filter==='memo'&&sec==='memo');
+    const show=!filter||(filter==='monthly'&&sec==='summary')||(filter==='weekly'&&sec==='weekly');
     el.classList.toggle('hidden',!show);
   });
   const subEl=document.getElementById('report-page-sub');
@@ -3117,98 +3089,82 @@ async function loadReportsTab(){
   }
   _updateSideReportBadge();
 }
+// ── 주간 리뷰 (2026-11-30, 본앱 주간 리뷰 통합과 같은 구성) ──
+// 예전 주간종합(weekly_summary_<일요일>)·습관 리뷰(challenge_review_week:)·메모 리포트(weekly_memo_report_week:)를
+// 주마다 카드 하나로 묶음. 캐시 키는 본앱과 같아 지난 기록도 그대로 나옴.
+function _wrKeysOf(wk){
+  return {memo:'weekly_memo_report_week:'+wk,goal:'challenge_review_week:'+wk,old:'weekly_summary_'+_mondayToSundayDk(wk)};
+}
+// 예전 주간 요약의 fallback(AI 없이 기록만 나열한 버전)은 '지난 형식 요약'으로 보여주지 않음(본앱 _isWeeklyFallback과 동일)
+function _wrIsOldFallback(html){return !!html&&(html.includes('data-wk-fallback')||html.includes('font-weight:600;color:rgba(80,140,200,0.9);">이번 주 기록 요약'));}
+// 여러 주의 세 가지 캐시를 IN 쿼리 한 번으로 받아 주별 {memo,goal,old} 행으로 묶음
+async function _fetchWeeklyReviewRows(weeks){
+  const out={};weeks.forEach(wk=>{out[wk]={};});
+  if(!weeks.length)return out;
+  const keyToWk={};
+  weeks.forEach(wk=>{const k=_wrKeysOf(wk);Object.keys(k).forEach(t=>{keyToWk[k[t]]=[wk,t];});});
+  const keys=Object.keys(keyToWk);
+  const rows=[];
+  for(let i=0;i<keys.length;i+=60){ // URL 길이 제한 대비 나눠서 조회
+    const chunk=keys.slice(i,i+60).map(k=>encodeURIComponent(k)).join(',');
+    const r=await supaFetch(`ai_cache?cache_key=in.(${chunk})&select=cache_key,content,created_at`);
+    if(r)rows.push(...r);
+  }
+  rows.forEach(r=>{
+    const m=keyToWk[r.cache_key];if(!m||!r.content)return;
+    if(m[1]==='old'&&_wrIsOldFallback(r.content))return;
+    out[m[0]][m[1]]=r;
+  });
+  return out;
+}
 async function _loadReportsMonthly(){
   const y=_reportMonthDate.getFullYear(),mo=_reportMonthDate.getMonth();
   document.getElementById('report-page-title').textContent=`${y}년 ${mo+1}월`;
   const weeksInMonth=getReportWeeksOfMonth(y,mo);
   const mk=monthKeyOf(_reportMonthDate);
-
-  const [monthlyRows,...weeklyRowsList]=await Promise.all([
+  const [monthlyRows,wrRows]=await Promise.all([
     supaFetch(`ai_cache?cache_key=eq.monthly_report_${mk}&select=cache_key,content,expires_at,created_at`),
-    ...weeksInMonth.map(wk=>supaFetch(`ai_cache?cache_key=eq.weekly_summary_${_mondayToSundayDk(wk)}&select=cache_key,content,expires_at,created_at`))
+    _fetchWeeklyReviewRows(weeksInMonth)
   ]);
-  const habitRowsList=await Promise.all(weeksInMonth.map(wk=>supaFetch(`ai_cache?cache_key=eq.${encodeURIComponent('challenge_review_week:'+wk)}&select=cache_key,content,expires_at,created_at`)));
-  const memoRowsList=await Promise.all(weeksInMonth.map(wk=>supaFetch(`ai_cache?cache_key=eq.${encodeURIComponent('weekly_memo_report_week:'+wk)}&select=cache_key,content,expires_at,created_at`)));
-
-  renderReportSummaryList(monthlyRows,weeksInMonth,weeklyRowsList,mk,false);
-  renderReportBoxGrid('report-habit-grid',weeksInMonth,habitRowsList,'habit',false);
-  renderReportBoxGrid('report-memo-grid',weeksInMonth,memoRowsList,'memo',false);
+  renderReportSummaryList(monthlyRows,mk);
+  renderWeeklyReviewGrid(weeksInMonth,wrRows,false);
 }
-// filter별로 그 해에 필요한 캐시만 IN 쿼리 1방으로 모아옴 (연간모드 — 콜 수를 최소화)
+// filter별로 그 해에 필요한 캐시만 모아옴 (연간모드)
 async function _loadReportsYearly(filter){
   const y=_reportMonthDate.getFullYear();
   document.getElementById('report-page-title').textContent=`${y}년 전체`;
-  const weeksInYear=_allWeeksOfYear(y);
-
-  if(filter==='weekly'){
-    const sundayKeys=weeksInYear.map(wk=>'weekly_summary_'+_mondayToSundayDk(wk));
-    const rows=sundayKeys.length?await supaFetch(`ai_cache?cache_key=in.(${sundayKeys.join(',')})&select=cache_key,content,expires_at,created_at`):[];
-    const rowsByKey={};(rows||[]).forEach(r=>{rowsByKey[r.cache_key]=r;});
-    const weeklyRowsList=weeksInYear.map(wk=>{const r=rowsByKey['weekly_summary_'+_mondayToSundayDk(wk)];return r?[r]:[];});
-    renderReportSummaryList(null,weeksInYear,weeklyRowsList,null,true);
-  }else if(filter==='monthly'){
+  if(filter==='monthly'){
     const mkKeys=[];for(let mo=0;mo<12;mo++)mkKeys.push(`monthly_report_${y}-${pad(mo+1)}`);
     const rows=await supaFetch(`ai_cache?cache_key=in.(${mkKeys.join(',')})&select=cache_key,content,expires_at,created_at`);
     renderReportMonthlyYearList(rows||[],y);
   }else{
-    // habit / memo — 주차별 캐시를 IN 쿼리 1방으로
-    const prefix=filter==='habit'?'challenge_review_week:':'weekly_memo_report_week:';
-    const keys=weeksInYear.map(wk=>encodeURIComponent(prefix+wk));
-    const rows=keys.length?await supaFetch(`ai_cache?cache_key=in.(${keys.join(',')})&select=cache_key,content,expires_at,created_at`):[];
-    const rowsByKey={};(rows||[]).forEach(r=>{rowsByKey[decodeURIComponent(r.cache_key)]=r;});
-    const rowsList=weeksInYear.map(wk=>{const r=rowsByKey[prefix+wk];return r?[r]:[];});
-    renderReportBoxGrid(filter==='habit'?'report-habit-grid':'report-memo-grid',weeksInYear,rowsList,filter,true);
+    const weeksInYear=_allWeeksOfYear(y);
+    renderWeeklyReviewGrid(weeksInYear,await _fetchWeeklyReviewRows(weeksInYear),true);
   }
 }
-function renderReportSummaryList(monthlyRows,weeksInMonth,weeklyRowsList,mk,isYearly){
+// 종합 리포트 칸 — 그 달 월간종합 리포트(주간은 아래 '주간 리뷰' 칸으로 옮김)
+function renderReportSummaryList(monthlyRows,mk){
   const el=document.getElementById('report-summary-list');
-  const items=[];
-  if(!isYearly){
-    const mkYear=parseInt(mk.slice(0,4),10),mkMonth=parseInt(mk.slice(5,7),10)-1;
-    const monthlyRow=monthlyRows&&monthlyRows[0];
-    // 발행된 종합 리포트(캐시)가 없어도, 그 달이 오늘이거나 이미 지난 달이면 리포트 페이지 자체는 열람 가능
-    // (진행 중인 달은 hero만 "이 달이 끝나면 정리해드려요"로 안내, 나머지 카드는 오늘까지 누계로 정상 표시됨).
-    const now=new Date();
-    const isPastOrCurrentMonth=(mkYear<now.getFullYear())||(mkYear===now.getFullYear()&&mkMonth<=now.getMonth());
-    if(monthlyRow||isPastOrCurrentMonth){
-      const cacheKey=monthlyRow?monthlyRow.cache_key:`monthly_report_${mk}`;
-      const createdAt=monthlyRow?monthlyRow.created_at:null;
-      const read=monthlyRow?_isReportRead(cacheKey,createdAt):true; // 미발행 상태는 "안 읽음" 배지를 굳이 띄우지 않음
-      items.push({cacheKey,createdAt,kind:'monthly',read,year:mkYear,month:mkMonth,
-        icon:'ti-calendar',iconBg:'rgba(255,225,120,0.55)',iconColor:'var(--pal-yellow-border)',
-        title:`${mk.slice(5,7).replace(/^0/,'')}월 월간종합 리포트`,sub:`${mk.slice(0,4)}년 ${mk.slice(5,7).replace(/^0/,'')}월 전체 흐름 정리`});
-    }
-  }
-  // 연간모드에선 "N주차"가 월을 넘나들며 의미 없어지므로 "8월 3주차" 형태로 월 표기를 붙임
-  weeksInMonth.slice().reverse().forEach((wk,i)=>{
-    const idx=weeksInMonth.indexOf(wk);
-    const rows=weeklyRowsList[idx];
-    const row=rows&&rows[0];
-    if(!row)return;
-    const cacheKey=row.cache_key;
-    const read=_isReportRead(cacheKey,row.created_at);
-    const title=isYearly?`${_weekLabelWithMonth(wk,_weekNoInMonth(wk))} 주간종합 리포트`:`${(idx+1)}주차 주간종합 리포트`;
-    items.push({cacheKey,createdAt:row.created_at,kind:'weekly',read,
-      icon:'ti-sparkles',iconBg:'rgba(210,175,225,0.5)',iconColor:'var(--pal-lavender-border)',
-      title,sub:_weekRangeLabel(wk)});
-  });
-  if(!items.length){el.innerHTML=`<div class="empty-msg">${isYearly?'올해 아직 발행된 주간종합 리포트가 없어요':'이 달엔 아직 발행된 종합 리포트가 없어요'}</div>`;return;}
-  el.innerHTML=items.map(it=>{
-    // 월간종합은 팝업이 아니라 전체페이지(아카이브)로, 나머지(주간종합 등)는 기존처럼 팝업으로 연다.
-    const onclick=it.kind==='monthly'
-      ?`openMonthlyReportPage(${it.year},${it.month})`
-      :`openReportFromList('${it.cacheKey}','${escapeHtml(it.title)}','${it.createdAt||''}')`;
-    return `
-    <div class="report-list-item${it.read?' read':''}" data-kind="${it.kind}" onclick="${onclick}">
+  const mkYear=parseInt(mk.slice(0,4),10),mkMonth=parseInt(mk.slice(5,7),10)-1;
+  const monthlyRow=monthlyRows&&monthlyRows[0];
+  // 발행된 종합 리포트(캐시)가 없어도, 그 달이 오늘이거나 이미 지난 달이면 리포트 페이지 자체는 열람 가능
+  // (진행 중인 달은 hero만 "이 달이 끝나면 정리해드려요"로 안내, 나머지 카드는 오늘까지 누계로 정상 표시됨).
+  const now=new Date();
+  const isPastOrCurrentMonth=(mkYear<now.getFullYear())||(mkYear===now.getFullYear()&&mkMonth<=now.getMonth());
+  if(!monthlyRow&&!isPastOrCurrentMonth){el.innerHTML='<div class="empty-msg">이 달엔 아직 발행된 종합 리포트가 없어요</div>';return;}
+  const cacheKey=monthlyRow?monthlyRow.cache_key:`monthly_report_${mk}`;
+  const read=monthlyRow?_isReportRead(cacheKey,monthlyRow.created_at):true; // 미발행 상태는 "안 읽음" 배지를 굳이 띄우지 않음
+  const mNum=mk.slice(5,7).replace(/^0/,'');
+  el.innerHTML=`
+    <div class="report-list-item${read?' read':''}" data-kind="monthly" onclick="openMonthlyReportPage(${mkYear},${mkMonth})">
       <div class="report-list-dot"></div>
-      <div class="report-list-icon" style="background:${it.iconBg};"><i class="ti ${it.icon}" style="color:${it.iconColor};" aria-hidden="true"></i></div>
+      <div class="report-list-icon" style="background:rgba(255,225,120,0.55);"><i class="ti ti-calendar" style="color:var(--pal-yellow-border);" aria-hidden="true"></i></div>
       <div class="report-list-body">
-        <div class="report-list-title">${escapeHtml(it.title)}</div>
-        <div class="report-list-sub">${escapeHtml(it.sub)}</div>
+        <div class="report-list-title">${escapeHtml(mNum+'월 월간종합 리포트')}</div>
+        <div class="report-list-sub">${escapeHtml(mk.slice(0,4)+'년 '+mNum+'월 전체 흐름 정리')}</div>
       </div>
       <i class="ti ti-chevron-right" aria-hidden="true"></i>
     </div>`;
-  }).join('');
 }
 // 월간종합 필터의 연간모드 — 그 해 발행된 월간 리포트만 최신월 순으로 나열
 function renderReportMonthlyYearList(rows,y){
@@ -3239,11 +3195,6 @@ function renderReportMonthlyYearList(rows,y){
       <i class="ti ti-chevron-right" aria-hidden="true"></i>
     </div>`).join('');
 }
-function openReportFromList(cacheKey,title,createdAt){
-  _markReportRead(cacheKey,createdAt||null);
-  openReportPanel(cacheKey,title);
-  loadReportsTab();
-}
 // HTML 문자열에서 첫 굵은글씨(한줄요약) 블록과 나머지 본문을 분리
 function _parseReportPreview(html){
   const div=document.createElement('div');
@@ -3259,81 +3210,129 @@ function _parseReportPreview(html){
   }
   return{headline:null,bodyText:div.textContent||''};
 }
-function _reportBoxCardHtml(wk,row,type,meta,wkLabel){
-  if(!row||!row.content){
-    return `<div class="report-box empty"><div class="report-box-empty-txt">아직 없어요</div></div>`;
-  }
-  const cacheKey=row.cache_key;
-  const read=_isReportRead(cacheKey,row.created_at);
-  const title=`${wkLabel} ${type==='habit'?'습관 리뷰':'메모 리포트'}`;
-  const{headline,bodyText}=_parseReportPreview(row.content);
+// 주간 리뷰 카드 한 장 — 미리보기는 메모 리포트 헤드라인(없으면 목표 돌아보기 → 예전 요약 순)
+function _weeklyReviewCardHtml(wk,r,wkLabel){
+  const rows=[r.memo,r.goal,r.old].filter(Boolean);
+  if(!rows.length)return `<div class="report-box empty"><div class="report-box-empty-txt">아직 없어요</div></div>`;
+  const read=rows.every(x=>_isReportRead(x.cache_key,x.created_at));
+  const{headline,bodyText}=_parseReportPreview(rows[0].content);
   const bodyHtml=headline
     ?`<div class="report-box-body headline-only"><div class="report-box-headline">${escapeHtml(headline)}</div></div>`
     :`<div class="report-box-body text-preview"><div class="report-box-preview-txt">${escapeHtml(bodyText)}</div></div>`;
-  return `<div class="report-box${read?' read':''}" onclick="openReportBoxDetail('${cacheKey}','${escapeHtml(title)}',this,'${row.created_at||''}')">
+  return `<div class="report-box${read?' read':''}" onclick="openWeeklyReviewDetail('${wk}','${escapeHtml(wkLabel)}',this)">
     ${read?'':'<div class="report-box-dot"></div>'}
     <div class="report-box-hdr">
-      <div class="report-box-icon" style="background:${meta.iconBg};"><i class="ti ${meta.icon}" style="color:${meta.iconColor};" aria-hidden="true"></i></div>
+      <div class="report-box-icon" style="background:rgba(210,175,225,0.5);"><i class="ti ti-sparkles" style="color:var(--pal-lavender-border);" aria-hidden="true"></i></div>
       <div><div class="report-box-wk">${wkLabel}</div><div class="report-box-range">${_weekRangeLabel(wk)}</div></div>
     </div>
     ${bodyHtml}
     <div class="report-box-ellipsis">···</div>
   </div>`;
 }
-function renderReportBoxGrid(elId,weeksInMonth,rowsList,type,isYearly){
-  const el=document.getElementById(elId);
+function renderWeeklyReviewGrid(weeks,rowsByWk,isYearly){
+  const el=document.getElementById('report-weekly-grid');
   el.classList.toggle('report-box-grid',!isYearly);
   el.classList.toggle('report-box-year-stack',!!isYearly);
-  const meta=type==='habit'
-    ?{icon:'ti-target-arrow',iconBg:'rgba(145,210,175,0.5)',iconColor:'var(--pal-mint-border)'}
-    :{icon:'ti-notes',iconBg:'rgba(170,208,228,0.5)',iconColor:'var(--pal-sky-border)'};
-  if(!weeksInMonth.length){el.innerHTML=`<div class="empty-msg">${isYearly?'올해 해당 주차가 없어요':'이 달엔 해당 주차가 없어요'}</div>`;return;}
-  // 연간모드는 빈 주차 칸까지 다 그리면 52칸으로 늘어나 지저분해지므로, 실제로 발행된 것만 모아 보여줌
-  let entries=weeksInMonth.map((wk,idx)=>({wk,row:(rowsList[idx]&&rowsList[idx][0])||null}));
-  if(isYearly)entries=entries.filter(e=>e.row&&e.row.content);
-  if(isYearly&&!entries.length){el.innerHTML=`<div class="empty-msg">올해 발행된 ${type==='habit'?'습관 리뷰':'메모 리포트'}가 없어요</div>`;return;}
-
+  if(!weeks.length){el.innerHTML=`<div class="empty-msg">${isYearly?'올해 해당 주차가 없어요':'이 달엔 해당 주차가 없어요'}</div>`;return;}
+  const has=wk=>{const r=rowsByWk[wk]||{};return !!(r.memo||r.goal||r.old);};
   if(!isYearly){
-    // 단일 월 뷰 — 기존처럼 한 줄 가로 스와이프
-    el.innerHTML=entries.slice().reverse().map(({wk,row})=>{
-      const wkNo=weeksInMonth.indexOf(wk)+1;
-      return _reportBoxCardHtml(wk,row,type,meta,`${wkNo}주차`);
-    }).join('');
+    // 단일 월 뷰 — 한 줄 가로 스와이프(최신 주가 앞)
+    el.innerHTML=weeks.slice().reverse().map(wk=>_weeklyReviewCardHtml(wk,rowsByWk[wk]||{},`${weeks.indexOf(wk)+1}주차`)).join('');
     return;
   }
-  // 연간모드 — 월별로 줄을 나눠 최신월부터 세로로 쌓고, 각 월 줄 안에서만 가로 스와이프.
-  // 그룹핑 기준도 weekMonthKey(목요일 소속)로 통일 — 월요일 기준으로 묶으면 월경계 주가 wkNo(목요일 기준)와
-  // 다른 달에 표시되는 모순이 생김(예: 8/31 주가 "8월 모음"에 묶이는데 라벨은 "9월 1주차"로 나오는 버그).
-  const byMonth={}; // 'YYYY-MM' -> [{wk,row}]
-  entries.forEach(({wk,row})=>{
-    const mk=weekMonthKey(new Date(wk+'T00:00:00'));
-    (byMonth[mk]=byMonth[mk]||[]).push({wk,row});
-  });
-  const monthKeys=Object.keys(byMonth).sort().reverse();
-  el.innerHTML=monthKeys.map(mk=>{
+  // 연간모드 — 발행된 주만 월별 줄로 묶어 최신월부터 세로로 쌓음(그룹핑은 weekMonthKey, 목요일 소속 기준)
+  const entries=weeks.filter(has);
+  if(!entries.length){el.innerHTML='<div class="empty-msg">올해 발행된 주간 리뷰가 없어요</div>';return;}
+  const byMonth={};
+  entries.forEach(wk=>{const mk=weekMonthKey(new Date(wk+'T00:00:00'));(byMonth[mk]=byMonth[mk]||[]).push(wk);});
+  el.innerHTML=Object.keys(byMonth).sort().reverse().map(mk=>{
     const moNum=parseInt(mk.slice(5,7),10);
-    const cards=byMonth[mk].slice().reverse().map(({wk,row})=>{
-      const wkNo=_weekNoInMonth(wk);
-      return _reportBoxCardHtml(wk,row,type,meta,`${moNum}월 ${wkNo}주차`);
-    }).join('');
+    const cards=byMonth[mk].slice().reverse().map(wk=>_weeklyReviewCardHtml(wk,rowsByWk[wk],`${moNum}월 ${_weekNoInMonth(wk)}주차`)).join('');
     return `<div class="report-box-month-row">
       <div class="report-box-month-label">${moNum}월 모음</div>
       <div class="report-box-grid">${cards}</div>
     </div>`;
   }).join('');
 }
-function openReportBoxDetail(cacheKey,title,el,createdAt){
-  _markReportRead(cacheKey,createdAt||null);
-  if(el){el.classList.add('read');const dot=el.querySelector('.report-box-dot');if(dot)dot.remove();}
-  document.getElementById('report-panel-title').innerHTML=`<i class="ti ti-sparkles" aria-hidden="true"></i>${escapeHtml(title)}`;
+// 주간 리뷰 상세 — 본앱 주간 리뷰 시트와 같은 구성(기록 요약 → 한 주의 결 → 목표 돌아보기 → 지난 형식 요약)
+let _wrDetailToken=0;
+async function openWeeklyReviewDetail(wk,wkLabel,el){
+  const token=++_wrDetailToken;
+  document.getElementById('report-panel-title').innerHTML=`<i class="ti ti-sparkles" aria-hidden="true"></i>${escapeHtml(wkLabel+' 주간 리뷰')}`;
   const bodyEl=document.getElementById('report-panel-body');
   bodyEl.innerHTML='<div class="loading-msg">불러오는 중...</div>';
   document.getElementById('report-overlay').classList.add('on');
-  supaFetch(`ai_cache?cache_key=eq.${encodeURIComponent(cacheKey)}&select=content`).then(rows=>{
-    const content=rows&&rows[0]&&rows[0].content;
-    bodyEl.innerHTML=content?`<div class="mr-ai-comment">${sanitizeAiHtml(content)}</div>`:'<div class="empty-msg">내용을 불러오지 못했어요</div>';
-  });
+  const r=(await _fetchWeeklyReviewRows([wk]))[wk]||{};
+  if(token!==_wrDetailToken)return;
+  [r.memo,r.goal,r.old].forEach(x=>{if(x)_markReportRead(x.cache_key,x.created_at);});
+  if(el){el.classList.add('read');const dot=el.querySelector('.report-box-dot');if(dot)dot.remove();}
+  bodyEl.innerHTML=`<div class="wr-stats" id="wr-stats"><span style="color:var(--tm);">기록을 모으는 중이에요..</span></div>
+    <div class="wr-sec"><i class="ti ti-feather" aria-hidden="true"></i> 한 주의 결</div>
+    <div class="mr-ai-comment">${r.memo?sanitizeAiHtml(r.memo.content):'<div class="empty-msg">이 주는 기록된 리포트가 없어요</div>'}</div>
+    ${r.goal?`<div class="wr-div"></div>
+    <div class="wr-sec"><i class="ti ti-flag" aria-hidden="true"></i> 목표 돌아보기</div>
+    <div class="mr-ai-comment">${sanitizeAiHtml(r.goal.content)}</div>`:''}
+    ${r.old?`<div class="wr-old" onclick="toggleWeeklyReviewOld(this)"><i class="ti ti-chevron-down" aria-hidden="true"></i> 지난 형식 요약 보기</div>
+    <div class="wr-old-body mr-ai-comment" style="display:none;">${sanitizeAiHtml(r.old.content)}</div>`:''}`;
   _updateSideReportBadge();
+  const statsHtml=await _weeklyReviewStatsHtml(wk).catch(e=>{console.error('주간 리뷰 기록 요약',e);return null;});
+  if(token!==_wrDetailToken)return;
+  const st=document.getElementById('wr-stats');
+  if(st)st.innerHTML=statsHtml||'<span style="color:var(--tm);">기록을 불러오지 못했어요</span>';
+}
+function toggleWeeklyReviewOld(btn){
+  const body=btn.nextElementSibling;if(!body)return;
+  const open=body.style.display==='none';
+  body.style.display=open?'':'none';
+  const ico=btn.querySelector('i');if(ico)ico.className='ti '+(open?'ti-chevron-up':'ti-chevron-down');
+}
+function _wrFmtDur(min){
+  const h=Math.floor(min/60),m=Math.round(min%60);
+  if(h>0&&m>0)return h+'시간 '+m+'분';
+  if(h>0)return h+'시간';
+  return m+'분';
+}
+// 기록 요약 상자 — 본앱 makeWeeklySummaryCard와 같은 계산을 서버 기록으로(AI 없음)
+async function _weeklyReviewStatsHtml(wk){
+  const startDk=wk,endDk=_mondayToSundayDk(wk);
+  const prevMon=new Date(wk+'T00:00:00');prevMon.setDate(prevMon.getDate()-7);
+  const prevStartDk=dateKey(prevMon);
+  const [todos,memos,sleepRows,habits,checks,rblocks,vacationRanges]=await Promise.all([
+    supaFetch(`todos?date_key=gte.${startDk}&date_key=lte.${endDk}&is_event=not.is.true&select=done,text`),
+    supaFetch(`memos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=text`),
+    supaFetch(`sleep?date_key=gte.${startDk}&date_key=lte.${endDk}&select=date_key,sleep_time,wake_time`),
+    supaFetch(`habits?order=sort_order.asc`),
+    supaFetch(`habit_checks?date_key=gte.${startDk}&date_key=lte.${endDk}`),
+    supaFetch(`rhythm_blocks?date_key=gte.${prevStartDk}&date_key=lte.${endDk}`),
+    fetchVacationRanges(prevStartDk,endDk)
+  ]);
+  if(!todos||!memos||!sleepRows)return null;
+  const doneTodos=todos.filter(t=>t.done).length;
+  const memoCount=memos.filter(m=>m.text&&m.text.trim()).length;
+  const sleepMins=sleepRows.map(_sleepDurMinOf).filter(v=>v!=null);
+  const avgSleep=sleepMins.length?Math.round(sleepMins.reduce((a,b)=>a+b,0)/sleepMins.length):null;
+  // 가장 많이 한 습관 — 그 주에 켜져 있던 습관 중 체크가 가장 많은 것
+  let topHabit=null;
+  _getHabitsActiveInRange(habits||[],startDk,endDk).forEach(h=>{
+    const n=_habitCheckCountOf(h,checks||[]);
+    if(n>0&&(!topHabit||n>topHabit[1]))topHabit=[h.name,n];
+  });
+  // 자주 등장한 일 — 같은 텍스트가 2번 이상 등록된 투두
+  const tally={};todos.forEach(t=>{if(t.text)tally[t.text]=(tally[t.text]||0)+1;});
+  const frequentTodo=Object.entries(tally).filter(([,c])=>c>=2).sort((a,b)=>b[1]-a[1])[0];
+  // 리듬 변화 — 진행 중(끝 시각 없음)·오프 기간 제외, 전주 대비 30분 이상 증감한 카테고리 최대 2개
+  const dksOf=(from)=>{const out=[];const d=new Date(from+'T00:00:00');for(let i=0;i<7;i++){const dk=dateKey(d);if(!_isVacationOn(dk,vacationRanges))out.push(dk);d.setDate(d.getDate()+1);}return out;};
+  const cur=_rhythmDurByCat(rblocks,dksOf(startDk)).d,prev=_rhythmDurByCat(rblocks,dksOf(prevStartDk)).d;
+  const changes=Object.keys(RHYTHM_CATS).map(k=>({label:RHYTHM_CATS[k].label,diff:(cur[k]||0)-(prev[k]||0)}))
+    .filter(c=>Math.abs(c.diff)>=30).sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)).slice(0,2);
+  const josa=w=>{const c=w.charCodeAt(w.length-1);return c>=0xAC00&&c<=0xD7A3&&(c-0xAC00)%28?'이':'가';};
+  const rhythmSentence=changes.length?'지난주보다 '+changes.map((c,i)=>{
+    const last=i===changes.length-1;
+    return `${escapeHtml(c.label)}${josa(c.label)} ${c.diff>0?(last?'늘었어요':'늘고'):(last?'줄었어요':'줄고')}`;
+  }).join(', '):'';
+  const line1=[avgSleep?`◎ 평균 수면 <b>${_wrFmtDur(avgSleep)}</b>`:'',`✓ 투두 <b>${doneTodos}개</b>`,`✦ 메모 <b>${memoCount}건</b>`].filter(Boolean).join(' · ');
+  const line2=[topHabit?`→ 가장 많이 한 습관 <b>${escapeHtml(topHabit[0])}</b>`:'',frequentTodo?`◇ 자주 등장한 일 <b>${escapeHtml(frequentTodo[0])}(${frequentTodo[1]}회)</b>`:''].filter(Boolean).join(' · ');
+  return [line1,line2,rhythmSentence?'◈ '+rhythmSentence:''].filter(Boolean).join('<br>');
 }
 async function _updateSideReportBadge(){
   const dot=document.getElementById('side-logo-dot');
@@ -4304,8 +4303,7 @@ function renderMrpContents(contents,startDk,endDk,rblocks,prevContents,prevRbloc
 function renderMrpReportLinks(weeksInMonth,mk){
   const el=document.getElementById('mrp-report-links');
   const cards=weeksInMonth.map((wk,idx)=>{
-    const sundayDk=_mondayToSundayDk(wk);
-    return `<div class="mrp-link-card" onclick="openReportPanel('weekly_summary_${sundayDk}','${idx+1}주차 주간종합 리포트')"><i class="ti ti-sparkles" style="font-size:12px;color:var(--pal-lavender-border);" aria-hidden="true"></i><span class="wk">${idx+1}주차</span><span class="range">${_weekRangeLabel(wk)}</span></div>`;
+    return `<div class="mrp-link-card" onclick="openWeeklyReviewDetail('${wk}','${idx+1}주차')"><i class="ti ti-sparkles" style="font-size:12px;color:var(--pal-lavender-border);" aria-hidden="true"></i><span class="wk">${idx+1}주차</span><span class="range">${_weekRangeLabel(wk)}</span></div>`;
   });
   el.innerHTML=cards.length?`<div class="mrp-links-grid">${cards.join('')}</div>`:'<div class="empty-msg">이 달엔 발행된 주간 리포트가 없어요</div>';
 }

@@ -878,6 +878,15 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
    주차마다 크기가 들쑥날쑥해 보였음. 본앱(#weekly-review-content)과 동일하게 컨테이너에서 폰트 크기를 강제 통일. */
 #report-panel-body{font-size:var(--fs-body);color:var(--tp);line-height:1.9;}
 #report-panel-body *{font-size:inherit!important;line-height:inherit!important;}
+/* 주간 리뷰 상세(본앱 주간 리뷰 시트와 같은 구성) — 기록 요약 상자·칸 제목·구분선·지난 형식 요약 접기. 위 inherit 규칙보다 우선하도록 id+클래스로 지정 */
+#report-panel-body .wr-stats,#report-panel-body .wr-stats *{font-size:var(--fs-sm)!important;line-height:1.75!important;}
+.wr-stats{color:var(--ts);padding:10px 12px;border-radius:12px;background:var(--card);border:1px solid var(--card-b);margin-bottom:18px;}
+.wr-stats b{color:var(--tp);font-weight:600;}
+#report-panel-body .wr-sec,#report-panel-body .wr-sec *,#report-panel-body .wr-old,#report-panel-body .wr-old *{font-size:var(--fs-sm)!important;}
+.wr-sec{font-weight:600;color:rgba(80,140,200,0.9);letter-spacing:0.04em;margin:0 0 4px;display:flex;align-items:center;gap:5px;}
+.wr-div{height:1px;background:rgba(var(--divider-rgb),0.25);margin:18px 0;}
+.wr-old{margin-top:18px;color:var(--tm);display:flex;align-items:center;gap:4px;cursor:pointer;}
+.wr-old-body{margin-top:10px;}
 #report-panel-body strong,#report-panel-body b{font-size:inherit!important;font-weight:700;}
 .mr-tag-cloud{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;}
 .mr-tag{font-size:var(--fs-sm);padding:5px 11px;border-radius:13px;background:rgba(255,230,200,0.45);border:1px solid rgba(240,210,160,0.5);color:#8a6840;}
@@ -1950,9 +1959,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
         </div>
         <div class="report-page-filters" id="report-page-filters">
           <div class="report-filter-chip" data-filter="monthly" onclick="setReportFilter('monthly')">월간종합</div>
-          <div class="report-filter-chip" data-filter="weekly" onclick="setReportFilter('weekly')">주간종합</div>
-          <div class="report-filter-chip" data-filter="habit" onclick="setReportFilter('habit')">습관</div>
-          <div class="report-filter-chip" data-filter="memo" onclick="setReportFilter('memo')">메모</div>
+          <div class="report-filter-chip" data-filter="weekly" onclick="setReportFilter('weekly')">주간</div>
         </div>
       </div>
       <div class="report-page-sub" id="report-page-sub">이 달에 발행된 리포트를 모아봤어요</div>
@@ -1962,14 +1969,9 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
         <div id="report-summary-list"></div>
       </div>
 
-      <div class="report-sec" id="report-sec-habit" data-sec="habit">
-        <div class="report-sec-title"><i class="ti ti-target-arrow" style="color:var(--pal-mint-border);" aria-hidden="true"></i>주간 습관 리뷰</div>
-        <div class="report-box-grid" id="report-habit-grid"></div>
-      </div>
-
-      <div class="report-sec" id="report-sec-memo" data-sec="memo">
-        <div class="report-sec-title"><i class="ti ti-notes" style="color:var(--pal-sky-border);" aria-hidden="true"></i>주간 메모 리포트</div>
-        <div class="report-box-grid" id="report-memo-grid"></div>
+      <div class="report-sec" id="report-sec-weekly" data-sec="weekly">
+        <div class="report-sec-title"><i class="ti ti-sparkles" style="color:var(--pal-lavender-border);" aria-hidden="true"></i>주간 리뷰</div>
+        <div class="report-box-grid" id="report-weekly-grid"></div>
       </div>
     </div>
 
@@ -2168,6 +2170,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   </div>
 </div>
 
-<script src="tablet.js?v=1795750000"></script>
+<script src="tablet.js?v=1795760000"></script>
 </body>
 </html>
