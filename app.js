@@ -12,22 +12,18 @@ function _thisWeekSundayDk(){
   else if(now.getHours()<4)d.setDate(d.getDate()-1); // 그 외 요일은 기존 getLogicalDate와 동일한 새벽 4시 컷 유지
   return dateKey(d);
 }
-// 일요일 22시(생성 시점) 전용 배너 — 클릭 시 없으면 새로 생성(openWeeklyReviewSheet).
-// 월요일 한정 — 지난주 리포트 3종(주간 요약·목표 돌아보기·메모 리포트) 중 없는 것을 한 흐름으로 조용히 생성.
-// 일요일 밤 생성을 놓쳤거나(요약), 월요일 수동 생성 버튼을 안 누른 경우(목표·메모)를 보완하며 완료 시 토스트만 띄움(조회는 각 시트/아카이브앱).
+// 일요일 22시(생성 시점) 전용 배너 — 클릭 시 주간 리뷰 시트를 열고 AI 두 칸이 없으면 새로 생성(openWeeklyReviewSheet).
+// 월요일 한정 — 지난주 주간 리뷰의 AI 두 칸(목표 돌아보기·메모 리포트) 중 없는 것을 한 흐름으로 조용히 생성.
+// 일요일 밤 배너를 안 열었던 경우를 보완하며 완료 시 토스트만 띄움(조회는 주간 리뷰 시트/아카이브앱). 기록 요약은 AI 없이 그때그때 계산.
 // 홈 화면을 열어야만 도는 구조가 아니라, 앱 시작 동기화(initSync) 직후와 화면 복귀 시에 호출됨 — 기본 화면이 오늘탭이라도 동작.
 let _backfillReportsInFlight=false;
 let _backfillReportsDoneWk=null;
 let _backfillReportsRetryAt=0; // 실패 시 5분 뒤부터 재시도(API 반복 호출 방지)
-async function _backfillReportCache(cacheKey,build,isBad){ // 'have'|'made'|'skip'|'fail'
-  const ok=h=>!!h&&!(isBad&&isBad(h));
-  if(ok(S.get(cacheKey)))return 'have';
-  const serverHtml=await aiCacheGet(cacheKey); // 다른 기기에서 이미 만든 경우 — 토스트 없이 캐싱만
-  if(ok(serverHtml)){S.set(cacheKey,serverHtml);return 'have';}
-  const html=await build();
-  if(!ok(html))return 'fail';
+async function _backfillReportCache(cacheKey,build){ // 'have'|'made'|'skip'|'fail'
+  if(await _wrCached(cacheKey))return 'have'; // 다른 기기에서 이미 만든 경우 — 토스트 없이 캐싱만
+  const html=await _buildReportOnce(cacheKey,build); // 주간 리뷰 시트가 같은 걸 만드는 중이면 그 결과를 함께 씀
+  if(!html)return 'fail';
   if(html.includes('sheet-loading-msg'))return 'skip'; // 목표/메모 없음 안내문 — 캐시하지 않음
-  S.set(cacheKey,html);aiCacheSet(cacheKey,html);
   return 'made';
 }
 async function maybeBackfillWeeklyReports(){
@@ -38,16 +34,16 @@ async function maybeBackfillWeeklyReports(){
   if(_backfillReportsDoneWk===wk)return;
   _backfillReportsInFlight=true;
   try{
+    await _probeLastWeekChallenge(); // 이 기기에 지난주 목표가 없을 때만 서버에서 받아 둠(목표 돌아보기 생성용)
     const jobs=[
-      ['요약','weekly_summary_'+_thisWeekSundayDk(),makeWeeklySummaryCard,_isWeeklyFallback],
       ['목표 돌아보기','challenge_review_'+wk,()=>buildChallengeReviewHtml(wk)],
       ['메모 리포트','weekly_memo_report_'+wk,()=>buildWeeklyMemoReportHtml(wk)]
     ];
     const made=[],failedNames=[];
-    for(const [name,cacheKey,build,isBad] of jobs){
+    for(const [name,cacheKey,build] of jobs){
       let r;
       _lastAiError=''; // 이전 호출의 사유가 이번 실패 토스트에 섞이지 않게
-      try{r=await _backfillReportCache(cacheKey,build,isBad);}
+      try{r=await _backfillReportCache(cacheKey,build);}
       catch(e){console.error('주간 리포트 자동 생성 오류',name,e);_lastAiError=String((e&&e.message)||e);r='fail';} // 한 건이 터져도 다음 건은 계속
       if(r==='made')made.push(name);else if(r==='fail')failedNames.push(name);
       else console.log('주간 리포트 자동 생성',name,r);
@@ -1631,35 +1627,29 @@ async function loadMonthlyReportContent(){
   }
 }
 
-// 최근 2주(지난주~2주전) weekKey('week:YYYY-MM-DD', 월요일 기준) 목록.
-// challenge_review_, weekly_memo_report_ 둘 다 이 형식을 캐시 키로 쓰므로 공유해서 사용.
-// (2026-08: 4주→2주로 축소. 그 이전 회차는 아카이브앱에서 조회)
-function _recentWeekKeys(){
-  const out=[];
-  for(let i=1;i<=2;i++){
-    const d=new Date();d.setDate(d.getDate()-7*i);
-    out.push(weekKey(d));
-  }
-  return out; // [지난주, 2주전]
+// ── 주간 리뷰 (2026-11-26 통합) ──
+// 일요일 리포트 3종(주간 요약·메모 리포트·목표 돌아보기)을 한 시트로 합침. 진입: 일요일 22시 저녁 배너, 월요일 주간목표 제목줄.
+// - 기록 요약: AI 없이 앱이 계산(makeWeeklySummaryCard)
+// - 한 주의 결: 메모 리포트 캐시(weekly_memo_report_<wk>) 그대로
+// - 목표 돌아보기: 챌린지 회고 캐시(challenge_review_<wk>) 그대로 — 목표가 없던 주는 칸째로 숨김
+// - 지난 형식 요약 보기: 예전 weekly_summary_<일요일> AI 문단이 있는 주(11/22 이전)에만 접어서 보여줌
+// 캐시 키는 예전 그대로라 지난 기록이 새 화면에 그대로 나오고, 아카이브 월간 참고자료도 유지됨.
+// 가장 최근 주(칩 '지난주')만 캐시가 없을 때 생성하고, 그 이전 주는 조회만 함(본앱 최근 4주, 그 이전은 아카이브앱).
+function _reviewLatestSundayDk(){
+  const d=new Date(_thisWeekSundayDk()+'T00:00:00');
+  d.setDate(d.getDate()-d.getDay()); // 일·월요일은 그 주 일요일 그대로, 그 밖의 요일에 열면 직전 일요일
+  return dateKey(d);
 }
-// 최근 2주(이번주 포함) 일요일 논리일 날짜키 목록 — weekly_summary 캐시 키와 1:1 대응.
-function _recentWeekSundays(){
-  const base=_thisWeekSundayDk();
-  const baseDate=new Date(base+'T00:00:00');
+function _reviewWeekSundays(){
+  const base=new Date(_reviewLatestSundayDk()+'T00:00:00');
   const out=[];
-  for(let i=0;i<2;i++){
-    const d=new Date(baseDate);d.setDate(baseDate.getDate()-7*i);
-    out.push(dateKey(d));
-  }
-  return out; // [이번주 일요일, 1주전]
+  for(let i=0;i<4;i++){const d=new Date(base);d.setDate(base.getDate()-7*i);out.push(dateKey(d));}
+  return out; // [지난주, 2주전, 3주전, 4주전]의 일요일 날짜키
 }
-// 칩 렌더링 — 클릭 시 이번주 캐시 없으면 생성 시도(loadWeeklyReviewFor).
-// 라벨: 배열 0번(가장 최근 일요일)이 "지난주"이고 이후 2주전/3주전/4주전 순.
 function renderWeekReviewChips(activeDk){
   const wrap=document.getElementById('wr-week-chips');if(!wrap)return;
-  const weeks=_recentWeekSundays();
   wrap.innerHTML='';
-  weeks.forEach((dk,i)=>{
+  _reviewWeekSundays().forEach((dk,i)=>{
     const chip=document.createElement('div');
     chip.className='m-chip'+(dk===activeDk?' active':'');
     chip.textContent=i===0?'지난주':(i+1)+'주전';
@@ -1667,73 +1657,108 @@ function renderWeekReviewChips(activeDk){
     wrap.appendChild(chip);
   });
 }
-function loadWeeklyReviewFor(dk){
+// 같은 리포트를 시트와 월요일 자동 보충이 동시에 만들지 않게 키별로 한 번만 실행. 성공한 결과만 캐시(안내문은 저장 안 함).
+const _reportBuilds={};
+function _buildReportOnce(cacheKey,build){
+  if(!_reportBuilds[cacheKey])_reportBuilds[cacheKey]=(async()=>{
+    try{
+      const html=await build();
+      if(html&&!html.includes('sheet-loading-msg')){S.set(cacheKey,html);aiCacheSet(cacheKey,html);}
+      return html;
+    }finally{delete _reportBuilds[cacheKey];}
+  })();
+  return _reportBuilds[cacheKey];
+}
+async function _wrCached(cacheKey,isBad){
+  const ok=h=>!!h&&!(isBad&&isBad(h));
+  const local=S.get(cacheKey);
+  if(ok(local))return local;
+  const server=await aiCacheGet(cacheKey);
+  if(ok(server)){S.set(cacheKey,server);return server;}
+  return null;
+}
+const _WR_NOKEY_MSG='<div class="sheet-loading-msg">아직 준비 중이에요 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">다른 기기에서 먼저 열어보시면 여기서도 볼 수 있어요</span></div>';
+const _WR_RETRY_MSG='<div class="sheet-loading-msg">잠시 후 다시 시도해주세요 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">네트워크 상태를 확인해보세요</span></div>';
+let _wrActiveDk=null;
+async function loadWeeklyReviewFor(dk){
+  _wrActiveDk=dk;
   renderWeekReviewChips(dk);
-  const content=document.getElementById('weekly-review-content');
-  const cacheKey='weekly_summary_'+dk;
-  const cached=S.get(cacheKey);
-  if(cached&&!_isWeeklyFallback(cached)){content.innerHTML=sanitizeAiHtml(cached);return;}
-  content.innerHTML='<div class="sheet-loading-msg">한 주 요약 작성 중이에요.. 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">약 10-20초 소요돼요</span></div>';
-  aiCacheGet(cacheKey).then(function(serverHtml){
-    if(serverHtml&&!_isWeeklyFallback(serverHtml)){
-      S.set(cacheKey,serverHtml);
-      content.innerHTML=sanitizeAiHtml(serverHtml);
-      return;
-    }
-    const isCurrentWeek=dk===_thisWeekSundayDk();
-    if(!isCurrentWeek){
-      // 지난 주차는 그 시점에 한 번도 열람 안 됐다면(=생성 이력 없음) 새로 만들지 않고 안내만.
-      content.innerHTML='<div class="sheet-loading-msg">이 주는 아직 기록된 요약이 없어요 🌿</div>';
-      return;
-    }
-    if(!getClaudeKey()){
-      content.innerHTML='<div class="sheet-loading-msg">아직 준비 중이에요 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">다른 기기에서 먼저 열어보시면 여기서도 볼 수 있어요</span></div>';
-      return;
-    }
-    makeWeeklySummaryCard().then(function(html){
-      if(html&&!_isWeeklyFallback(html)){
-        S.set(cacheKey,html);
-        aiCacheSet(cacheKey,html);
-        content.innerHTML=sanitizeAiHtml(html);
-      }else if(html){
-        // AI 요약 실패 — 기록 요약만 보여주되 캐시에 저장하지 않음(다시 열면 다시 시도). 원인(_lastAiError)을 함께 표시.
-        content.innerHTML=sanitizeAiHtml(html)+'<div style="margin-top:14px;font-size:var(--dow-label-size);color:var(--tm);line-height:1.6;">AI 요약을 만들지 못했어요. 다시 열면 다시 시도해요'+(_lastAiError?' ('+escapeHtml(_lastAiError)+')':'')+'</div>';
-      }else{
-        content.innerHTML='<div class="sheet-loading-msg">잠시 후 다시 시도해주세요 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">네트워크 상태를 확인해보세요</span></div>';
-      }
-    });
-  });
+  const content=document.getElementById('weekly-review-content');if(!content)return;
+  const wk=weekKey(new Date(dk+'T00:00:00'));
+  const isLatest=dk===_reviewLatestSundayDk();
+  const stale=()=>_wrActiveDk!==dk;
+  const $=id=>stale()?null:document.getElementById(id);
+  content.innerHTML=`<div class="wr-stats" id="wr-stats">${makeWeeklySummaryCard(dk)}</div>
+    <div class="wr-sec"><i class="ti ti-feather" aria-hidden="true"></i> 한 주의 결</div>
+    <div id="wr-memo"><div class="sheet-loading-msg">불러오는 중이에요.. 🌿</div></div>
+    <div id="wr-goal-wrap" style="display:none;">
+      <div class="wr-div"></div>
+      <div class="wr-sec"><i class="ti ti-flag" aria-hidden="true"></i> 목표 돌아보기</div>
+      <div id="wr-goal"></div>
+    </div>
+    <div id="wr-old-wrap"></div>`;
+  // 기록 요약 — 기기에 없는 날짜(메모·리듬, 지난주 비교분 포함)는 서버에서 채운 뒤 한 번 더 계산(6-1과 같은 방식)
+  const mon=new Date(dk+'T00:00:00');mon.setDate(mon.getDate()-6);
+  const prevMon=new Date(mon);prevMon.setDate(mon.getDate()-7);
+  Promise.all([ensureDaysCached('memos',dateKey(mon),dk),ensureDaysCached('rblocks',dateKey(prevMon),dk)]).then(([a,b])=>{
+    const el=$('wr-stats');if((a||b)&&el)el.innerHTML=makeWeeklySummaryCard(dk);
+  }).catch(()=>{});
+
+  // 한 주의 결(메모 리포트)
+  (async()=>{
+    const key='weekly_memo_report_'+wk;
+    const cached=await _wrCached(key);
+    let el=$('wr-memo');if(!el)return;
+    if(cached){el.innerHTML=sanitizeAiHtml(cached);return;}
+    if(!isLatest){el.innerHTML='<div class="sheet-loading-msg">이 주는 아직 기록된 리포트가 없어요 🌿</div>';return;}
+    if(!getClaudeKey()){el.innerHTML=_WR_NOKEY_MSG;return;}
+    el.innerHTML='<div class="sheet-loading-msg">이번 주 메모를 살펴보는 중이에요.. 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">약 10-20초 소요돼요</span></div>';
+    const html=await _buildReportOnce(key,()=>buildWeeklyMemoReportHtml(wk));
+    el=$('wr-memo');if(!el)return;
+    el.innerHTML=html?sanitizeAiHtml(html):_WR_RETRY_MSG;
+  })().catch(e=>console.error('주간 리뷰 메모 리포트',e));
+
+  // 목표 돌아보기(챌린지 회고) — 회고가 없고 만들 수도 없는 주(목표 없음·지난 주차)는 칸째로 숨김
+  (async()=>{
+    const key='challenge_review_'+wk;
+    const cached=await _wrCached(key);
+    const wrap=$('wr-goal-wrap');if(!wrap)return;
+    const show=html=>{const el=$('wr-goal');if(!el)return;wrap.style.display='';el.innerHTML=html;};
+    if(cached){show(sanitizeAiHtml(cached));return;}
+    if(!isLatest||!getWChallenge(wk).some(it=>it&&it.text&&it.text.trim()))return;
+    if(!getClaudeKey()){show(_WR_NOKEY_MSG);return;}
+    show('<div class="sheet-loading-msg">이번 주 목표를 돌아보는 중이에요.. 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">약 10-20초 소요돼요</span></div>');
+    const html=await _buildReportOnce(key,()=>buildChallengeReviewHtml(wk));
+    show(html?sanitizeAiHtml(html):_WR_RETRY_MSG);
+  })().catch(e=>console.error('주간 리뷰 목표 돌아보기',e));
+
+  // 지난 형식 요약(예전 weekly_summary_ AI 문단) — 있는 주에만 접힌 채로
+  (async()=>{
+    const old=await _wrCached('weekly_summary_'+dk,_isWeeklyFallback);
+    const wrap=$('wr-old-wrap');if(!wrap||!old)return;
+    wrap.innerHTML=`<div class="wr-old" onclick="toggleWeeklyReviewOld(this)"><i class="ti ti-chevron-down" aria-hidden="true"></i> 지난 형식 요약 보기</div>
+      <div class="wr-old-body" style="display:none;">${sanitizeAiHtml(old)}</div>`;
+  })().catch(e=>console.error('주간 리뷰 지난 형식',e));
+}
+function toggleWeeklyReviewOld(btn){
+  const body=btn.nextElementSibling;if(!body)return;
+  const open=body.style.display==='none';
+  body.style.display=open?'':'none';
+  const ico=btn.querySelector('i');if(ico)ico.className='ti '+(open?'ti-chevron-up':'ti-chevron-down');
 }
 function openWeeklyReviewSheet(){
   openSheet('weekly-review-sheet');
-  loadWeeklyReviewFor(_thisWeekSundayDk());
+  loadWeeklyReviewFor(_reviewLatestSundayDk());
 }
-// 주간 요약의 fallback(AI 없이 기록만 나열한 버전) 판별 — 실패한 결과를 성공한 요약처럼 캐시(로컬+서버)하면 그 주는 영구히 fallback으로 굳어버림.
-// 그래서 fallback은 화면에만 보여주고 캐시에 저장/재사용하지 않음. 뒤쪽 조건은 마커 도입 전에 이미 캐시된 옛 fallback을 걸러내기 위한 것.
+// 예전 주간 요약의 fallback(AI 없이 기록만 나열한 버전) 판별 — '지난 형식 요약 보기'에 AI 문단이 아닌 옛 fallback이 끼지 않게 걸러냄.
 function _isWeeklyFallback(html){return !!html&&(html.includes('data-wk-fallback')||html.includes('font-weight:600;color:rgba(80,140,200,0.9);">이번 주 기록 요약'));}
-async function makeWeeklySummaryCard(){
-  // 하루치 메모 중 N개를 시간대 전체에 고르게 펼쳐서 뽑기 (아침 루틴 멘트로만 쏠리는 것 방지)
-  const evenSample=(arr,n)=>{
-    if(arr.length<=n)return arr;
-    const result=[];
-    for(let i=0;i<n;i++){
-      const idx=Math.round(i*(arr.length-1)/(n-1));
-      result.push(arr[idx]);
-    }
-    return [...new Set(result)];
-  };
-  const card=document.createElement('div');
-  card.className='card m';
-
-  // 이번 주 월~토 데이터 수집
-  // now.getDay() 기준으로 계산하면 월요일 저녁(이 함수가 이제 이 시간대에도 호출될 수 있음)엔
-  // "이번 주"가 오늘부터 시작하는 걸로 잘못 잡힘 — 항상 "그 주 일요일"을 기준으로 역산.
-  const sundayDk=_thisWeekSundayDk();
+// 주간 리뷰 '기록 요약' 상자 내용(AI 없음) — sundayDk가 끝나는 주(월~일) 기준. 예전 주간 요약의 계산 로직을 그대로 씀.
+function makeWeeklySummaryCard(sundayDk){
   const now=new Date(sundayDk+'T00:00:00');
   const weekStart=new Date(now);
   weekStart.setDate(now.getDate()-6); // 그 주 일요일의 6일 전 = 월요일
 
-  const allTodos=[],allMemos=[],allMemosWithDay=[],allSleep=[];
+  const allTodos=[],allMemos=[],allSleep=[];
   const habits=getHabits();
   const wk=weekKey(now);
   const checks=getHabitChecks(wk);
@@ -1743,129 +1768,41 @@ async function makeWeeklySummaryCard(){
   for(let i=0;i<7;i++){
     const d=new Date(weekStart);d.setDate(weekStart.getDate()+i);
     const dk=dateKey(d);
-    const dayName=_HOME_DAYS[d.getDay()]+'요일';
-    const todos=getTodos(dk).filter(t=>!t.isEvent); // 일정은 완료 체크가 없어 완료율·미룬 일 집계에서 제외
-    allTodos.push(...todos);
-    const memos=getMemos(dk);
-    allMemos.push(...memos.map(m=>m.text).filter(Boolean));
-    const dayTexts=memos.map(m=>m.text).filter(Boolean);
-    evenSample(dayTexts,8).forEach(t=>allMemosWithDay.push(`${dayName}: ${t}`));
+    allTodos.push(...getTodos(dk).filter(t=>!t.isEvent)); // 일정은 완료 체크가 없어 제외
+    allMemos.push(...getMemos(dk).map(m=>m.text).filter(Boolean));
     const sleepMin=sleepDurMin(getSleep(dk));
     if(sleepMin!=null)allSleep.push(sleepMin);
-    // 습관 체크
     const dow=(d.getDay()+6)%7;
     habits.forEach(h=>{
       if(checks[h.id+'-'+dow])habitDoneCounts[h.name]=(habitDoneCounts[h.name]||0)+1;
     });
   }
 
-  // 리듬 카테고리별 시간 집계 (이번 주 vs 지난 주, 비교용) — 공용 util(sumCategoryDurations)로 라벨 기준 합산
+  // 리듬 카테고리별 시간(이번 주 vs 지난 주) — 전주 대비 30분 이상 증감한 것 최대 2개
   const rhythmDurThis=sumCategoryDurations(weekStart,7).dur;
   const lastWeekStart=new Date(weekStart);lastWeekStart.setDate(weekStart.getDate()-7);
   const rhythmDurLast=sumCategoryDurations(lastWeekStart,7).dur;
-  // 변화가 뚜렷한 카테고리(전주 대비 30분 이상 증감) 추출, 최대 2개
   const rhythmChanges=Object.values(RHYTHM_CATS).map(c=>{
     const thisMin=rhythmDurThis[c.label]||0,lastMin=rhythmDurLast[c.label]||0;
-    return {label:c.label,thisMin,lastMin,diff:thisMin-lastMin};
+    return {label:c.label,diff:thisMin-lastMin};
   }).filter(c=>Math.abs(c.diff)>=30).sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)).slice(0,2);
-  const rhythmChangeText=rhythmChanges.map(c=>{
-    const dir=c.diff>0?'늘고':'줄고';
-    const thisH=(c.thisMin/60).toFixed(1).replace(/\.0$/,''),lastH=(c.lastMin/60).toFixed(1).replace(/\.0$/,'');
-    return `${c.label} ${dir}있음 (지난주 ${lastH}h → 이번주 ${thisH}h)`;
-  }).join(', ');
+  const josa=w=>{const c=w.charCodeAt(w.length-1);return c>=0xAC00&&c<=0xD7A3&&(c-0xAC00)%28?'이':'가';};
+  const rhythmSentence=rhythmChanges.length?'지난주보다 '+rhythmChanges.map((c,i)=>{
+    const last=i===rhythmChanges.length-1;
+    return `${escapeHtml(c.label)}${josa(c.label)} ${c.diff>0?(last?'늘었어요':'늘고'):(last?'줄었어요':'줄고')}`;
+  }).join(', '):'';
 
-  const totalTodos=allTodos.length;
   const doneTodos=allTodos.filter(t=>t.done).length;
   const avgSleep=allSleep.length?Math.round(allSleep.reduce((a,b)=>a+b,0)/allSleep.length):null;
-  const avgSleepStr=avgSleep?fmtDur(avgSleep):null;
   const topHabit=Object.entries(habitDoneCounts).sort((a,b)=>b[1]-a[1])[0];
-  const bottomHabit=Object.entries(habitDoneCounts).sort((a,b)=>a[1]-b[1])[0];
-  // 자주 등장한 투두 (같은 텍스트가 여러 날 반복 등록된 것) — 완료율 대신 실행 빈도 중심 코멘트용
+  // 자주 등장한 일 — 같은 텍스트가 여러 날 반복 등록된 투두
   const todoTextTally={};
   allTodos.forEach(t=>{if(t.text)todoTextTally[t.text]=(todoTextTally[t.text]||0)+1;});
   const frequentTodo=Object.entries(todoTextTally).filter(([,c])=>c>=2).sort((a,b)=>b[1]-a[1])[0];
 
-  const fallbackHtml=`<div data-wk-fallback="1" style="font-size:var(--main-text-size);color:var(--tp);line-height:1.9;">
-    <div style="margin-bottom:10px;font-weight:600;color:rgba(80,140,200,0.9);">이번 주 기록 요약</div>
-    ${avgSleepStr?`<div>◎ 평균 수면 <b>${avgSleepStr}</b></div>`:''}
-    <div>✓ 실행한 투두 <b>${doneTodos}개</b></div>
-    <div>✦ 메모 총 <b>${allMemos.length}건</b></div>
-    ${topHabit&&topHabit[1]>0?`<div>→ 가장 많이 한 습관: <b>${escapeHtml(topHabit[0])}</b></div>`:''}
-    ${frequentTodo?`<div>◇ 자주 등장한 일: <b>${escapeHtml(frequentTodo[0])}(${frequentTodo[1]}회)</b></div>`:''}
-    ${rhythmChangeText?`<div>◈ 리듬 변화: <b>${rhythmChangeText}</b></div>`:''}
-  </div>`;
-
-  const key=getClaudeKey();
-  if(!key) return fallbackHtml;
-
-  // Claude에게 요약 요청
-  const wChallenges=getWChallenge(wk);
-  const challengeSummary=wChallenges.filter(c=>c.text&&c.text.trim()).map(c=>{
-    const total=c.days.filter(Boolean).length;
-    return `${c.text} ${total}/7`;
-  });
-
-  const dataContext=[
-    `이번 주(월~일) 데이터:`,
-    getUserProfileContext(),
-    avgSleepStr?`평균 수면: ${avgSleepStr}`:'수면 기록 없음',
-    `투두: 총 ${totalTodos}개 중 ${doneTodos}개 실행함`,
-    `메모 총 ${allMemos.length}건`,
-    allMemos.length?`메모 내용 (요일별로 시간대 고르게 샘플링):\n${allMemosWithDay.join('\n')}`:'',
-    topHabit&&topHabit[1]>0?`가장 많이 완료한 습관: ${topHabit[0]} (${topHabit[1]}일)`:'',
-    bottomHabit&&bottomHabit[1]===0?`한 번도 못 한 습관: ${bottomHabit[0]}`:'',
-    frequentTodo?`이번 주 자주 등장한 투두: ${frequentTodo[0]} (${frequentTodo[1]}회)`:'',
-    challengeSummary.length?`이번 주 목표 달성:\n${challengeSummary.join(', ')}`:'',
-    rhythmChangeText?`지난주 대비 리듬 시간 변화: ${rhythmChangeText}`:'',
-  ].filter(Boolean).join('\n');
-
-  const sys=`당신은 따뜻한 한 주 정리 비서예요. 이번 주 데이터를 보고 주간 회고 카드를 작성해요.
-${RHYTHM_CAT_GUIDE}
-메모 분석 시 유의할 점:
-- 단순히 "바빴어요/피곤했어요" 같은 뭉뚱그린 표현 대신, 메모에 실제로 등장한 장소/활동/사람/사건을 구체적으로 짚어서 언급해요.
-- 요일별로 흐름이 어떻게 바뀌었는지 (예: 초반엔 OO, 중반부터 OO로 전환) 구체적인 사건 기반으로 설명해요.
-- 반복적으로 등장하는 키워드나 감정선이 있으면 짚어줘요.
-
-투두 관련 유의할 점 (중요):
-- 투두는 원래 해야 할 일 목록일 뿐, "완료율/완성도/달성률" 같은 성취 평가의 대상이 아니에요. "투두 완료율이 높았다/완벽했다" 같은 표현은 절대 쓰지 마세요.
-- 투두를 언급할 땐 오직 "실행한 개수"만 말하거나, 자주 등장한 일(반복 등록된 투두)이나 자주 미룬 일처럼 패턴에 대한 코멘트로 다뤄요.
-
-형식:
-1. 첫 문장: 이번 주 전반적인 흐름을 한 문장으로 (수면/컨디션 언급, 투두 완료율·완성도 언급 금지)
-2. "한 주간의 흐름을 보면 주 초반에는~" 으로 시작하는 감정/분위기 요약 2문장 (메모에 등장한 구체적 사건/장소 기반, 위 유의사항 반영)
-3. 빈 줄 후 "이번 주 기록 요약" 소제목
-4. 아래 소재들을 각각 기호를 붙인 짧은 한 줄씩으로 표현하되, 있는 것만 자연스럽게 골라서 최대 4~5줄로 압축해요. 여러 소재를 하나의 줄에 자연스럽게 엮어도 좋아요(예: 수면과 투두를 한 줄에, 리듬 변화와 목표 현황을 한 줄에 묶는 식). 없는 항목은 억지로 만들지 말고 건너뛰어요.
-   - ◎ 평균 수면 + ✓ 실행한 투두 개수 + ✦ 메모 건수 (이 셋은 보통 한 줄로 묶어서 표현, 투두 완료율/퍼센트는 절대 쓰지 않음)
-   - → 이동/특이사항이 있으면 짧게
-   - ◇ 자주 등장한 일(반복 등록된 투두)이 있으면
-   - ◐ 자주 미룬 일이 있으면
-   - ◈ 지난주 대비 리듬 시간 변화가 있으면 (예: ◈ 업무 시간이 늘고 휴식이 줄었어요)
-   - ★ 이번 주 목표 달성 현황이 있으면
-5. 빈 줄 후 다음 주를 위한 따뜻한 한 마디
-
-규칙:
-- 다정한 구어체 존댓말
-- 기호 사용: ◎ ✓ ✦ → ◇ ◐ ◈ ★ (이모지 금지)
-- 이름 호칭 없음
-- 전체 6-8문장 이내(기록 요약 줄 포함)
-- 분량을 넘기지 않도록 조절하고, 마지막 항목과 마지막 문장까지 반드시 완전한 문장으로 끝맺기 (중간에 잘리지 않게)
-- HTML 태그 없이 순수 텍스트만 출력`;
-
-  const reply=await callClaude(sys,[{role:'user',content:dataContext}],900);
-
-  if(reply&&!reply.startsWith('__ERR__')){
-    // 텍스트를 HTML로 변환 — 소제목 볼드, 기호 항목 정렬
-    const lines=reply.trim().split('\n');
-    const htmlLines=lines.map(line=>{
-      const t=line.trim();
-      if(!t)return '<div style="height:8px;"></div>';
-      if(t==='이번 주 기록 요약')return `<div style="font-weight:600;color:rgba(80,140,200,0.9);margin:4px 0 6px;">${t}</div>`;
-      if(/^[◎✓✦→◇◐◈★]/.test(t))return `<div style="font-size:var(--dow-label-size);color:var(--ts);margin:2px 0;">${t}</div>`;
-      return `<div style="margin:2px 0;">${t}</div>`;
-    });
-    return `<div style="font-size:var(--main-text-size);color:var(--tp);line-height:1.85;">${htmlLines.join('')}</div>`;
-  }
-  return fallbackHtml;
+  const line1=[avgSleep?`◎ 평균 수면 <b>${fmtDur(avgSleep)}</b>`:'',`✓ 투두 <b>${doneTodos}개</b>`,`✦ 메모 <b>${allMemos.length}건</b>`].filter(Boolean).join(' · ');
+  const line2=[topHabit&&topHabit[1]>0?`→ 가장 많이 한 습관 <b>${escapeHtml(topHabit[0])}</b>`:'',frequentTodo?`◇ 자주 등장한 일 <b>${escapeHtml(frequentTodo[0])}(${frequentTodo[1]}회)</b>`:''].filter(Boolean).join(' · ');
+  return [line1,line2,rhythmSentence?'◈ '+rhythmSentence:''].filter(Boolean).join('<br>');
 }
 // ─ 날씨 + Claude 비서 브리핑
 let _homeWeatherCache=null; // {icon, temp, code, fetchedAt}
@@ -7205,7 +7142,7 @@ function checkAfternoonTodo(i,cid){
 // ══════════════════════════════════════════════════════════
 // ██ 저녁 홈 — 리포트 배너 / 오늘의 꽃 / 오늘 저녁엔 / (습관·리듬은 공용 카드) ██
 // ══════════════════════════════════════════════════════════
-// 일요일 22시 이후엔 주간 돌아보기, 말일 22시 이후엔 이번 달 누계 배너를 인사카드 바로 아래에 띄움(그 외엔 null).
+// 일요일 22시 이후엔 주간 리뷰, 말일 22시 이후엔 이번 달 누계 배너를 인사카드 바로 아래에 띄움(그 외엔 null).
 // 저녁 홈(19~24시)에서만 그려지므로 "22시 이후" = night_2 슬롯. getLogicalDate()는 새벽 4시 컷이라 논리적 요일/말일 판정에 사용(물리적 getDay() 대신).
 function makeEveningReportBanner(){
   if(getHomeTimeSlot()!=='night_2')return null;
@@ -7217,7 +7154,7 @@ function makeEveningReportBanner(){
   const month=isLastDayOfMonth;
   const b=document.createElement('div');b.className='ev-report';
   b.innerHTML=`<span class="ev-report-ico"><i class="ti ${month?'ti-leaf':'ti-sparkles'}" aria-hidden="true"></i></span>
-    <span class="ev-report-txt"><span class="ev-report-title">${month?'이번 달 누계 보기':'주간 돌아보기'}</span><span class="ev-report-sub">${month?'한 달 동안의 기록을 모아봤어요':'지난 한주간의 나는 어땠을까요?'}</span></span>
+    <span class="ev-report-txt"><span class="ev-report-title">${month?'이번 달 누계 보기':'주간 리뷰'}</span><span class="ev-report-sub">${month?'한 달 동안의 기록을 모아봤어요':'지난 한주간의 나는 어땠을까요?'}</span></span>
     <i class="ti ti-chevron-right ev-report-arrow" aria-hidden="true"></i>`;
   b.addEventListener('click',month?openMonthlyReportSheet:openWeeklyReviewSheet);
   return b;
@@ -8929,61 +8866,15 @@ function saveWChallenge(wk,data){
 }
 
 function lastWeekKey(){const d=new Date();d.setDate(d.getDate()-7);return weekKey(d);}
-// ── 지난주 목표 돌아보기 (월요일 전용) ──
-// 일요일 밤 주간리뷰와 겹치지 않도록, 순수하게 "지난주 지정했던 챌린지"에 초점을 맞춘 리포트.
-// 단순 달성일수(X/7일) 나열이 아니라, 지난주 메모 원문에서 각 챌린지와 관련된 노력의 흔적을 찾아 코멘트함.
-// 최근 4주(지난주~4주전) 칩 지원 — 배너 자체가 이미 월요일 하루만 노출되므로 별도 조회전용 분리는 불필요:
-// 가장 최근 주(지난주)만 캐시 없을 시 생성 시도, 그 이전 주차들은 캐시 조회만(생성 안 함).
-function renderChallengeReviewChips(activeWk){
-  const wrap=document.getElementById('cr-week-chips');if(!wrap)return;
-  const weeks=_recentWeekKeys();
-  wrap.innerHTML='';
-  weeks.forEach((wk,i)=>{
-    const chip=document.createElement('div');
-    chip.className='m-chip'+(wk===activeWk?' active':'');
-    chip.textContent=i===0?'지난주':(i+1)+'주전';
-    chip.addEventListener('click',()=>loadChallengeReviewFor(wk));
-    wrap.appendChild(chip);
-  });
-}
-async function loadChallengeReviewFor(wk){
-  renderChallengeReviewChips(wk);
-  const content=document.getElementById('challenge-review-content');
-  const cacheKey='challenge_review_'+wk;
-  const cached=S.get(cacheKey);
-  if(cached){content.innerHTML=sanitizeAiHtml(cached);return;}
-  content.innerHTML='<div class="sheet-loading-msg">불러오는 중이에요.. 🌿</div>';
-  const serverHtml=await aiCacheGet(cacheKey);
-  if(serverHtml){S.set(cacheKey,serverHtml);content.innerHTML=sanitizeAiHtml(serverHtml);return;}
-  const isLastWeek=wk===lastWeekKey();
-  if(!isLastWeek){
-    content.innerHTML='<div class="sheet-loading-msg">이 주는 아직 기록된 요약이 없어요 🌿</div>';
-    return;
-  }
-  content.innerHTML='<div class="sheet-loading-msg">지난주 목표를 돌아보는 중이에요.. 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">약 10-20초 소요돼요</span></div>';
-  if(!getClaudeKey()){
-    content.innerHTML='<div class="sheet-loading-msg">아직 준비 중이에요 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">다른 기기에서 먼저 열어보시면 여기서도 볼 수 있어요</span></div>';
-    return;
-  }
-  const html=await buildChallengeReviewHtml(wk);
-  if(html){
-    S.set(cacheKey,html);
-    aiCacheSet(cacheKey,html);
-    content.innerHTML=sanitizeAiHtml(html);
-  }
-  else content.innerHTML='<div class="sheet-loading-msg">잠시 후 다시 시도해주세요 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">네트워크 상태를 확인해보세요</span></div>';
-}
-async function openChallengeReviewSheet(){
-  openSheet('challenge-review-sheet');
-  loadChallengeReviewFor(lastWeekKey());
-}
+// 주간 리뷰 "목표 돌아보기" 칸 — 그 주 지정했던 챌린지 회고(프롬프트는 예전 그대로).
+// 단순 달성일수(X/7일) 나열이 아니라, 그 주 메모 원문에서 각 챌린지와 관련된 노력의 흔적을 찾아 코멘트함.
 async function buildChallengeReviewHtml(wk){
   const items=getWChallenge(wk).filter(it=>it.text&&it.text.trim());
   if(!items.length)return '<div class="sheet-loading-msg">지난주에 지정한 목표가 없었어요</div>';
   const key=getClaudeKey();
   if(!key)return '<div class="sheet-loading-msg">설정에서 Claude API 키를 입력하면 분석을 받을 수 있어요</div>';
 
-  // 지난주(월~일) 7일치 메모를 요일별로 고르게 샘플링 — 일요일 리포트(makeWeeklySummaryCard)와 동일한 방식 재사용
+  // 그 주(월~일) 7일치 메모를 요일별로 고르게 샘플링(예전 일요일 주간 요약과 같은 방식)
   const evenSample=(arr,n)=>{
     if(arr.length<=n)return arr;
     const result=[];
@@ -9042,55 +8933,8 @@ ${RHYTHM_CAT_GUIDE}
   const bodyHtml=rest.map(l=>`<div style="margin:8px 0;">${l.trim()}</div>`).join('');
   return headlineHtml+bodyHtml;
 }
-// 주간 미니통계의 메모 아이콘(월요일 하루 동안만 활성화, isReportDay 기준)을 누르면 열리는 시트.
-// 그 주(월~일) 메모를 모두 모아 AI에 넘겨, 이번 주 메모에 드러난 화두/톤을 짧게 정리해줌.
+// 주간 리뷰 "한 주의 결" 칸 — 그 주(월~일) 메모를 모두 모아 AI에 넘겨 화두/톤을 짧게 정리(프롬프트는 예전 메모 리포트 그대로).
 // 월간(약 200개)보다 데이터량이 적당해(대개 30~50개) 요약이 뭉개지지 않음.
-// 최근 4주(지난주~4주전) 칩 지원 — 가장 최근 주만 캐시 없을 시 생성 시도, 이전 주차는 조회만.
-function renderWeeklyMemoReportChips(activeWk){
-  const wrap=document.getElementById('wmr-week-chips');if(!wrap)return;
-  const weeks=_recentWeekKeys();
-  wrap.innerHTML='';
-  weeks.forEach((wk,i)=>{
-    const chip=document.createElement('div');
-    chip.className='m-chip'+(wk===activeWk?' active':'');
-    chip.textContent=i===0?'지난주':(i+1)+'주전';
-    chip.addEventListener('click',()=>loadWeeklyMemoReportFor(wk));
-    wrap.appendChild(chip);
-  });
-}
-async function loadWeeklyMemoReportFor(wk){
-  renderWeeklyMemoReportChips(wk);
-  const content=document.getElementById('weekly-memo-report-content');
-  const cacheKey='weekly_memo_report_'+wk;
-  const cached=S.get(cacheKey);
-  if(cached){content.innerHTML=sanitizeAiHtml(cached);return;}
-  content.innerHTML='<div class="sheet-loading-msg">불러오는 중이에요.. 🌿</div>';
-  const serverHtml=await aiCacheGet(cacheKey);
-  if(serverHtml){S.set(cacheKey,serverHtml);content.innerHTML=sanitizeAiHtml(serverHtml);return;}
-  const isRecentWeek=wk===weekKey((()=>{const d=new Date();d.setDate(d.getDate()-1);return d;})());
-  if(!isRecentWeek){
-    content.innerHTML='<div class="sheet-loading-msg">이 주는 아직 기록된 요약이 없어요 🌿</div>';
-    return;
-  }
-  content.innerHTML='<div class="sheet-loading-msg">이번 주 메모를 살펴보는 중이에요.. 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">약 10-20초 소요돼요</span></div>';
-  if(!getClaudeKey()){
-    content.innerHTML='<div class="sheet-loading-msg">아직 준비 중이에요 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">다른 기기에서 먼저 열어보시면 여기서도 볼 수 있어요</span></div>';
-    return;
-  }
-  const html=await buildWeeklyMemoReportHtml(wk);
-  if(html){
-    S.set(cacheKey,html);
-    aiCacheSet(cacheKey,html);
-    content.innerHTML=sanitizeAiHtml(html);
-  }
-  else content.innerHTML='<div class="sheet-loading-msg">잠시 후 다시 시도해주세요 🌿<br><span style="font-size:var(--dow-label-size);opacity:0.7;">네트워크 상태를 확인해보세요</span></div>';
-}
-async function openWeeklyMemoReport(){
-  openSheet('weekly-memo-report-sheet');
-  // 월요일에 여는 것은 "막 끝난 지난주" 리포트이므로, 하루 전(일요일) 기준으로 주를 계산.
-  const d=new Date();d.setDate(d.getDate()-1);
-  loadWeeklyMemoReportFor(weekKey(d));
-}
 async function buildWeeklyMemoReportHtml(wk){
   const wkStart=new Date(wk.replace('week:',''));
   const key=getClaudeKey();
@@ -9129,21 +8973,17 @@ async function buildWeeklyMemoReportHtml(wk){
   }catch(e){return null;}
 }
 
-// 주간 목표 카드 제목줄 — 월요일(이번 주를 보고 있을 때)엔 지난주 목표 돌아보기(openChallengeReviewSheet) 배너로 전환,
-// 그 외엔 일반 제목. "오늘 report-banner rhythm-soft" 배너와 동일한 배경/테두리 스타일을 그대로 가져다 씀.
-// 다음 주 목표는 주간탭을 다음 주로 넘겨(카드의 ›) 직접 적어둔다 — 별도 준비 시트·AI 제안은 없앴음.
-// 요일 판단은 new Date() 기준(자정 경계, 주간탭 표준).
-// 지난주에 지정한 목표가 하나라도 있는지(로컬 기준). 비어 있으면 돌아볼 내용이 없으므로 월요일 배너를 띄우지 않는다.
+// 지난주에 지정한 목표가 하나라도 있는지(로컬 기준).
 function hasLastWeekChallenge(){
   return getWChallenge(lastWeekKey()).some(it=>it&&it.text&&it.text.trim());
 }
 // 앱 동기화(initSync·주간탭 동기화)는 "이번 주" 목표만 내려받는다. 이 기기에 지난주 목표가 로컬에 없을 뿐 서버엔 있을 수 있으므로
-// (새 기기·저장공간 초기화 직후 등) 로컬이 비어 있을 때만 서버를 한 번 확인해, 있으면 배너 상태를 다시 판정한다.
+// (새 기기·저장공간 초기화 직후 등) 월요일 자동 보충(목표 돌아보기 생성) 전에 로컬이 비어 있을 때만 서버를 한 번 확인해 받아 둔다.
 // 확인이 끝난 주(성공·서버에 없음)는 같은 주에 다시 묻지 않고, 오프라인·실패는 완료로 치지 않아 다음 기회에 재시도한다.
 let _lastWkChallengeProbedWk=null,_lastWkChallengeProbing=false;
 async function _probeLastWeekChallenge(){
   const wk=lastWeekKey();
-  if(_lastWkChallengeProbing||_lastWkChallengeProbedWk===wk)return;
+  if(hasLastWeekChallenge()||_lastWkChallengeProbing||_lastWkChallengeProbedWk===wk)return;
   if(typeof navigator!=='undefined'&&navigator.onLine===false)return;
   _lastWkChallengeProbing=true;
   try{
@@ -9153,44 +8993,18 @@ async function _probeLastWeekChallenge(){
     if(rows.length&&Array.isArray(rows[0].lines)&&!S.get('wchallenge_pending_'+wk)&&!hasLastWeekChallenge()){
       S.set('wchallenge_'+wk,rows[0].lines); // 로컬에 변경이 없을 때만 서버 값을 받아 둠(pending이면 로컬 우선)
     }
-  }catch(e){return;}
+  }catch(e){}
   finally{_lastWkChallengeProbing=false;}
-  // 서버에서 목표를 받아와 배너 대상이 됐을 때만 다시 그림(입력 중이면 건드리지 않고 다음 갱신에 반영)
-  const titleEl=document.getElementById('wchallenge-title');
-  const weeklyView=document.getElementById('v-weekly');
-  if(!titleEl||!weeklyView||!weeklyView.classList.contains('on'))return;
-  if(titleEl.classList.contains('wchallenge-review-tag')||!hasLastWeekChallenge())return;
-  const ae=document.activeElement;
-  if(ae&&ae.closest&&ae.closest('#weekly-goal-wrap')&&/INPUT|TEXTAREA/.test(ae.tagName))return;
-  setupWeeklyChallengeToggle();
 }
+// 주간 목표 카드 제목줄 — 항상 일반 제목(2026-11-30: 월요일 "지난주 목표 돌아보기" 배너 폐지, 주간 리뷰는 일요일 22시 배너로 진입).
+// 다음 주 목표는 주간탭을 다음 주로 넘겨(카드의 ›) 직접 적어둔다 — 별도 준비 시트·AI 제안은 없앴음.
 function setupWeeklyChallengeToggle(){
   const titleEl=document.getElementById('wchallenge-title');
   if(!titleEl)return;
-  const dow=new Date().getDay();
-  const mondayThisWeek=dow===1&&weeklyWeekOffset()===0; // 월요일 "지난주 목표 돌아보기" 배너는 이번 주를 보고 있을 때만
-  // 지난주 목표가 없었다면 돌아볼 내용이 없으므로 배너로 바꾸지 않고 평소 "주간 목표" 제목을 유지
-  const isMonday=mondayThisWeek&&hasLastWeekChallenge();
-  if(mondayThisWeek&&!isMonday)_probeLastWeekChallenge(); // 로컬에만 없는 경우 대비 — 서버를 한 번 확인(비동기, 끝나면 필요 시 재판정)
   titleEl.onclick=null;
   titleEl.style.cursor='default';
-  if(isMonday){
-    // report-banner rhythm-soft 구조(무지개 그라디언트 테두리) 유지, 사이즈만 goal-section-title과 동일하게 축소
-    titleEl.className='report-banner rhythm-soft wchallenge-review-tag';
-    titleEl.style.margin='0';
-    titleEl.style.display='inline-block';
-    titleEl.style.borderRadius='10px';
-    titleEl.innerHTML='<div class="report-banner-inner" style="padding:5px 13px;border-radius:8.5px;justify-content:flex-start;gap:5px;"><div class="report-banner-line" style="font-size:11px;white-space:nowrap;"><i class="ti ti-flag-heart ico-inline-13" aria-hidden="true"></i>지난주 목표 돌아보기</div></div>';
-    titleEl.style.cursor='pointer';
-    titleEl.onclick=openChallengeReviewSheet;
-    renderWeeklyChallenge(weekKey(getWeeklyBase()),'weekly-goal-wrap');
-    renderWeeklyStatBar();
-    return;
-  }
-  // 월요일이 아니면 원래 구조(goal-section-title + 아이콘)로 복원
   titleEl.className='goal-section-title';
   titleEl.style.margin='0';
-  titleEl.style.display='';titleEl.style.borderRadius=''; // 배너 상태에서 남은 인라인 스타일 제거
   titleEl.innerHTML='<i class="ti ti-flag-3" aria-hidden="true"></i> 주간 목표';
   titleEl.title='';
   renderWeeklyChallenge(weekKey(getWeeklyBase()),'weekly-goal-wrap');
@@ -11268,13 +11082,8 @@ function renderWeeklyStatBar(){
     c.cat==='music'&&c.startDate&&c.startDate>=dateKey(wkStart)&&c.startDate<=dateKey(wkEnd)
   ).length;
   const wkAvgSleep=sleepCnt>0?(sleepMin/sleepCnt/60).toFixed(1):'-';
-  const now=new Date();
-  // 주간목표 한주 리포트와 동일하게 "그 주가 끝난 뒤" 월요일 하루 동안만 노출
-  const isReportDay=now.getDay()===1&&weeklyWeekOffset()===0;
-  const memoItemClass=isReportDay?'sbar-item sbar-item-active':'sbar-item';
-  const memoItemAttr=isReportDay?`onclick="openWeeklyMemoReport()" title="이번 주 메모 리포트 보기"`:'';
   el.innerHTML=`<div class="stat-bar-wrap" style="border-top:none;margin-top:0;">
-    <div class="${memoItemClass}" ${memoItemAttr}><i class="ti ti-notes sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${memos}</span></div>
+    <div class="sbar-item"><i class="ti ti-notes sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${memos}</span></div>
     <div class="sbar-div"></div>
     <div class="sbar-item"><i class="ti ti-checkbox sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${todos}</span></div>
     <div class="sbar-div"></div>

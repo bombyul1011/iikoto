@@ -385,6 +385,13 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 /* 4주 리포트 칩 전용 — 개수가 4개로 고정이라 가로 스크롤 대신 화면 폭에 맞춰 균등 4등분. */
 .week-chips-4{overflow-x:visible;}
 .week-chips-4 .m-chip{flex:1;flex-shrink:1;text-align:center;padding:9px 6px;}
+/* 주간 리뷰 시트 — 기록 요약 상자(AI 없음)·칸 제목·구분선·지난 형식 요약 접기 */
+.wr-stats{font-size:var(--dow-label-size);color:var(--ts);line-height:1.75;padding:10px 12px;border-radius:12px;background:var(--card);border:1px solid var(--card-b);margin-bottom:18px;}
+.wr-stats b{color:var(--tp);font-weight:600;}
+.wr-sec{font-size:var(--dow-label-size);font-weight:600;color:rgba(80,140,200,0.9);letter-spacing:0.04em;margin:0 0 4px;display:flex;align-items:center;gap:5px;}
+.wr-div{height:1px;background:rgba(var(--divider-rgb),0.25);margin:18px 0;}
+.wr-old{margin-top:18px;font-size:var(--dow-label-size);color:var(--tm);display:flex;align-items:center;gap:4px;cursor:pointer;}
+.wr-old-body{margin-top:10px;}
 .m-chip.disabled{opacity:0.35;cursor:default;}
 .mr-card{border-radius:16px;background:var(--card);border:1px solid var(--card-b);padding:15px 15px 13px;margin-bottom:12px;}
 .mr-sec-title{font-size:var(--dow-label-size);color:var(--tm);letter-spacing:.10em;text-transform:uppercase;margin-bottom:11px;}
@@ -889,14 +896,6 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 /* ── STAT BAR ── */
 .stat-bar-wrap{display:flex;align-items:center;justify-content:center;gap:14px;padding:14px 4px 6px;border-top:1px solid rgba(var(--divider-rgb),0.25);margin-top:8px;}
 .sbar-item{display:flex;align-items:center;gap:5px;}
-.sbar-item-active{cursor:pointer;}
-.sbar-item-active i,.sbar-item-active .sbar-num{
-  background:linear-gradient(120deg,rgba(230,190,210,1),rgba(245,210,175,1),rgba(180,215,225,1),rgba(200,185,225,1),rgba(230,190,210,1));
-  background-size:300% 100%;
-  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;
-  animation:bannerShine 5s linear infinite;
-  font-weight:600;
-}
 .sbar-num{font-size:var(--main-text-size);color:var(--ts);}
 .sbar-div{width:1px;height:14px;background:rgba(200,175,165,.28);}
 
@@ -2166,17 +2165,6 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<!-- WEEKLY MEMO REPORT SHEET -->
-<div class="overlay" id="weekly-memo-report-sheet" onclick="closeSheet('weekly-memo-report-sheet',event)">
-  <div class="bsheet" style="max-height:80vh;overflow-y:auto;" onclick="event.stopPropagation()">
-    <div class="sheet-handle"></div>
-    <div style="padding:0 20px 24px;">
-      <div style="font-size:var(--main-text-size);font-weight:600;color:rgba(80,140,200,0.9);text-align:center;margin-bottom:16px;letter-spacing:0.04em;"><i class="ti ti-sparkles ico-13" aria-hidden="true"></i> 주간메모 돌아보기 <i class="ti ti-sparkles ico-13" aria-hidden="true"></i></div>
-      <div id="wmr-week-chips" class="month-chips week-chips-4" style="margin-bottom:14px;"></div>
-      <div id="weekly-memo-report-content" style="font-size:var(--main-text-size);color:var(--tp);line-height:1.9;"></div>
-    </div>
-  </div>
-</div>
 
 <!-- CONTENT NOTE TIMELINE SHEET (일자별 감상 코멘트 모아보기 — 읽기 전용, 콘텐츠 허브 내에서만 진입) -->
 <div class="overlay" id="content-note-timeline-sheet" style="z-index:8600;" onclick="closeSheet('content-note-timeline-sheet',event)">
@@ -2199,7 +2187,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   <div class="bsheet" style="max-height:82vh;overflow-y:auto;" onclick="event.stopPropagation()">
     <div class="sheet-handle"></div>
     <div style="padding:0 20px 20px;">
-      <div style="font-size:var(--main-text-size);font-weight:600;color:rgba(80,140,200,0.9);text-align:center;margin-bottom:16px;letter-spacing:0.04em;"><i class="ti ti-sparkles ico-13" aria-hidden="true"></i> 주간 돌아보기 <i class="ti ti-sparkles ico-13" aria-hidden="true"></i></div>
+      <div style="font-size:var(--main-text-size);font-weight:600;color:rgba(80,140,200,0.9);text-align:center;margin-bottom:16px;letter-spacing:0.04em;"><i class="ti ti-sparkles ico-13" aria-hidden="true"></i> 주간 리뷰 <i class="ti ti-sparkles ico-13" aria-hidden="true"></i></div>
       <div id="wr-week-chips" class="month-chips week-chips-4" style="margin-bottom:14px;"></div>
       <div id="weekly-review-content" style="font-size:var(--main-text-size);color:var(--tp);line-height:1.9;"></div>
     </div>
@@ -2221,17 +2209,6 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<!-- LAST WEEK CHALLENGE REVIEW SHEET -->
-<div class="overlay" id="challenge-review-sheet" onclick="closeSheet('challenge-review-sheet',event)">
-  <div class="bsheet" style="max-height:82vh;overflow-y:auto;" onclick="event.stopPropagation()">
-    <div class="sheet-handle"></div>
-    <div style="padding:0 20px 20px;">
-      <div style="font-size:var(--main-text-size);font-weight:600;color:rgba(80,140,200,0.9);text-align:center;margin-bottom:16px;letter-spacing:0.04em;"><i class="ti ti-sparkles ico-13" aria-hidden="true"></i> 주간 목표 돌아보기 <i class="ti ti-sparkles ico-13" aria-hidden="true"></i></div>
-      <div id="cr-week-chips" class="month-chips week-chips-4" style="margin-bottom:14px;"></div>
-      <div id="challenge-review-content" style="font-size:var(--main-text-size);color:var(--tp);line-height:1.9;"></div>
-    </div>
-  </div>
-</div>
 
 <!-- TIME MODAL -->
 <div class="modal-ov" id="time-modal" onclick="closeModal('time-modal',event)">
@@ -2908,7 +2885,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261126f"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261130a"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>
