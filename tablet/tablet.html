@@ -283,12 +283,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .event-time{color:rgba(var(--pal-lavender-rgb),1);font-weight:600;font-size:var(--fs-sm);width:42px;flex-shrink:0;}
 .event-row.past{color:var(--tm);text-decoration:line-through;opacity:0.6;}
 
-/* ── 리듬 ── */
-.rhythm-mini{display:flex;gap:3px;height:28px;border-radius:7px;overflow:hidden;margin-bottom:8px;}
-.rhythm-mini div{flex:1;}
-.rhythm-legend{display:flex;flex-wrap:wrap;gap:5px 11px;font-size:var(--fs-sm);color:var(--ts);}
-.rhythm-legend span{display:inline-flex;align-items:center;gap:4px;}
-
 /* ── 메모 ── */
 .memo-tl{max-height:170px;overflow-y:auto;}
 /* 사진메모 — 본앱 .memo-bub-photo 스타일 그대로 이식 */
@@ -332,7 +326,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .habit-row{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:var(--fs-body);color:var(--pal-warmgray-text);}
 .habit-row-icon{font-size:var(--fs-sm);flex-shrink:0;}
 .habit-row.done{color:var(--tp);}
-.habit-check{margin-left:auto;font-size:var(--fs-sm);color:rgba(var(--pal-mint-rgb),1);}
 /* 이번주 사진 기록 — 요일(월~일) 7칸 그리드. 사진 없는 요일은 빈 칸으로 자리만 유지. */
 .wk-photo-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;}
 .wk-photo-cell{position:relative;aspect-ratio:1/1;border-radius:9px;overflow:hidden;background:rgba(210,190,175,0.20);cursor:pointer;}
@@ -410,7 +403,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .rf-bar-seg i{font-size:var(--fs-sm);color:#fff;flex-shrink:0;}
 .rf-seg-time{font-size:var(--fs-xs);color:#fff;font-weight:600;white-space:nowrap;opacity:.95;}
 
-
 /* ── 좌하단 플로팅 탭 ── */
 /* ══ 타임라인 탭(실험용) — 본앱 rhythm-track(rt-fill 등) 시각 문법을 그대로 이식해
    왼쪽엔 리듬 막대+일정+시간표/완료투두를, 오른쪽엔 오늘탭 카드(메모/할일/감상/습관 등)를 재사용해
@@ -449,7 +441,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .tl-habit-banner .habit-grid{display:flex!important;align-items:center;justify-content:space-between;flex:1;min-width:0;}
 .tl-habit-banner .habit-row{flex:none!important;background:none!important;padding:0!important;color:transparent!important;font-size:0!important;}
 .tl-habit-banner .habit-row-icon{font-size:20px;}
-.tl-habit-banner .habit-check{display:none!important;}
 
 /* ── 우측: 오늘 일정 + 타임테이블을 나란히(토글 없이 동시 표시), 본문 2줄 높이+스크롤, 서로 높이 통일 ── */
 .tl-side-row{display:flex;gap:14px;margin-bottom:14px;align-items:stretch;}
@@ -532,8 +523,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 /* 이번 주 요약 미니 통계바 — renderStatBar(wd-item/wd-num/wd-delta)가 실제 사용 클래스 */
 .stat-bar-wrap{display:flex;align-items:center;justify-content:center;gap:14px;padding:14px 4px 6px;border-top:1px solid rgba(var(--divider-rgb),0.25);margin-top:8px;}
 
-/* 하루한줄 — 좌우 절반(월화수 / 목금토일) 2열 배치 */
-.oneline-2col{display:grid;grid-template-columns:1fr 1fr;gap:0 18px;}
 .oneline-row{display:flex;gap:9px;padding:5px 0;font-size:var(--fs-body);color:var(--ts);border-bottom:1px dashed rgba(var(--divider-rgb),0.25);}
 .oneline-row:last-child{border-bottom:none;}
 .oneline-dow{width:22px;flex-shrink:0;font-weight:600;color:var(--tp);}
@@ -713,8 +702,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .tt-block.music{background:var(--pal-lime-bg);color:var(--tp);}
 .tt-block.watching{background-image:repeating-linear-gradient(45deg,transparent,transparent 6px,rgba(255,255,255,0.45) 6px,rgba(255,255,255,0.45) 10px);opacity:0.85;}
 .tt-block.stopped{filter:saturate(0.45);opacity:0.7;}
-.habit-month-dots{display:flex;gap:2px;flex-wrap:wrap;flex:1;}
-.habit-month-dots span{width:8px;height:8px;border-radius:2px;background:rgba(200,190,180,0.2);}
 .habit-numbox-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px;}
 .habit-numbox-card{display:flex;flex-direction:column;align-items:center;background:var(--card);border:1px solid var(--card-b);border-radius:16px;padding:16px 8px;}
 .habit-numbox-name{font-size:var(--fs-sm);color:var(--tm);margin-bottom:3px;}
@@ -791,8 +778,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .cgrid-detail-artist{font-size:var(--fs-sm);color:var(--tp);font-weight:600;}
 .pl-item-play{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;}
 .pl-item-play i{font-size:13px;}
-.cgrid-section-label{grid-column:1/-1;font-size:var(--fs-sm);font-weight:600;color:var(--tm);margin:12px 0 2px;}
-.cgrid-section-label:first-child{margin-top:0;}
 
 
 /* ── 리포트 오버레이 패널 ── */
@@ -870,9 +855,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .report-box-headline{font-weight:600;color:var(--tp);margin-bottom:3px;}
 .report-box.read .report-box-headline{color:var(--ts);}
 
-/* ── 월간종합 리포트 팝업 — 본앱 mr-ai-card 스타일 그대로 ── */
-.mr-ai-card{border-radius:16px;padding:15px 15px 13px;margin-bottom:12px;background:linear-gradient(120deg,rgba(190,230,205,0.45),rgba(250,235,170,0.40));border:1px solid rgba(165,215,190,0.55);box-shadow:0 2px 10px rgba(140,180,120,0.10);}
-.mr-sec-title{font-size:var(--fs-sm);color:var(--tm);letter-spacing:.10em;text-transform:uppercase;margin-bottom:11px;}
+/* ── 월간종합 리포트 팝업 ── */
 .mr-ai-comment{font-size:var(--fs-body);color:var(--tp);line-height:1.9;}
 /* 리포트 패널 본문 — 서버가 내려주는 weekly_summary_ HTML은 원본 안에 자체 폰트 크기가 들어있는 경우가 있어
    주차마다 크기가 들쑥날쑥해 보였음. 본앱(#weekly-review-content)과 동일하게 컨테이너에서 폰트 크기를 강제 통일. */
@@ -912,8 +895,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 /* 카드 제목과 탭(rd-tabs)을 한 줄에 좌우로 배치 — 이 달의 콘텐츠 카드처럼 제목 옆에 탭 전환이 필요한 경우 */
 .mrp-card-title-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:13px;}
 .mrp-card-title-row .mrp-card-title{margin-bottom:0;}
-.mrp-contents-tabs{display:flex;align-items:center;gap:8px;flex-shrink:0;}
-.mrp-contents-tabs .rd-tab{flex:none;padding:5px 10px;font-size:var(--fs-xs);}
 .mrp-contents-title-row{cursor:pointer;user-select:none;}
 .mrp-contents-title-row:active{opacity:0.7;}
 
@@ -978,8 +959,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .mrp-rhythm-delta.down{color:#6a95b5;}
 
 /* 이 달의 궤적 — 주차별 스파크라인(부드러운 곡선) */
-.mrp-traj-row{display:flex;align-items:center;gap:16px;margin-bottom:16px;}
-.mrp-traj-row:last-child{margin-bottom:0;}
 .mrp-traj-ai-text{font-size:var(--fs-sm);color:var(--tp);line-height:1.65;padding-top:14px;border-top:1px dashed rgba(var(--divider-rgb),0.25);font-family:'HakgyoansimBareonbatangR',serif;}
 
 /* 이 달의 궤적 — 웨이브 겹침 그래프 */
@@ -1015,10 +994,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .mrsl-legend-row{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ts);white-space:nowrap;}
 .mrsl-legend-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
 .mrsl-legend-val{color:var(--tp);font-weight:700;font-family:'DM Sans',sans-serif;}
-/* 하루유형별 비중: 도넛+범례 오른쪽 여백에 "가장 흔한 유형이 평일/주말 중 언제 많은지" 보조 텍스트 */
-.daytype-pattern-note{margin-left:auto;padding-left:14px;border-left:1px dashed rgba(var(--divider-rgb),0.3);max-width:150px;}
-.daytype-pattern-lbl{font-size:12px;font-weight:700;color:var(--tp);margin-bottom:4px;}
-.daytype-pattern-text{font-size:12px;color:var(--ts);line-height:1.5;}
 .mrsl-cmp{display:flex;flex-direction:column;gap:9px;justify-content:center;}
 .mrsl-cmp-row{display:flex;align-items:center;gap:8px;}
 .mrsl-cmp-label{font-size:12.5px;color:var(--ts);width:64px;flex-shrink:0;}
@@ -1200,8 +1175,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   .wsleep2-grid{grid-template-columns:repeat(2,1fr)!important;row-gap:18px;}
   .wsleep2-item::before,.wsleep2-item:not(:first-child)::before{display:none;}
 
-  /* 하루한줄 — 요일별 한 줄로(2열 월~목/금~일 나눔을 풀어 1열로 순서대로) */
-  .oneline-2col{grid-template-columns:1fr!important;}
 
   /* ══════════════════════════════════════════════════════
      월간탭
@@ -1222,7 +1195,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   /* 이번 달 수집문장 — 책 표지 포스터 숨기고 텍스트 공간 확보 */
   .mq-book-cover,.mq-book-cover-fallback{display:none;}
 
-
   /* ══════════════════════════════════════════════════════
      리포트탭 — 월간종합
      ══════════════════════════════════════════════════════
@@ -1235,7 +1207,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   .mrp-hero.folded #mrp-hero-body::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1.6em;background:linear-gradient(rgba(220,240,225,0),rgba(235,240,205,0.85));}
   .mrp-hero:not(.folded) #mrp-hero-body{max-height:none;}
 }
-
 
 /* ══════════════════════════════════════════════════════════
    연간탭 전용 CSS — yearly-tab-mockup 시안에서 이식, tablet.html 기존
@@ -1565,7 +1536,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .bento-grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px;}
 .bento-item{background:var(--card);border:1px solid var(--border);border-radius:22px;padding:22px;display:flex;flex-direction:column;position:relative;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.02);margin-bottom:14px;}
 .compact-3 .bento-item{padding:14px 16px;}
-.bento-grid .bento-item,
 .bento-grid-3 .bento-item{margin-bottom:0;}
 .bento-full{grid-column:1 / -1;}
 .bento-lbl{font-size:13px;font-weight:700;color:var(--tp);margin-bottom:12px;letter-spacing:0.02em; display:flex; align-items:center; gap:6px;}
@@ -1598,9 +1568,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .q-card-name{font-size:var(--fs-body); font-weight:700; color:var(--tp);}
 .q-card-val{font-size:var(--fs-lg); font-weight:700; color:var(--tp); font-family:'DM Sans',sans-serif; margin-top:8px;}
 .q-card-val span{font-size:var(--fs-xs); font-weight:500; color:var(--ts);}
-/* 월 그래프의 미래 개월 자리 */
-.gb-group.future{opacity:0.35;}
-.gb-group.future .gb-bars{border-bottom:1px dashed rgba(var(--divider-rgb),0.4);}
 /* 콘텐츠탭: 올해의 감상 아카이브 — 라벨 옆 전체수량 배지, 필터칩, 4열 그리드 + 높이 고정 스크롤(2026-08, 4→5→4: 한 줄 4개로 축소해 옆에 월별 그리드 배너를 위한 공간 확보) */
 .bento-lbl-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;}
 .bento-lbl-row .bento-lbl{margin-bottom:0;}
@@ -1672,12 +1639,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .cumul-bar-bg{flex:1;height:8px;background:var(--graph-track-color);border-radius:4px;overflow:hidden;}
 .cumul-bar-fill{height:100%;border-radius:4px;}
 .cumul-val{width:36px;text-align:right;font-size:13px;font-weight:700;color:var(--tp);}
-/* 콘텐츠탭: 월별 카테고리 소비 추이 그룹바 (목업엔 있었으나 이식 시 누락됐던 부분, 이번에 추가) */
-.grouped-bar-wrap{display:flex;align-items:flex-end;justify-content:space-between;height:140px;margin-top:10px;padding-bottom:20px;border-bottom:1px solid rgba(var(--divider-rgb),0.2);}
-.gb-group{display:flex;flex-direction:column;align-items:center;gap:8px;height:100%;flex:1;min-width:0;}
-.gb-bars{display:flex;align-items:flex-end;gap:3px;height:100%;width:100%;justify-content:center;}
-.gb-bar{width:12px;max-width:22%;border-radius:4px 4px 1px 1px;}
-.gb-label{font-size:13px;color:var(--tm);}
 .donut-stat-wrap{display:flex; align-items:center; gap:20px; margin-top:16px;}
 .donut-svg-box{width:90px; height:90px; position:relative; flex-shrink:0;}
 .donut-svg-box svg{width:100%; height:100%; transform:rotate(-90deg);}
@@ -1768,10 +1729,10 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 /* ══ 글라스 테마 개별 규칙 — 파일 안 라이트 원본 규칙보다 항상 뒤(=아래)에 위치시켜서
    !important 동률 시에도 CSS 캐스케이드상 이 블록이 확실히 이기도록 함. 새 glass 규칙은
    항상 이 블록 안에만 추가할 것(위쪽에 흩어놓으면 원본이 나중에 로드되어 도로 묻힐 수 있음). ══ */
-[data-theme="glass"] .card,[data-theme="glass"] .todo-card,[data-theme="glass"] .event-card,[data-theme="glass"] .mrp-contents-card,[data-theme="glass"] .quote-card-inner,[data-theme="glass"] .side-hcard,[data-theme="glass"] .mrsl-half-card,[data-theme="glass"] .q-card,[data-theme="glass"] .r-sm-card,[data-theme="glass"] .ysqt-card{
+[data-theme="glass"] .card,[data-theme="glass"] .todo-card,[data-theme="glass"] .event-card,[data-theme="glass"] .mrp-contents-card,[data-theme="glass"] .side-hcard,[data-theme="glass"] .mrsl-half-card,[data-theme="glass"] .q-card,[data-theme="glass"] .r-sm-card,[data-theme="glass"] .ysqt-card{
   border-width:1.4px;box-shadow:0 1.5px 1.5px rgba(255,255,255,0.9) inset,0 -8px 14px -10px rgba(120,110,95,0.15) inset,0 5px 14px rgba(150,140,120,0.08);
 }
-[data-theme="glass"] .mr-ai-card,[data-theme="glass"] .mrp-hero{background:rgba(255,253,248,0.45)!important;box-shadow:0 2px 12px rgba(150,180,130,0.10);}
+[data-theme="glass"] .mrp-hero{background:rgba(255,253,248,0.45)!important;box-shadow:0 2px 12px rgba(150,180,130,0.10);}
 [data-theme="glass"] .goal-hcard{background:rgba(255,253,248,0.5)!important;border:1.4px solid rgba(230,175,60,0.65)!important;box-shadow:0 1.5px 1.5px rgba(255,255,255,0.9) inset,0 2px 14px rgba(200,150,50,0.12);}
 /* Best Flow/Growing(mint), Needs Care/Shrinking(yellow) — 습관코너·리듬코너 공용.
    테두리만 색으로 구분하고 내부는 다른 배너와 동일하게 통일 */
@@ -1784,12 +1745,9 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
    다른 평범한 배너와 같은 무색 유리질감으로 맞추는 목적의 필수 오버라이드(삭제 금지). */
 [data-theme="glass"] .mrp-contents-card{background:var(--card)!important;}
 [data-theme="glass"] .status-badge,[data-theme="glass"] .tt-cat-badge,[data-theme="glass"] .wsleep2-badge,[data-theme="glass"] .yr-reg-badge{background:var(--glass-chip-bg)!important;}
-[data-theme="glass"] .cal-day.today .cal-num,[data-theme="glass"] #monthly-cal .cal-day.today .cal-num{background:rgba(var(--pal-rose-border-rgb),0.65);color:#fff;}
-[data-theme="glass"] .cal-day.selected .cal-num,[data-theme="glass"] #monthly-cal .cal-day.selected .cal-num{background:rgba(232,164,187,0.24);color:var(--pal-pink-text);}
 /* 오늘의 감상 — 테두리는 무지개 유지, 내부는 색을 완전히 빼야 함(연하게가 아니라 제거).
    var(--card)는 alpha 0.45라 뒤 무지개 테두리가 비쳐 보여 오히려 진해 보이므로,
    불투명에 가까운 흰 배경으로 확실히 가림 */
-[data-theme="glass"] .quote-card-inner{background:rgba(255,253,248,0.95)!important;}
 [data-theme="glass"] .card.p{background:rgba(255,253,248,0.45)!important;border-color:rgba(var(--pal-pink-rgb),0.4)!important;}
 </style>
 <script>(function(){try{var s=localStorage.getItem('textScale');s=s?JSON.parse(s):0;var base={'-1':{title:15,body:14},'0':{title:16,body:15},'1':{title:17,body:16}}[String(s)]||{title:16,body:15};document.documentElement.style.setProperty('--fs-title',base.title+'px');document.documentElement.style.setProperty('--fs-body',base.body+'px');document.documentElement.style.setProperty('--main-text-size',base.body+'px');document.documentElement.style.setProperty('--dow-label-size',(base.body-1.5)+'px');}catch(e){}})();</script>
@@ -2170,6 +2128,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   </div>
 </div>
 
-<script src="tablet.js?v=1795760000"></script>
+<script src="tablet.js?v=1795770000"></script>
 </body>
 </html>

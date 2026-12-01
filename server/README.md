@@ -1,19 +1,20 @@
 # server/ — 이이코토 서버 쪽 보관본
 
-앱 3파일(index.html·app.js·sw.js)과 따로 배포되는 서버 코드와 DB 설정을 모아 둔 곳입니다.
+앱(본앱·아카이브앱·이이타비)과 따로 배포되는 서버 코드와 DB 설정을 모아 둔 곳입니다.
 **여기 있는 파일은 배포에 쓰이지 않습니다.** 실제 동작은 Supabase와 Cloudflare에 배포된 버전이 기준이고,
 이 폴더는 프로젝트에 문제가 생겼을 때 기능을 다시 세우기 위한 복원용 사본입니다(감사 P2-14, 2026-11-16 작성).
 
 | 위치 | 내용 | 배포처 |
 |---|---|---|
 | `functions/send-alerts/` | 알림 생성·푸시 발송 (v43, 예약 작업 비밀값 검사, 5분 여유 창·일시 실패 재시도, 할일 존재 확인·자정 넘긴 리듬) | Supabase Edge Function |
-| `functions/materialize-recurring/` | 반복 할일·일정 실체화 (v5, 예약 작업 비밀값 검사) | Supabase Edge Function |
+| `functions/materialize-recurring/` | 반복 할일·일정 실체화 (v6, 예약 작업 비밀값 검사, 한국 날짜 기준) | Supabase Edge Function |
+| `functions/weekly-backup/` | 주간 자동 백업 → R2 `backups/` (v1, 아래 '자동 백업' 참고) | Supabase Edge Function |
 | `functions/compare-calendars/` | 애플 캘린더 → 이이코토 일정 동기화 (v7, 예약 작업 비밀값 또는 앱 키 검사, `ics.ts` 포함) | Supabase Edge Function |
 | `workers/iikoto-img-proxy.js` | 포스터·표지 이미지 중계 | Cloudflare Worker |
 | `workers/ocr-prox.js` | 구글 비전 OCR 중계 | Cloudflare Worker |
 | `workers/aladin-book-proxy.js` | 알라딘 책 페이지 수 조회 | Cloudflare Worker |
 | `../worker-photo-proxy.js` (저장소 루트) | 사진 올리기·보기·지우기 (R2) | Cloudflare Worker |
-| `db/schema.sql` | 표·제약·인덱스 (식사는 `meal_entries` 끼니당 1행, 먹고 싶은 메뉴·레시피는 `menu_library` 메뉴당 1행, 옛 `meals`는 보관용) | Supabase DB |
+| `db/schema.sql` | 표·제약·인덱스 (식사는 `meal_entries` 끼니당 1행, 먹고 싶은 메뉴·레시피는 `menu_library` 메뉴당 1행) | Supabase DB |
 | `db/policies.sql` | 접근 정책(RLS) — 3단계 전환 전 원래 상태 | Supabase DB |
 | `db/functions.sql` | DB 함수·트리거 | Supabase DB |
 | `db/cron.sql` | 예약 작업(pg_cron) | Supabase DB |
@@ -51,3 +52,6 @@
 - send-alerts v43: 할일·스누즈·일정 알림은 발송 직전 todos에 그 cid가 있는지 확인(없거나 완료면 안 보냄), 새벽 6시 전엔 어제 시작한 진행 중 리듬도 리마인드.
 - materialize-recurring v6: '오늘'을 한국 날짜 기준으로 계산(예약이 00:05 KST=전날 15:05 UTC라 하루 밀려 있었음).
 - 주의: send-alerts를 배포할 땐 반드시 이 저장소의 최신 파일 그대로 올릴 것(11/23 다른 세션 수정분이 옛 사본 배포로 한 번 되돌아간 적 있음 — 바로 복구).
+
+## 옛 식사 표 삭제 (2026-12-01)
+- `meals`(하루 1행) 표 삭제. 425끼니 모두 `meal_entries`에 있는 것을 확인한 뒤 지움. 마지막 내용(144행)은 R2 자동 백업 `iikoto-2026-11-29.json.gz` 등에 1년간 남음. 앱 수동 백업 목록에서도 뺌.

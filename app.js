@@ -4391,7 +4391,7 @@ async function syncMealsUp(dk){
   return allOk;
 }
 async function syncHabitsDown(){
-  if(isGPending('habits')||getDelPendingCids('habits','global').length){await gpendUpAndClear('habits');return;}
+  if(isGPending('habits')){await gpendUpAndClear('habits');return;}
   const rows=await supaFetch('habits?order=sort_order');
   if(!rows||isGPending('habits'))return;
   if(rows.length===0&&getHabits().length>0){syncHabitsUp();return;}
@@ -4407,19 +4407,14 @@ async function syncHabitsDown(){
     return h;
   }));
 }
+// 습관은 지우지 않고 켜고 끄기(periods)만 하므로(2026-09-06~) 서버 행을 지우는 경로는 없음.
 async function syncHabitsUp(){
   const h=getHabits();
   if(h.length){
     const ok=await supaUpsert('habits','name',h.map((hh,i)=>({name:hh.name,color:hh.color,sort_order:i,habit_id:hh.id||null,custom:!!hh.custom,periods:_habitPeriods(hh)})));
     if(!ok)return false;
   }
-  const delNames=getDelPendingCids('habits','global');
-  if(delNames.length){
-    const inList=delNames.map(n=>encodeURIComponent(n)).join(',');
-    const res=await supaFetch(`habits?name=in.(${inList})`,'DELETE');
-    if(res===null)return false; // 네트워크 실패 — 삭제 대기 목록 유지, 다음 기회에 재시도
-  }
-  delNames.forEach(n=>removeDelPending('habits','global',n));
+  try{localStorage.removeItem('habits_delpending_list');}catch(e){} // 9/6 이전 기기에 남았을 수 있는 옛 삭제 대기 목록 정리
   return true;
 }
 // 원본 규칙(recurring_items)만 다룸 — 완료체크/실체화 여부는 이제 todos 자체에 있으므로 별도 sync 불필요.
@@ -4814,7 +4809,6 @@ function _collectPendingTargets(){
     }
   }
   for(const t of ['todos','memos','contents','rblocks','hc'])(S.get(t+'_delpending_list')||[]).forEach(e=>{if(e&&e.dk)add(t,e.dk);});
-  if((S.get('habits_delpending_list')||[]).length)add('gpend','habits');
   if((S.get('recurring_items_delpending_list')||[]).length)add('gpend','recurring_items');
   // 메뉴 보관함 — 바뀐 필드·삭제 대기가 남아 있으면 다시 올림(예전엔 앱 시작·보관함 열 때만 재시도)
   if(Object.keys(S.get('menu_library_pending')||{}).length||(S.get('menu_library_del')||[]).length)add('menulib','all');
@@ -12452,7 +12446,7 @@ function closeSettings(){document.getElementById('settings-ov').classList.remove
 // - device에는 서버에 없는 값 중 백업할 것만(자기소개·테마·글자 크기). API 키·이이타비 접근키는 넣지 않음
 // - 업로드 대기 중인(아직 서버에 없는) 수정은 포함되지 않음 → 대기 표시가 있으면 먼저 동기화를 시도
 const BACKUP_TABLES={ // 표 이름: 정렬 기준(페이지 나눠 받을 때 순서 고정용 — 기본키)
-  todos:'id',memos:'id',rhythm_blocks:'id',sleep:'id',meals:'id',meal_entries:'id',menu_library:'id',contents:'id',content_daily_log:'id',
+  todos:'id',memos:'id',rhythm_blocks:'id',sleep:'id',meal_entries:'id',menu_library:'id',contents:'id',content_daily_log:'id',
   habits:'id',habit_checks:'id',goal_notes:'id',reading_quotes:'id',recurring_items:'id',recurring_exceptions:'id',
   user_settings:'id',calendar_links:'apple_key',calendar_sync_rules:'id',ai_cache:'cache_key',trip_items:'id'
 };

@@ -15,7 +15,6 @@ alter table public.contents enable row level security;
 alter table public.goal_notes enable row level security;
 alter table public.habit_checks enable row level security;
 alter table public.habits enable row level security;
-alter table public.meals enable row level security;
 alter table public.meal_entries enable row level security;
 alter table public.menu_library enable row level security;
 alter table public.memos enable row level security;
@@ -47,7 +46,6 @@ create policy "allow_all" on public.contents for all to anon, authenticated usin
 create policy "allow_all" on public.goal_notes for all to anon, authenticated using (true) with check (true);
 create policy "allow_all" on public.habit_checks for all to anon, authenticated using (true) with check (true);
 create policy "allow_all" on public.habits for all to anon, authenticated using (true) with check (true);
-create policy "allow_all" on public.meals for all to anon, authenticated using (true) with check (true);
 create policy "allow_all" on public.meal_entries for all to anon, authenticated using (true) with check (true);
 create policy "allow_all" on public.menu_library for all to anon, authenticated using (true) with check (true);
 create policy "allow_all" on public.memos for all to anon, authenticated using (true) with check (true);

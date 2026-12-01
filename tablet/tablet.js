@@ -126,12 +126,7 @@ function _activeHabitDayCount(habits,startDk,endDk,vacationRanges){
   });
   return total;
 }
-// 습관 목록에서 "지금 활성 상태"만 걸러냄 — 월간/주간 리스트에서 archive된 습관을
-// 아예 빼고 싶을 때 사용(본앱 getActiveHabits와 동일 개념). [2026-09-06] periods 기준으로 전환.
-function _getActiveHabitsOnly(habits){
-  return (habits||[]).filter(_isHabitCurrentlyOn);
-}
-// 습관 목록에서 "특정 날짜(dk) 기준으로 활성"인 것만 걸러냄 — _getActiveHabitsOnly(현재 시점 기준)와 달리
+// 습관 목록에서 "특정 날짜(dk) 기준으로 활성"인 것만 걸러냄 — 현재 시점 기준과 달리
 // 아직 시작 전(미래 예정)이거나 그 날짜 이후 archive된 습관까지 날짜별로 정확히 구분함.
 // 오늘탭 습관배너(renderTimelineHabitBanner)와 사이드바 오늘진행률(renderSideProgress)이 공유(2026-09-06).
 function _getHabitsActiveOnDate(habits,dk){
@@ -366,10 +361,10 @@ const RHYTHM_CATS={
   appointment:{label:'외출',color:'rgba(var(--pal-rose-rgb),0.25)',icon:'ti-bus'},
   note:{label:'작업',color:'rgba(var(--pal-yellow-rgb),0.82)',icon:'ti-palette'},
   enjoy:{label:'감상',color:'rgba(var(--pal-lavender-rgb),0.80)',icon:'ti-stack-2'},
-  home:{label:'정리',color:'rgba(var(--pal-lime-rgb),0.82)',icon:'ti-home'}
+  home:{label:'살림',color:'rgba(var(--pal-lime-rgb),0.82)',icon:'ti-home'} // 본앱과 같은 이름(9/25 '정리'→'살림', 습관 '정리'와 구분)
 };
 // 리듬 카테고리별 의미 가이드 — 월간리포트 리듬 AI 분석 프롬프트에서 라벨만으론 모호한 카테고리를 짧게 설명(2026-08-22, 정의 누락 수정).
-const RHYTHM_CAT_GUIDE=`카테고리 의미: 운동(신체 활동), 휴식(수면 외 쉼), 단장(씻기·꾸미기 등 자기관리), 업무(일), 외출(이동·약속), 작업(일기·공부·영상 촬영/편집 등 독립적인 개인 작업·자기계발), 감상(영화·책 등 콘텐츠 소비), 정리(청소·집안일).`;
+const RHYTHM_CAT_GUIDE=`카테고리 의미: 운동(신체 활동), 휴식(수면 외 쉼), 단장(씻기·꾸미기 등 자기관리), 업무(일), 외출(이동·약속), 작업(일기·공부·영상 촬영/편집 등 독립적인 개인 작업·자기계발), 감상(영화·책 등 콘텐츠 소비), 살림(청소·세탁·주방 등 집안일).`;
 
 // 앱 출시 첫 달(6월, 0-indexed=5) — 월 중순 시작이라 반달치 데이터라 연간탭 통계 비교에서 왜곡 요인.
 // 습관탭 전체통계(_yrHabitOverallStats)와 리듬탭 GROWING/SHRINKING(renderYrRhythmChangeInsights) 양쪽에서
@@ -1729,7 +1724,7 @@ function renderWeekGoals(row){
 
 function renderWeekHabitMatrix(habits,checks,weekDates){
   const el=document.getElementById('week-habit-matrix');
-  // [2026-09-06] 기존엔 _getActiveHabitsOnly(현재 시점 기준)로 행을 걸러 지난주/다음주로 이동해도
+  // [2026-09-06] 기존엔 현재 시점 기준 활성 필터로 행을 걸러 지난주/다음주로 이동해도
   // "오늘 활성인 습관"이 그대로 반영되는 문제가 있었음(이번주 새로 만든 습관이 지난주에도 빈 줄로 뜨거나,
   // 이번주 archive한 습관이 지난주에서도 사라짐). weekDates 범위 안에 하루라도 활성이었던 습관만 행으로
   // 표시하도록 변경 — 그 주 자체의 실제 상태를 반영(각 날짜 점의 _isHabitActiveOn과 동일 기준으로 통일).
@@ -2556,7 +2551,7 @@ async function renderMonthHabits(y,mo,habitsData){
   const daysInMonth=new Date(y,mo+1,0).getDate();
   const monthStartDk=`${mk}-01`,monthEndDk=`${mk}-${pad(daysInMonth)}`;
   const habitsRaw=habitsData?habitsData.habits:(await supaFetch(`habits?order=sort_order.asc`))||[];
-  // [2026-09-06] renderWeekHabitMatrix와 동일 원칙 — _getActiveHabitsOnly(현재 시점 기준) 대신
+  // [2026-09-06] renderWeekHabitMatrix와 동일 원칙 — 현재 시점 기준 활성 필터 대신
   // "이 달(monthStartDk~monthEndDk) 범위 안에 하루라도 활성이었는지"로 판정. 과거/미래 달로 이동해도
   // 그 달 기준 정확한 습관 카드만 표시됨(이번 달 새 습관이 지난 달에 뜨거나, 이번 달 archive한 습관이
   // 지난 달에서 사라지는 문제 방지).
@@ -3040,13 +3035,6 @@ function resetReportsView(){
   _reportFilter=null;
   document.querySelectorAll('.report-filter-chip').forEach(el=>el.classList.remove('on'));
 }
-// 연간모드(습관/메모 박스, 주간종합 리스트)에서 쓰는 "월 정보 포함" 라벨 — 예: "8월 3주차"
-// 월 숫자도 wkNo와 같은 기준(목요일 소속)이어야 앞뒤가 맞음 — 월경계 주에서 월요일 월을 쓰면 wkNo와 불일치했던 버그 수정.
-function _weekLabelWithMonth(wk,wkNo){
-  const mk=weekMonthKey(new Date(wk+'T00:00:00'));
-  const mo=Number(mk.split('-')[1]);
-  return `${mo}월 ${wkNo}주차`;
-}
 // 그 주(wk, 월요일 날짜)가 속한 달 안에서 몇 번째 주인지 — weekMonthKey와 동일한 "목요일 소속" 규칙 사용
 function _weekNoInMonth(wk){
   const start=new Date(wk+'T00:00:00');
@@ -3286,12 +3274,6 @@ function toggleWeeklyReviewOld(btn){
   body.style.display=open?'':'none';
   const ico=btn.querySelector('i');if(ico)ico.className='ti '+(open?'ti-chevron-up':'ti-chevron-down');
 }
-function _wrFmtDur(min){
-  const h=Math.floor(min/60),m=Math.round(min%60);
-  if(h>0&&m>0)return h+'시간 '+m+'분';
-  if(h>0)return h+'시간';
-  return m+'분';
-}
 // 기록 요약 상자 — 본앱 makeWeeklySummaryCard와 같은 계산을 서버 기록으로(AI 없음)
 async function _weeklyReviewStatsHtml(wk){
   const startDk=wk,endDk=_mondayToSundayDk(wk);
@@ -3330,7 +3312,7 @@ async function _weeklyReviewStatsHtml(wk){
     const last=i===changes.length-1;
     return `${escapeHtml(c.label)}${josa(c.label)} ${c.diff>0?(last?'늘었어요':'늘고'):(last?'줄었어요':'줄고')}`;
   }).join(', '):'';
-  const line1=[avgSleep?`◎ 평균 수면 <b>${_wrFmtDur(avgSleep)}</b>`:'',`✓ 투두 <b>${doneTodos}개</b>`,`✦ 메모 <b>${memoCount}건</b>`].filter(Boolean).join(' · ');
+  const line1=[avgSleep?`◎ 평균 수면 <b>${_fmtDur(avgSleep)}</b>`:'',`✓ 투두 <b>${doneTodos}개</b>`,`✦ 메모 <b>${memoCount}건</b>`].filter(Boolean).join(' · ');
   const line2=[topHabit?`→ 가장 많이 한 습관 <b>${escapeHtml(topHabit[0])}</b>`:'',frequentTodo?`◇ 자주 등장한 일 <b>${escapeHtml(frequentTodo[0])}(${frequentTodo[1]}회)</b>`:''].filter(Boolean).join(' · ');
   return [line1,line2,rhythmSentence?'◈ '+rhythmSentence:''].filter(Boolean).join('<br>');
 }
@@ -6299,7 +6281,7 @@ function renderTimelineHabitBanner(dk,habits,checks){
 // ── 감상 옆: 오늘 vs 어제·지난달 비교 카드 — 두 줄로, 서로 다른 지표에서 가장 특징적인 것 2개를 뽑아 보여줌.
 // 본앱 오후홈탭에 곧 추가될 예정인 동일 컨셉의 아카이브 버전(우선순위 규칙은 독립 설계 — _paceWeekInsight와는
 // 비교 기준(최근7일 vs 어제/같은요일)이 달라 그대로 이식하지 않음).
-const TL_COMPARE_CAT_PHRASE={work:'업무',exercise:'운동',home:'정리',rest:'휴식',note:'작업',enjoy:'감상',groom:'단장'};
+const TL_COMPARE_CAT_PHRASE={work:'업무',exercise:'운동',home:'살림',rest:'휴식',note:'작업',enjoy:'감상',groom:'단장'};
 function _tlRhythmCatDurations(rblocks){
   const dur={};
   (rblocks||[]).forEach(b=>{
