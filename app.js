@@ -7781,7 +7781,7 @@ function openTodoModal(editIdx=-1){
   _todoAcIndex=null; // 자동완성 후보는 등록창을 열 때마다 새로 만듦(방금 등록한 문장 반영)
   onTodoModalInpInput(); // 수정 진입 시 기존 텍스트가 "DR >"로 시작하면 칩 상태도 즉시 맞춰줌
   // 시간대 버튼 초기화
-  const ts=existing?.timeSection||'none';
+  const ts=existing?(existing.timeSection||'none'):'afternoon'; // 새 할일은 오후가 기본(가장 활동이 많은 시간대, 2026-12-01)
   document.querySelectorAll('.todo-time-sel button').forEach(b=>b.classList.remove('active'));
   const activeBtn=document.querySelector(`.todo-time-sel button.ts-${ts}`);
   if(activeBtn)activeBtn.classList.add('active');

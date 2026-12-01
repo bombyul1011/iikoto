@@ -1,5 +1,5 @@
 // iikoto Service Worker
-const CACHE = 'iikoto-v2.43-rhythm';
+const CACHE = 'iikoto-v2.44';
 const ASSETS = [
   './',
   './index.html'
