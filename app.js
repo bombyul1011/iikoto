@@ -7294,6 +7294,13 @@ function getBookProgressPct(book){
       if(isNaN(dkMs))return;
       if((todayMs-dkMs)/86400000>14)localStorage.removeItem(k);
     });
+    // oneline_drafts_<날짜>는 그날 저녁에만 쓰는 하루한줄 초안 — 기기에선 3일 지난 것 정리(서버 ai_cache엔 남음)
+    Object.keys(localStorage).forEach(k=>{
+      if(!k.startsWith('oneline_drafts_'))return;
+      const dkMs=new Date(k.replace('oneline_drafts_','')).getTime();
+      if(isNaN(dkMs))return;
+      if((todayMs-dkMs)/86400000>3)localStorage.removeItem(k);
+    });
   }catch(e){}
 })();
 // 오늘(dk) 하루의 투두/습관/아침루틴 완료 시각을 {type,min,label} 배열로 반환.
@@ -11245,9 +11252,20 @@ async function openOnelineDrafts(dk,row,inp,btn){
   box=document.createElement('div');box.className='od-box';
   row.after(box);row.style.borderBottom='none';
   const close=()=>{box.remove();row.style.borderBottom='';};
-  const load=async()=>{
+  // 다른 AI 기능과 같은 캐시 방식 — 그날 받은 초안은 기기(S)·서버(ai_cache)에 고정해 두고, '다시 받기'를 누를 때만 새로 만듦
+  const cacheKey='oneline_drafts_'+dk;
+  const parse=v=>{try{const a=typeof v==='string'?JSON.parse(v):v;return Array.isArray(a)&&a.length?a.filter(x=>typeof x==='string'&&x.trim()).slice(0,3):null;}catch(e){return null;}};
+  const load=async(force)=>{
     box.innerHTML='<div class="od-loading">오늘 하루를 돌아보는 중.. 🌿</div>';
-    const drafts=await _fetchOnelineDrafts(dk);
+    let drafts=null;
+    if(!force){
+      drafts=parse(S.get(cacheKey));
+      if(!drafts){drafts=parse(await aiCacheGet(cacheKey));if(drafts)S.set(cacheKey,drafts);}
+    }
+    if(!drafts){
+      drafts=await _fetchOnelineDrafts(dk);
+      if(drafts){S.set(cacheKey,drafts);aiCacheSet(cacheKey,JSON.stringify(drafts));}
+    }
     if(!box.isConnected)return;
     if(!drafts){
       box.innerHTML='<div class="od-loading">초안을 받지 못했어요</div><div class="od-ft"><span data-a="re"><i class="ti ti-refresh" aria-hidden="true"></i>다시 받기</span><span data-a="close">닫기</span></div>';
@@ -11264,10 +11282,10 @@ async function openOnelineDrafts(dk,row,inp,btn){
         inp.focus();const n=inp.value.length;try{inp.setSelectionRange(n,n);}catch(e){}
       }));
     }
-    const re=box.querySelector('[data-a="re"]');if(re)re.addEventListener('click',load);
+    const re=box.querySelector('[data-a="re"]');if(re)re.addEventListener('click',()=>load(true));
     const cl=box.querySelector('[data-a="close"]');if(cl)cl.addEventListener('click',close);
   };
-  load();
+  load(false);
 }
 // ── TODO DRAG
 // ══════════════════════════════════════════════════════════
