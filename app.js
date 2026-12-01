@@ -11127,12 +11127,110 @@ function renderDailyOneLineWeek(){
     inp.value=getDailyOneLine(dk);
     inp.placeholder=isToday?'오늘 하루 한 줄...':'';
     inp.autocomplete='off';
-    inp.addEventListener('blur',()=>saveDailyOneLine(dk,inp.value.trim()));
+    inp.addEventListener('blur',()=>{saveDailyOneLine(dk,inp.value.trim());_onelineDraftHintOff(row);});
     inp.addEventListener('compositionend',()=>{}); // 한글 IME 안전
     inp.addEventListener('keydown',e=>{if(e.key==='Enter')inp.blur();});
     row.appendChild(dayWrap);row.appendChild(divider);row.appendChild(inp);
+    // 하루한줄 초안(2026-12-01) — 21시 이후, 오늘 칸이 비어 있을 때만 '초안' 버튼
+    if(isToday&&now.getHours()>=21&&!inp.value&&getClaudeKey()){
+      const btn=document.createElement('span');
+      btn.className='od-btn';
+      btn.innerHTML='<i class="ti ti-sparkles" aria-hidden="true"></i>초안';
+      btn.addEventListener('click',()=>openOnelineDrafts(dk,row,inp,btn));
+      inp.addEventListener('input',()=>{btn.style.display=inp.value?'none':'';});
+      row.appendChild(btn);
+    }
     el.appendChild(row);
   }
+}
+// ── 하루한줄 초안 (2026-12-01) ──
+// 그날 기록(식사·리듬·메모·끝낸 할 일·일정·컨디션)과 최근 하루한줄 말투를 보고 AI가 초안 3개를 제안.
+// 고르면 입력칸에 채워질 뿐 저장은 평소처럼 엔터·칸 밖 누르기(blur)로 — 지우면 취소.
+function _onelineDraftHintOff(row){
+  const h=row.nextElementSibling;
+  if(h&&h.classList.contains('od-hint')){h.remove();row.style.borderBottom='';}
+}
+function _onelineDraftContext(dk){
+  const lines=[];
+  const meals=getMeals(dk);
+  const mealTxt=MEAL_KEYS.filter(k=>meals[k]).map(k=>MEAL_LABELS[k]+' '+meals[k]);
+  if(mealTxt.length)lines.push('식사: '+mealTxt.join(' / '));
+  const blocks=getRhythmBlocks(dk).filter(b=>b&&RHYTHM_CATS[b.cat]);
+  if(blocks.length)lines.push('한 일(리듬): '+blocks.map(b=>{
+    const s=toMin(b.start),e=toMin(b.end);
+    const dur=(s!=null&&e!=null)?(e>=s?e-s:e+1440-s):null;
+    return RHYTHM_CATS[b.cat].label+(b.text?'('+b.text+')':'')+(dur!=null?' 약 '+(dur>=60?Math.round(dur/30)/2+'시간':dur+'분'):'');
+  }).join(', '));
+  const todos=getTodos(dk);
+  const done=todos.filter(t=>!t.isEvent&&t.done&&t.text).map(t=>t.text).slice(0,10);
+  if(done.length)lines.push('끝낸 할 일: '+done.join(', '));
+  const events=todos.filter(t=>t.isEvent&&t.text).map(t=>t.text).slice(0,5);
+  if(events.length)lines.push('일정: '+events.join(', '));
+  const memos=getMemos(dk).map(m=>(m.text||'').trim()).filter(Boolean).slice(0,15).map(t=>t.length>80?t.slice(0,80)+'…':t);
+  if(memos.length)lines.push('메모:\n- '+memos.join('\n- '));
+  const score=getSleepScore(dk);
+  if(score!=null)lines.push('아침 컨디션: '+getSleepScoreLevel(score).label);
+  return lines.join('\n');
+}
+function _onelineStyleExamples(dk){
+  const out=[];const d=new Date(dk+'T00:00:00');
+  for(let i=1;i<=120&&out.length<15;i++){
+    d.setDate(d.getDate()-1);
+    const t=(getDailyOneLine(dateKey(d))||'').trim();
+    if(t)out.push(t);
+  }
+  return out;
+}
+async function _fetchOnelineDrafts(dk){
+  const ctx=_onelineDraftContext(dk);
+  const ex=_onelineStyleExamples(dk);
+  const system=`너는 사용자가 하루를 마치며 남기는 '하루 한 줄'의 초안을 세 개 써주는 도우미야.
+규칙:
+- 사용자의 예전 하루 한 줄처럼 짧은 반말 혼잣말로. 20자 안팎, 길어도 30자를 넘기지 말 것.
+- 기록을 나열하거나 숫자·시간을 넣지 말고, 그날 기록에서 느껴지는 결을 한 문장으로.
+- 세 개는 서로 다른 각도로: 1) 오늘의 기분 2) 기억에 남을 한 장면 3) 오늘 든 생각이나 다짐.
+- 기록에 없는 일은 지어내지 말 것. 예전 문장을 그대로 베끼지 말 것. 이모지·따옴표 없이.
+- 결과는 JSON 배열 하나로만: ["…","…","…"]`;
+  const user=(ex.length?`예전 하루 한 줄(말투 참고):\n- ${ex.join('\n- ')}\n\n`:'')+`오늘 기록:\n${ctx||'(남긴 기록이 거의 없음)'}`;
+  const raw=await callClaude(system,[{role:'user',content:user}],300);
+  if(!raw||String(raw).startsWith('__ERR__'))return null;
+  const m=String(raw).match(/\[[\s\S]*\]/);
+  try{
+    const arr=JSON.parse(m?m[0]:raw);
+    const list=(Array.isArray(arr)?arr:[]).map(x=>String(x||'').replace(/^["'“”]+|["'“”]+$/g,'').trim()).filter(Boolean).slice(0,3);
+    return list.length?list:null;
+  }catch(e){return null;}
+}
+async function openOnelineDrafts(dk,row,inp,btn){
+  let box=row.nextElementSibling;
+  if(box&&box.classList.contains('od-box'))return; // 이미 열려 있음
+  _onelineDraftHintOff(row);
+  box=document.createElement('div');box.className='od-box';
+  row.after(box);row.style.borderBottom='none';
+  const close=()=>{box.remove();row.style.borderBottom='';};
+  const load=async()=>{
+    box.innerHTML='<div class="od-loading">오늘 하루를 돌아보는 중.. 🌿</div>';
+    const drafts=await _fetchOnelineDrafts(dk);
+    if(!box.isConnected)return;
+    if(!drafts){
+      box.innerHTML='<div class="od-loading">초안을 받지 못했어요</div><div class="od-ft"><span data-a="re"><i class="ti ti-refresh" aria-hidden="true"></i>다시 받기</span><span data-a="close">닫기</span></div>';
+    }else{
+      box.innerHTML='<div class="od-hd"><i class="ti ti-sparkles" aria-hidden="true"></i> 오늘 기록으로 만든 초안 · 골라서 고쳐 쓰세요</div>'
+        +drafts.map((t,i)=>`<div class="od-opt" data-i="${i}"><i class="ti ti-point-filled" aria-hidden="true"></i>${escapeHtml(t)}</div>`).join('')
+        +'<div class="od-ft"><span data-a="re"><i class="ti ti-refresh" aria-hidden="true"></i>다시 받기</span><span data-a="close">닫기</span></div>';
+      box.querySelectorAll('.od-opt').forEach(o=>o.addEventListener('click',()=>{
+        close();
+        inp.value=drafts[+o.dataset.i];
+        if(btn)btn.style.display='none';
+        const hint=document.createElement('div');hint.className='od-hint';hint.textContent='엔터로 저장 · 마음대로 고쳐도 돼요';
+        row.after(hint);row.style.borderBottom='none';
+        inp.focus();const n=inp.value.length;try{inp.setSelectionRange(n,n);}catch(e){}
+      }));
+    }
+    const re=box.querySelector('[data-a="re"]');if(re)re.addEventListener('click',load);
+    const cl=box.querySelector('[data-a="close"]');if(cl)cl.addEventListener('click',close);
+  };
+  load();
 }
 // ── TODO DRAG
 // ══════════════════════════════════════════════════════════
