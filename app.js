@@ -11174,25 +11174,62 @@ function _onelineDraftContext(dk){
 }
 function _onelineStyleExamples(dk){
   const out=[];const d=new Date(dk+'T00:00:00');
-  for(let i=1;i<=120&&out.length<15;i++){
+  for(let i=1;i<=180&&out.length<30;i++){
     d.setDate(d.getDate()-1);
     const t=(getDailyOneLine(dateKey(d))||'').trim();
-    if(t)out.push(t);
+    if(t&&t!=='[""]')out.push(t);
   }
   return out;
 }
+// 그날의 '달력상 위치' — 사용자는 "월요 시작", "12월 첫날", "8월도 끝자락", "한주의 끝"처럼 날짜 맥락을 자주 씀
+function _onelineDayNote(dk){
+  const d=new Date(dk+'T00:00:00');
+  const dows=['일','월','화','수','목','금','토'];
+  const m=d.getMonth()+1,day=d.getDate();
+  const last=new Date(d.getFullYear(),m,0).getDate();
+  const notes=[];
+  if(day===1)notes.push(m+'월 첫날');
+  else if(day>=last-2)notes.push(m+'월 끝자락'+(day===last?'(마지막 날)':''));
+  if(d.getDay()===1)notes.push('한 주의 시작(월요일)');
+  if(d.getDay()===0)notes.push('한 주의 끝(일요일)');
+  if(d.getDay()===5)notes.push('주말 앞(금요일)');
+  return `${d.getFullYear()}년 ${m}월 ${day}일 ${dows[d.getDay()]}요일`+(notes.length?` — ${notes.join(', ')}`:'');
+}
+// 말투 지침 — 2026-06~11 하루 한 줄 약 140개를 분석해 정리(2026-12-01). 첫 버전 초안이 비유가 낯설고 말투가 달라서 구체화함.
+const ONELINE_DRAFT_SYSTEM=`너는 사용자가 하루를 마치며 남기는 '하루 한 줄'의 초안을 세 개 써주는 도우미야. 사용자의 말투를 그대로 따라 써야 해.
+
+[사용자 말투 — 지난 반년치 하루 한 줄 분석]
+- 길이: 대부분 10~25자. 30자를 넘기지 말 것.
+- 가장 자주 쓰는 틀은 "그날의 키워드, 한마디". 쉼표 앞에 그날을 대표하는 짧은 말(컨디션 저하 / 가족데이 / 월요 시작 / 12월 첫날 / 여행 3일차 / 8월도 끝자락), 쉼표 뒤에 느낌이나 한마디.
+  예) 컨디션 저하, 쉬엄쉬엄 보낸 오늘 / 월요 시작, 하루가 종일 바쁘게 흘렀다 / 8월도 끝자락, 고생했다 / 고기먹고 수다떨고, 즐거운 일요일 마무리
+- 끝맺음은 셋 중 하나:
+  ① 명사로 끝내기 — ~한 하루, ~한 오늘, ~한 날, ~한 주말, ~마무리 (예: 집도 나도 돌보는 하루, 부지런히 보냈다 / 바빴던 한주, 그래도 순탄하게)
+  ② 혼잣말 반말 — ~했다, ~좋아, ~최고야, ~괜찮아, ~좋겠어 (예: 역시 집이 최고야 / 이러니저러니해도 주말이 오는 건 좋아)
+  ③ 나에게 하는 다짐 — ~하자, ~하기, ~해야지 (예: 아프지말고 오래오래 건강하자 / 다음주엔 운동 더 열심히하기~)
+- 소재: 컨디션, 날씨와 계절, 달·주의 시작과 끝, 가족·친구와 보낸 시간, 맛있게 먹은 것, 일을 얼마나 해냈는지, 쉼. 그날 실제로 있었던 일 하나를 붙잡아 씀.
+- 단어: 쉽고 일상적인 말만. 부지런히, 쉬엄쉬엄, 마무리, 시작, 끝자락, 즐겁게, 행복, 모처럼, 오랜만에, ~데이(가족데이·치팅데이) 같은 표현을 자연스럽게 씀.
+- 문장부호: 쉼표를 자주 씀. 가끔 끝에 ~ 나 ! 를 붙임. 띄어쓰기는 말하듯 편하게(열심히하기, 잘보냈어).
+
+[하지 말 것]
+- 문학적인 비유, 어색한 단어 조합, 뜻이 애매한 문장. 소리 내 읽었을 때 바로 이해되지 않는 문장은 쓰지 말 것.
+- 기록을 나열하거나 숫자·시각을 넣는 것.
+- 기록에 없는 일을 지어내거나 원인과 결과를 꾸며내는 것.
+- 예전 문장을 그대로 베끼는 것.
+- 이모지, 따옴표.
+
+[세 초안은 서로 다르게]
+1) "키워드, 한마디" 틀로 그날을 한 줄 요약
+2) 그날 가장 기억에 남을 일 하나와 그때의 기분
+3) 나에게 하는 짧은 다짐이나 생각(①~③ 끝맺음 중 다짐형)
+
+결과는 JSON 배열 하나로만: ["…","…","…"]`;
 async function _fetchOnelineDrafts(dk){
   const ctx=_onelineDraftContext(dk);
   const ex=_onelineStyleExamples(dk);
-  const system=`너는 사용자가 하루를 마치며 남기는 '하루 한 줄'의 초안을 세 개 써주는 도우미야.
-규칙:
-- 사용자의 예전 하루 한 줄처럼 짧은 반말 혼잣말로. 20자 안팎, 길어도 30자를 넘기지 말 것.
-- 기록을 나열하거나 숫자·시간을 넣지 말고, 그날 기록에서 느껴지는 결을 한 문장으로.
-- 세 개는 서로 다른 각도로: 1) 오늘의 기분 2) 기억에 남을 한 장면 3) 오늘 든 생각이나 다짐.
-- 기록에 없는 일은 지어내지 말 것. 예전 문장을 그대로 베끼지 말 것. 이모지·따옴표 없이.
-- 결과는 JSON 배열 하나로만: ["…","…","…"]`;
-  const user=(ex.length?`예전 하루 한 줄(말투 참고):\n- ${ex.join('\n- ')}\n\n`:'')+`오늘 기록:\n${ctx||'(남긴 기록이 거의 없음)'}`;
-  const raw=await callClaude(system,[{role:'user',content:user}],300);
+  const user=`오늘: ${_onelineDayNote(dk)}\n\n`
+    +(ex.length?`최근 하루 한 줄(최신순, 말투 참고):\n- ${ex.join('\n- ')}\n\n`:'')
+    +`오늘 기록:\n${ctx||'(남긴 기록이 거의 없음)'}`;
+  const raw=await callClaude(ONELINE_DRAFT_SYSTEM,[{role:'user',content:user}],300);
   if(!raw||String(raw).startsWith('__ERR__'))return null;
   const m=String(raw).match(/\[[\s\S]*\]/);
   try{
