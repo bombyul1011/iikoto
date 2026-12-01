@@ -11134,7 +11134,7 @@ function renderDailyOneLineWeek(){
     inp.value=getDailyOneLine(dk);
     inp.placeholder=isToday?'오늘 하루 한 줄...':'';
     inp.autocomplete='off';
-    inp.addEventListener('blur',()=>{saveDailyOneLine(dk,inp.value.trim());_onelineDraftHintOff(row);});
+    inp.addEventListener('blur',()=>saveDailyOneLine(dk,inp.value.trim()));
     inp.addEventListener('compositionend',()=>{}); // 한글 IME 안전
     inp.addEventListener('keydown',e=>{if(e.key==='Enter')inp.blur();});
     row.appendChild(dayWrap);row.appendChild(divider);row.appendChild(inp);
@@ -11153,10 +11153,6 @@ function renderDailyOneLineWeek(){
 // ── 하루한줄 초안 (2026-12-01) ──
 // 그날 기록(식사·리듬·메모·끝낸 할 일·일정·컨디션)과 최근 하루한줄 말투를 보고 AI가 초안 3개를 제안.
 // 고르면 입력칸에 채워질 뿐 저장은 평소처럼 엔터·칸 밖 누르기(blur)로 — 지우면 취소.
-function _onelineDraftHintOff(row){
-  const h=row.nextElementSibling;
-  if(h&&h.classList.contains('od-hint')){h.remove();row.style.borderBottom='';}
-}
 function _onelineDraftContext(dk){
   const lines=[];
   const meals=getMeals(dk);
@@ -11248,7 +11244,6 @@ async function _fetchOnelineDrafts(dk){
 async function openOnelineDrafts(dk,row,inp,btn){
   let box=row.nextElementSibling;
   if(box&&box.classList.contains('od-box'))return; // 이미 열려 있음
-  _onelineDraftHintOff(row);
   box=document.createElement('div');box.className='od-box';
   row.after(box);row.style.borderBottom='none';
   const close=()=>{box.remove();row.style.borderBottom='';};
@@ -11270,15 +11265,12 @@ async function openOnelineDrafts(dk,row,inp,btn){
     if(!drafts){
       box.innerHTML='<div class="od-loading">초안을 받지 못했어요</div><div class="od-ft"><span data-a="re"><i class="ti ti-refresh" aria-hidden="true"></i>다시 받기</span><span data-a="close">닫기</span></div>';
     }else{
-      box.innerHTML='<div class="od-hd"><i class="ti ti-sparkles" aria-hidden="true"></i> 오늘 기록으로 만든 초안 · 골라서 고쳐 쓰세요</div>'
-        +drafts.map((t,i)=>`<div class="od-opt" data-i="${i}"><i class="ti ti-point-filled" aria-hidden="true"></i>${escapeHtml(t)}</div>`).join('')
+      box.innerHTML=drafts.map((t,i)=>`<div class="od-opt" data-i="${i}"><i class="ti ti-point-filled" aria-hidden="true"></i>${escapeHtml(t)}</div>`).join('')
         +'<div class="od-ft"><span data-a="re"><i class="ti ti-refresh" aria-hidden="true"></i>다시 받기</span><span data-a="close">닫기</span></div>';
       box.querySelectorAll('.od-opt').forEach(o=>o.addEventListener('click',()=>{
         close();
         inp.value=drafts[+o.dataset.i];
         if(btn)btn.style.display='none';
-        const hint=document.createElement('div');hint.className='od-hint';hint.textContent='엔터로 저장 · 마음대로 고쳐도 돼요';
-        row.after(hint);row.style.borderBottom='none';
         inp.focus();const n=inp.value.length;try{inp.setSelectionRange(n,n);}catch(e){}
       }));
     }
