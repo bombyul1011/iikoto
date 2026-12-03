@@ -1165,8 +1165,27 @@ function isFinishedStatus(status){return status==='done'||status==='stopped';}
 // 콘텐츠가 이번 달(mk)로 이월되는지 판정하는 공통 조건.
 // 진행중(watching)이거나, 완료/중단됐어도 종료월이 이번 달 이후면 이월 대상.
 // getContentsForReport(리포트)와 renderContentTimeline(콘텐츠 타임라인) 양쪽에서 각자 재구현되던 로직을 통일.
+// ── 멈춤 이력(2026-12-04) — 중단했다가 다시 이어 본 콘텐츠의 [{stoppedAt,resumedAt}] (서버 contents.pause_history)
+// 멈춘 달: 리포트에 '멈춤 · 재개일'로만 남기고 완료·중단 수량에선 제외 / 멈춘 달과 재개한 달 사이의 달: 목록에서 제외
+function _pauseStoppedIn(c,mk){return (c.pauseHistory||[]).find(p=>p&&p.stoppedAt&&p.resumedAt&&p.stoppedAt.slice(0,7)===mk)||null;}
+function _inPauseGap(c,mk){return (c.pauseHistory||[]).some(p=>p&&p.stoppedAt&&p.resumedAt&&p.stoppedAt.slice(0,7)<mk&&mk<p.resumedAt.slice(0,7));}
+// 중단(stopped)이던 항목이 다시 진행으로 바뀌는 순간 멈춤 이력 한 줄을 추가한 배열을 돌려줌(그 외엔 기존 이력 그대로).
+// 등록창 '이어서'·수정창에서 중단 해제·독서 코너 상태 변경 — 세 경로가 모두 이 함수를 씀.
+function _pauseHistoryOnResume(old,newStatus){
+  const hist=Array.isArray(old&&old.pauseHistory)?old.pauseHistory:null;
+  if(!old||old.status!=='stopped'||newStatus!=='watching')return hist;
+  return [...(hist||[]),{stoppedAt:old.endDate||old.startDate,resumedAt:dateKey(getLogicalDate())}];
+}
+// 감상 요약(며칠 중 며칠)의 전체 기간에서 멈춰 있던 날수를 뺌 — 재개 후 완결할 때 쓰임
+function _excludePauseDays(fields,hist){
+  if(!fields||!fields.watchSpanDays||!Array.isArray(hist)||!hist.length)return fields;
+  let gap=0;
+  hist.forEach(p=>{if(p&&p.stoppedAt&&p.resumedAt){const d=Math.round((new Date(p.resumedAt+'T00:00:00')-new Date(p.stoppedAt+'T00:00:00'))/86400000)-1;if(d>0)gap+=d;}});
+  return {...fields,watchSpanDays:Math.max(fields.watchedDaysCount||1,fields.watchSpanDays-gap)};
+}
 function isContentCarryOver(c,mk){
   if(c.cat==='music')return false; // 음악은 등록일=완료일 개념이라 이월 대상이 아님(status가 항상 'watching'으로 저장되는 것과 무관하게 항상 false)
+  if(_inPauseGap(c,mk))return false; // 멈춰 있던 달엔 이월하지 않음
   if(c.status==='watching')return true;
   if(isContentFinished(c)&&c.endDate&&c.endDate.slice(0,7)>=mk)return true;
   return false;
@@ -1212,7 +1231,11 @@ function getContentsForReport(mk){
   const cur=getContents(mk);
   const prev=getPrevContentsWithCarry(mk);
   const carry=prev.filter(c=>isContentCarryOver(c,mk)).map(c=>({...c,_carried:true}));
-  const all=[...carry,...cur];
+  // 멈춤 이력: 멈춰 있던 달은 빼고, 멈춘 달엔 _paused 표시('멈춤 · 재개일') — 완료·중단 수량은 status/endDate 기준이라 자동으로 제외됨
+  const all=[...carry,...cur].filter(c=>!_inPauseGap(c,mk)).map(c=>{
+    const p=_pauseStoppedIn(c,mk);
+    return p&&!(isContentFinished(c)&&c.endDate&&c.endDate.slice(0,7)===mk)?{...c,_paused:p}:c;
+  });
   // 콘텐츠 종류(드라마→책→영화→음악)별로 묶은 뒤, 그 안에서는 시작일 오름차순으로 정렬
   const catOrder={drama:0,book:1,movie:2,music:3};
   return all.sort((a,b)=>{
@@ -1316,6 +1339,7 @@ function computeMonthStats(y,mo,endDay){
 // AI 프롬프트 두 곳에서 완전히 동일하게 재구현되던 것을 통일.
 function cStatusLabel(c){
   if(c.cat==='music')return '';
+  if(c._paused){const r=c._paused.resumedAt;return `멈춤 · ${parseInt(r.slice(5,7),10)}/${parseInt(r.slice(8,10),10)} 재개`;}
   if(c.cat==='book')return c.status==='stopped'?'중단':(c.status==='done'?'완료':'읽는중');
   return c.status==='stopped'?'중단':(c.status==='done'?'완료':'보는중');
 }
@@ -1374,6 +1398,7 @@ function isContentEndedInMonth(c,targetMk){
 function computeContentMonthlyList(y,mo){
   const targetMk=`${y}-${pad(mo+1)}`;
   const belongsHere=c=>{
+    if(_inPauseGap(c,targetMk))return false; // 멈춰 있던 달엔 안 보임
     if(isContentFinished(c))return isContentEndedInMonth(c,targetMk);
     return c.status==='watching';
   };
@@ -4069,6 +4094,7 @@ function upsertBookLocal(book){
   }
   const newStatus=_BOOK_STATUS_TO_CONTENT[book.status]||item.status;
   const wasFinished=!isNew&&isFinishedStatus(item.status); // 방금 완결로 전환되는지 판별(아래 감상 요약을 1회만 계산하기 위함)
+  if(!isNew){const ph=_pauseHistoryOnResume(item,newStatus);if(ph)item.pauseHistory=ph;} // 중단→읽는중이면 멈춤 이력 추가
   if(newStatus==='watching')item.endDate=null;
   else if(item.status!=='watching'||item.endDate==null)item.endDate=item.endDate||dateKey(getLogicalDate()); // watching→done/stopped 전환 시에만 종료일 채움(새벽 4시 전은 전날), 이미 종료된 건 유지
   item.status=newStatus;
@@ -4643,7 +4669,7 @@ async function syncContentsDownRaw(mk){
       const matched=localNoCidByKey[key];
       if(matched){l=matched;delete localNoCidByKey[key];}
     }
-    const serverItem={cat:r.content_cat,title:r.title,startDate:r.start_date,endDate:r.end_date,status:r.status,review:r.review,stars:r.stars,poster:r.poster||null,author:r.author||'',musicUrl:r.music_url||null,album:r.album||null,releaseYear:r.release_year||null,totalUnit:r.total_unit||null,currentUnit:r.current_unit||null,notes:r.notes||[],reviewSavedDk:r.review_saved_dk||null,reviewSavedTime:r.review_saved_time||null,unitLabel:r.unit_label||null,readSeconds:r.read_seconds||0,watchedDaysCount:r.watched_days_count||null,watchSpanDays:r.watch_span_days||null,watchedSeconds:r.watched_seconds||null,created:r.created,cid,updatedAt:r.updated_at,lastActivityAt:r.last_activity_at||0};
+    const serverItem={cat:r.content_cat,title:r.title,startDate:r.start_date,endDate:r.end_date,status:r.status,review:r.review,stars:r.stars,poster:r.poster||null,author:r.author||'',musicUrl:r.music_url||null,album:r.album||null,releaseYear:r.release_year||null,totalUnit:r.total_unit||null,currentUnit:r.current_unit||null,notes:r.notes||[],reviewSavedDk:r.review_saved_dk||null,reviewSavedTime:r.review_saved_time||null,unitLabel:r.unit_label||null,readSeconds:r.read_seconds||0,watchedDaysCount:r.watched_days_count||null,watchSpanDays:r.watch_span_days||null,watchedSeconds:r.watched_seconds||null,pauseHistory:r.pause_history||null,created:r.created,cid,updatedAt:r.updated_at,lastActivityAt:r.last_activity_at||0};
     if(!l){merged.push(serverItem);fromServer.add(cid);return;}
     // 로컬/서버 둘 다 있으면 updated_at(서버) vs 로컬수정시각 비교, 서버가 더 최신이거나 로컬에 수정시각 기록이 없으면 서버값 채택
     const localTs=l.updatedAt?new Date(l.updatedAt).getTime():0;
@@ -4666,7 +4692,7 @@ async function syncContentsDownRaw(mk){
   S.set(S.key('contents',mk),merged);markSyncedFromServer('contents',mk,fromServer);
   if(S.get(S.key('contents_pending',mk)))await syncContentsUp(mk).then(ok=>{if(ok)S.set(S.key('contents_pending',mk),false);});
 }
-function _contentRow(mk,it){return {month_key:mk,content_cat:it.cat,title:it.title,start_date:it.startDate,end_date:it.endDate,status:it.status,review:it.review||'',stars:it.stars||0,poster:it.poster||null,author:it.author||'',music_url:it.musicUrl||null,album:it.album||null,release_year:it.releaseYear||null,total_unit:it.totalUnit||null,current_unit:it.currentUnit||null,notes:it.notes||[],review_saved_dk:it.reviewSavedDk||null,review_saved_time:it.reviewSavedTime||null,unit_label:it.unitLabel||null,read_seconds:it.readSeconds||0,watched_days_count:it.watchedDaysCount||null,watch_span_days:it.watchSpanDays||null,watched_seconds:it.watchedSeconds||null,created:it.created,client_id:it.cid,last_activity_at:it.lastActivityAt||null};}
+function _contentRow(mk,it){return {month_key:mk,content_cat:it.cat,title:it.title,start_date:it.startDate,end_date:it.endDate,status:it.status,review:it.review||'',stars:it.stars||0,poster:it.poster||null,author:it.author||'',music_url:it.musicUrl||null,album:it.album||null,release_year:it.releaseYear||null,total_unit:it.totalUnit||null,current_unit:it.currentUnit||null,notes:it.notes||[],review_saved_dk:it.reviewSavedDk||null,review_saved_time:it.reviewSavedTime||null,unit_label:it.unitLabel||null,read_seconds:it.readSeconds||0,watched_days_count:it.watchedDaysCount||null,watch_span_days:it.watchSpanDays||null,watched_seconds:it.watchedSeconds||null,pause_history:it.pauseHistory||null,created:it.created,client_id:it.cid,last_activity_at:it.lastActivityAt||null};}
 async function syncContentsUp(mk){
   const c=getContents(mk);
   if(ensureItemCids(c))S.set(S.key('contents',mk),c);
@@ -9449,6 +9475,7 @@ function openContentModal(cat,item=null,mk=null,onSaved=null){
   const hintMk=mk||calMonthKey();
   const found=(item&&item.cid)?_findContentByCidNearMk(item.cid,item._mk||hintMk):null;
   _contentCtx={cat,item,mk:found?found.mk:hintMk,mode:item?'edit':'add',onSaved};
+  _hideResumeCard();
   document.getElementById('cm-title').value=item?.title||'';
   _selectedPoster=null;_selectedAuthor=null;_selectedMusicUrl=item?.musicUrl||null;
   _selectedAlbum=item?.album||null;_selectedReleaseYear=item?.releaseYear||null;
@@ -9591,6 +9618,13 @@ function confirmContent(){
   if(_contentSubmitting)return;
   const title=document.getElementById('cm-title').value.trim();if(!title)return;
   _contentSubmitting=true;
+  // 중단했던 작품을 '이어서'로 등록 — 새 항목을 만들지 않고 예전 항목을 수정하는 흐름으로 바꿔 진행·기록을 그대로 잇는다
+  let _resumedOnSaved=null;
+  if(_contentCtx.mode==='add'&&_contentCtx.resume&&_contentCtx.resume.choice==='resume'){
+    const r=_contentCtx.resume,f=_findContentByCidNearMk(r.c.cid,r.mk);
+    if(f){_contentCtx.mode='edit';_contentCtx.item=f.list[f.idx];_contentCtx.mk=f.mk;_resumedOnSaved=_contentCtx.onSaved;_contentCtx.onSaved=null;}
+  }
+  _contentCtx.resume=null;
   const startVal=document.getElementById('cm-start').value;
   const today=dateKey(getLogicalDate());
   const startDate=startVal||today;
@@ -9632,11 +9666,12 @@ function confirmContent(){
     // 이미 완결 상태였다가 재수정하는 경우는 기존 값을 유지(재계산 안 함) — 되돌렸다 다시 완결하면 그때 새로 계산.
     const wasFinished=idx>=0&&isFinishedStatus(oldContents[idx].status);
     const nowFinished=isFinishedStatus(status);
+    const pauseHistory=idx>=0?_pauseHistoryOnResume(oldContents[idx],status):null; // 중단→진행이면 멈춤 이력 추가
     let watchSummaryFields={};
     if(nowFinished&&!wasFinished&&_contentCtx.cat!=='music'){
-      watchSummaryFields=computeWatchSummary(_contentCtx.cat,idx>=0?oldContents[idx].cid:null,title,startDate,endDate);
+      watchSummaryFields=_excludePauseDays(computeWatchSummary(_contentCtx.cat,idx>=0?oldContents[idx].cid:null,title,startDate,endDate),pauseHistory);
     }
-    const updated=idx>=0?{...oldContents[idx],title,startDate,endDate,status,review,stars,poster,author,musicUrl,album,releaseYear,totalUnit,currentUnit,reviewSavedDk,reviewSavedTime,...watchSummaryFields}:null;
+    const updated=idx>=0?{...oldContents[idx],title,startDate,endDate,status,review,stars,poster,author,musicUrl,album,releaseYear,totalUnit,currentUnit,reviewSavedDk,reviewSavedTime,...watchSummaryFields,...(pauseHistory?{pauseHistory}:{})}:null;
     if(idx>=0){
       savedCid=oldContents[idx].cid;
       if(newMk===oldMk){
@@ -9669,6 +9704,7 @@ function confirmContent(){
     const musicNoteEl=document.getElementById('cm-music-note');
     setMusicContentNote(savedCid,title,musicNoteEl?musicNoteEl.value:'');
   }
+  if(_resumedOnSaved&&savedCid){const cb=_resumedOnSaved;setTimeout(()=>cb(savedCid),0);} // 독서 코너 등에서 '새 등록' 콜백을 기다리던 경우
   closeModal('content-modal');renderContentTimeline();
   if(_newMusicUrlForToast){showMusicOpenToast(_newMusicUrlForToast);_newMusicUrlForToast=null;}
   if(_contentCtx.cat==='book'&&savedCid){
@@ -10281,6 +10317,7 @@ function deleteContent(){
 // ── API SEARCH
 function apiSearchDebounce(q){
   clearTimeout(_apiTimer);
+  if(_contentCtx&&_contentCtx.resume)_hideResumeCard(); // 제목을 다시 고치면 앞서 알아본 중단 작품 안내는 해제
   if(!q||q.length<1){hideApiResults(true);return;}
   _apiTimer=setTimeout(()=>apiSearch(q),400);
 }
@@ -10383,6 +10420,77 @@ async function searchKakaoBook(q,el){
     el.innerHTML='<div class="api-loading">검색 중 오류가 발생했어요</div>';
   }
 }
+// ── 중단 콘텐츠 이어서 등록 (2026-12-04) ──
+// 새로 등록하려는 작품이 같은 분류·같은 제목(책은 첫 저자까지)의 '중단' 항목이면 등록창에 안내 카드를 띄우고,
+// '이어서'(기본)는 예전 항목을 되살려 진행·기록을 잇고, '처음부터 새로'는 새 항목으로 등록(예전 항목은 중단으로 남음).
+function _normTitle(t){return String(t||'').toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'');}
+function _findStoppedContent(cat,title,author){
+  const nt=_normTitle(title);if(!nt)return null;
+  const na=_normTitle(String(author||'').split(',')[0]);
+  let best=null;
+  Object.keys(localStorage).forEach(k=>{
+    const m=k.match(/^contents:(\d{4}-\d{2})$/);if(!m)return;
+    getContents(m[1]).forEach(c=>{
+      if(!c||c.cat!==cat||c.status!=='stopped'||!c.cid||_normTitle(c.title)!==nt)return;
+      if(cat==='book'&&na&&c.author&&_normTitle(String(c.author).split(',')[0])!==na)return;
+      if(!best||(c.endDate||'')>(best.c.endDate||''))best={c,mk:m[1]};
+    });
+  });
+  return best;
+}
+function _md(dk){return `${parseInt(dk.slice(5,7),10)}월 ${parseInt(dk.slice(8,10),10)}일`;}
+function _resumeProgressText(c){
+  const cu=c.currentUnit;if(!cu)return '';
+  if(c.cat==='book')return c.unitLabel==='pages'?cu+'쪽':(c.unitLabel==='percent'?cu+'%':'');
+  if(c.cat==='drama')return cu+'화';
+  if(c.cat==='movie')return cu+'분';
+  return '';
+}
+function _resumeProgressHint(c){
+  const cu=c.currentUnit||0,tu=c.totalUnit;
+  if(c.cat==='book')return c.unitLabel==='pages'?(tu?`${cu} / ${tu}p`:(cu?cu+'p':'')):(cu?cu+'%':'');
+  if(c.cat==='drama'&&cu)return tu?`${cu} / ${tu}화`:cu+'화';
+  if(c.cat==='movie'&&cu)return tu?`${cu} / ${tu}분`:cu+'분';
+  return '';
+}
+function _hideResumeCard(){
+  if(_contentCtx)_contentCtx.resume=null;
+  const el=document.getElementById('cm-resume-card');if(el)el.style.display='none';
+}
+function _checkResumeCandidate(title,author){
+  _hideResumeCard();
+  if(!_contentCtx||_contentCtx.mode!=='add'||!['book','drama','movie'].includes(_contentCtx.cat))return;
+  const f=_findStoppedContent(_contentCtx.cat,title,_contentCtx.cat==='book'?author:'');
+  if(!f)return;
+  const c=f.c;
+  const noun={book:'책',drama:'드라마',movie:'영화'}[c.cat];
+  const josa=noun==='책'?'이에요':'예요';
+  const stopDk=c.endDate||c.startDate;
+  const prog=_resumeProgressText(c);
+  document.getElementById('cm-resume-msg').textContent=stopDk?(prog?`${_md(stopDk)}, ${prog}에서 멈춘 ${noun}${josa}`:`${_md(stopDk)}에 멈춘 ${noun}${josa}`):`예전에 멈춘 ${noun}${josa}`;
+  const sub=[];
+  if(c.startDate)sub.push(_md(c.startDate)+' 시작');
+  if(c.cat==='book'){const qn=getQuotes().filter(q=>q.bookCid===c.cid).length;if(qn)sub.push(`문장 ${qn}개`);}
+  if(c.watchedDaysCount)sub.push(`감상 ${c.watchedDaysCount}일`);
+  document.getElementById('cm-resume-sub').textContent=sub.join(' · ');
+  document.getElementById('cm-resume-yes').textContent=c.cat==='book'?'이어서 읽기':'이어서 보기';
+  document.getElementById('cm-resume-card').style.display='';
+  _contentCtx.resume={c,mk:f.mk,choice:'resume'};
+  setResumeChoice('resume');
+}
+function setResumeChoice(choice){
+  const r=_contentCtx&&_contentCtx.resume;if(!r)return;
+  r.choice=choice;
+  document.getElementById('cm-resume-yes').classList.toggle('on',choice==='resume');
+  document.getElementById('cm-resume-no').classList.toggle('on',choice==='new');
+  const c=r.c,today=dateKey(getLogicalDate());
+  document.getElementById('cm-start').value=choice==='resume'?(c.startDate||today):today;
+  if(c.cat==='book'){
+    if(choice==='resume'){setCmUnit(c.unitLabel==='pages'?'pages':'percent');document.getElementById('cm-total-pages').value=(c.unitLabel==='pages'&&c.totalUnit)?c.totalUnit:'';}
+  }
+  setCStatus('watching');
+  renderCmProgressHint();
+}
 function selectApiResult(title,poster,sub1,sub2,musicUrl,tmdbMeta,album){
   document.getElementById('cm-title').value=title;hideApiResults(true);
   _selectedPoster=poster;_selectedAuthor=sub1||'';_selectedMusicUrl=musicUrl||null;
@@ -10396,6 +10504,7 @@ function selectApiResult(title,poster,sub1,sub2,musicUrl,tmdbMeta,album){
     else preview.style.display='none';
   }
   if(tmdbMeta&&tmdbMeta.tmdbId)fetchTmdbTotalUnit(tmdbMeta.tmdbId,tmdbMeta.tmdbType);
+  _checkResumeCandidate(title,sub1);
 }
 const OCR_PROXY_URL='https://ocr-prox.faith-003.workers.dev/';
 // 문장 수집 — 카메라/갤러리로 찍은 종이책 사진에서 텍스트만 추출해 입력창에 채움.
@@ -10449,6 +10558,7 @@ async function fetchAladinPageCountInto(targetInputId,isbnRaw){
     if(!res.ok)return;
     const data=await res.json();
     if(!data.pageCount)return;
+    if(_contentCtx&&_contentCtx.resume&&_contentCtx.resume.choice==='resume')return; // 이어서 읽기면 예전 총 페이지 유지
     const input=document.getElementById(targetInputId);
     if(input)input.value=data.pageCount;
   }catch(e){
@@ -10504,6 +10614,8 @@ async function fetchTmdbTotalUnit(id,type){
 function renderCmProgressHint(){
   const el=document.getElementById('cm-progress-hint');if(!el)return;
   const cat=_contentCtx.cat;
+  const rs=_contentCtx.resume;
+  if(rs&&rs.choice==='resume'){const t=_resumeProgressHint(rs.c);if(t){el.style.display='block';el.textContent=t;return;}}
   const showProgress=cat==='drama'||cat==='movie';
   if(!showProgress||!_selectedTotalUnit){el.style.display='none';el.textContent='';return;}
   const unitLabel=cat==='drama'?'화':'분';

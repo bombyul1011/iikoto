@@ -1102,6 +1102,15 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .cstatus-btn.done{background:rgba(200,240,235,.55);border-color:rgba(160,220,215,.55);color:#3a8878;}
 .cstatus-btn.stop{background:rgba(215,205,200,.55);border-color:rgba(185,168,160,.55);color:#7a6258;}
 .cstatus-btn.dim{opacity:.38;filter:saturate(0.5);}
+/* 중단 콘텐츠 이어서 등록 안내 카드(2026-12-04) — 색은 '중단' 버튼 톤, 선택 버튼은 rd-unit-btn 모양 */
+.rs-card{background:rgba(215,205,200,.30);border:1px solid rgba(185,168,160,.45);border-radius:12px;padding:10px 12px;margin-bottom:12px;}
+.rs-msg{font-size:var(--main-text-size);color:#7a6258;display:flex;align-items:center;gap:6px;}
+.rs-msg i{font-size:14px;}
+.rs-sub{font-size:var(--dow-label-size);color:var(--ts);margin:3px 0 0 20px;}
+.rs-sub:empty{display:none;}
+.rs-btns{display:flex;gap:6px;margin-top:9px;}
+.rs-btn{flex:1;text-align:center;padding:7px;border-radius:20px;font-size:var(--dow-label-size);border:1px solid var(--inp-b);background:var(--inp);color:var(--ts);cursor:pointer;}
+.rs-btn.on{background:var(--pal-pink-bg);color:var(--pal-pink-text);font-weight:500;border-color:transparent;}
 .enddate-row{display:none;margin-bottom:10px;}
 .enddate-row.show{display:flex;gap:8px;align-items:center;}
 
@@ -2453,6 +2462,11 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
       <div style="flex:1;min-width:0;"><div id="cm-poster-title" style="font-size:var(--main-text-size);color:var(--tp);font-weight:500;"></div><div id="cm-poster-sub" style="font-size:var(--dow-label-size);color:var(--tm);margin-top:2px;"></div></div>
       <div id="cm-progress-hint" style="display:none;font-size:var(--dow-label-size);color:var(--tm);white-space:nowrap;flex-shrink:0;"></div>
     </div>
+    <div class="rs-card" id="cm-resume-card" style="display:none;">
+      <div class="rs-msg"><i class="ti ti-player-pause" aria-hidden="true"></i><span id="cm-resume-msg"></span></div>
+      <div class="rs-sub" id="cm-resume-sub"></div>
+      <div class="rs-btns"><div class="rs-btn on" id="cm-resume-yes" onclick="setResumeChoice('resume')">이어서 읽기</div><div class="rs-btn" id="cm-resume-no" onclick="setResumeChoice('new')">처음부터 새로</div></div>
+    </div>
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
       <span style="font-size:var(--dow-label-size);color:var(--tm);white-space:nowrap;" id="cm-start-label">시작일</span>
       <input type="text" class="modal-inp" id="cm-start" readonly onclick="openContentDatePicker('cm-start')" style="flex:1;margin-bottom:0;cursor:pointer;" placeholder="날짜 선택">
@@ -2894,7 +2908,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261201f"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261204a"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>

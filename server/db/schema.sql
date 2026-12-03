@@ -130,7 +130,8 @@ create table public.contents (
   review_saved_time text,
   watched_days_count integer,
   watch_span_days integer,
-  watched_seconds integer
+  watched_seconds integer,
+  pause_history jsonb
 );
 
 create table public.goal_notes (

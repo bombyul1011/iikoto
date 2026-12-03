@@ -3399,6 +3399,7 @@ function _mrpCatDotColor(cat){
   return meta?meta.bg:'rgba(var(--pal-warmgray-rgb),0.6)';
 }
 function _mrpStatusLabel(c){
+  if(c._paused){const r=c._paused.resumedAt;return `멈춤 · ${parseInt(r.slice(5,7),10)}/${parseInt(r.slice(8,10),10)} 재개`;}
   if(c.status==='watching')return '진행중';
   if(c.status==='stopped')return '중단';
   return '완료';
@@ -3441,7 +3442,8 @@ async function loadMonthlyReportPage(){
     // 이번 달·전월 양쪽에서 공유. month_key(등록월)로 나눠 가져오면 진행중이다가 그 달에 완결된(등록은
     // 이전 달) 콘텐츠가 누락돼 완결편수가 본앱(종료월 기준 집계) 기준과 어긋남(2026-08-27 수정) —
     // 이제 _mrpContentsInRange가 이 동일 원본을 이번 달/전월 각자의 startDk~endDk로 나눠 필터링.
-    supaFetch(`contents?or=(status.in.(done,stopped),content_cat.eq.music)&order=created.desc&limit=200`),
+    // + 멈춤 이력이 있는 콘텐츠(중단했다가 다시 이어 본 작품) — 멈춘 달에 '멈춤'으로만 보여주기 위함(2026-12-04)
+    supaFetch(`contents?or=(status.in.(done,stopped),content_cat.eq.music,pause_history.not.is.null)&order=created.desc&limit=200`),
     Promise.all(weeksInMonth.map(wk=>supaFetch(`goal_notes?note_key=eq.${encodeURIComponent('wchallenge_week:'+wk)}`))),
     supaFetch(`ai_cache?cache_key=eq.${encodeURIComponent('monthly_milestones_'+mk)}&select=content`),
     Promise.all(prevWeeksInMonth.map(wk=>supaFetch(`goal_notes?note_key=eq.${encodeURIComponent('wchallenge_week:'+wk)}`))),
@@ -4239,9 +4241,21 @@ function _mrpContentsInRange(contents,startDk,endDk){
     return c.end_date&&c.end_date>=startDk&&c.end_date<=endDk;
   });
 }
+// 이 달에 멈췄다가 나중에 다시 이어 본 콘텐츠 — 목록엔 '멈춤 · 재개일'로 남기되 완결 편수·시간 집계엔 넣지 않음(본앱 월간 리포트와 같은 규칙)
+function _mrpPausedInRange(contents,startDk,endDk,inRange){
+  const seen=new Set((inRange||[]).map(c=>c.client_id||c.id));
+  const out=[];
+  (contents||[]).forEach(c=>{
+    if(c.content_cat==='music'||seen.has(c.client_id||c.id))return;
+    const p=(Array.isArray(c.pause_history)?c.pause_history:[]).find(x=>x&&x.stoppedAt&&x.resumedAt&&x.stoppedAt>=startDk&&x.stoppedAt<=endDk);
+    if(p)out.push({...c,_paused:p});
+  });
+  return out;
+}
 function renderMrpContents(contents,startDk,endDk,rblocks,prevContents,prevRblocks,prevStartDk,prevEndDk){
   const el=document.getElementById('mrp-contents');
   const inRange=_mrpContentsInRange(contents,startDk,endDk);
+  const pausedInRange=_mrpPausedInRange(contents,startDk,endDk,inRange);
   // 탭 행(카드 제목 옆) 총 감상 시간 — 드라마/독서는 리듬 기록, 영화는 러닝타임(total_unit) 고정 집계.
   // 영화의 월 소속은 완결편수와 동일하게 end_date 기준(_mrpContentsInRange)이라 inRange를 그대로 재사용 —
   // 등록월(month_key) 기준 별도 필터를 쓰던 예전 방식은 두 기준이 어긋나는 버그를 반복적으로 만들어 폐기(2026-08-27).
@@ -4258,11 +4272,12 @@ function renderMrpContents(contents,startDk,endDk,rblocks,prevContents,prevRbloc
   // 전월대비 뷰 — 완결 편수·시간 계산 모두 동일한 월 범위 판정(_mrpContentsInRange, end_date 기준) 하나로 통일.
   const inRangePrev=(prevStartDk&&prevEndDk)?_mrpContentsInRange(prevContents,prevStartDk,prevEndDk):[];
   renderMrpContentsCmp(t,prevRblocks,inRangePrev,inRange,prevContents);
-  if(!inRange.length){el.innerHTML='<div class="empty-msg">이 달엔 기록한 콘텐츠가 없어요</div>';return;}
+  if(!inRange.length&&!pausedInRange.length){el.innerHTML='<div class="empty-msg">이 달엔 기록한 콘텐츠가 없어요</div>';return;}
   // 카테고리(드라마/책/영화/음악) 순서 고정 그룹핑 — 그룹 내부는 기존처럼 최신순 유지
   const CAT_ORDER=['drama','book','movie','music'];
   const groups={};
   inRange.forEach(c=>{(groups[c.content_cat]=groups[c.content_cat]||[]).push(c);});
+  pausedInRange.forEach(c=>{(groups[c.content_cat]=groups[c.content_cat]||[]).push(c);}); // 목록 맨 아래에 붙고, 개수에선 빠짐
   const timeByCat={drama:t.drama,movie:t.movie,book:t.book};
   const maxCatMin=Math.max(t.drama,t.movie,t.book,1); // 그룹간 미니바 길이를 서로 비교 가능하게 같은 축(최댓값) 기준으로 정규화
   const html=CAT_ORDER.filter(cat=>groups[cat]&&groups[cat].length).map(cat=>{
@@ -4275,7 +4290,7 @@ function renderMrpContents(contents,startDk,endDk,rblocks,prevContents,prevRbloc
     const catMin=timeByCat[cat]||0;
     const timeHtml=catMin>0?`<div class="mrp-content-group-time-wrap"><div class="mrp-content-group-time-bar-wrap"><div class="mrp-content-group-time-bar" style="width:${Math.round(catMin/maxCatMin*100)}%;background:${meta.bg};"></div></div><span class="mrp-content-group-time-val">${_fmtDur(catMin)}</span></div>`:'';
     return `<div class="mrp-content-group">
-      <div class="mrp-content-group-head"><i class="ti ${meta.icon}" style="color:${meta.bg};" aria-hidden="true"></i><span>${meta.label}</span><span class="mrp-content-group-count">${groups[cat].length}</span>${timeHtml}</div>
+      <div class="mrp-content-group-head"><i class="ti ${meta.icon}" style="color:${meta.bg};" aria-hidden="true"></i><span>${meta.label}</span><span class="mrp-content-group-count">${groups[cat].filter(c=>!c._paused).length}</span>${timeHtml}</div>
       ${lines}
     </div>`;
   }).join('');
