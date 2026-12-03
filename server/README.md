@@ -12,7 +12,7 @@
 | `functions/compare-calendars/` | 애플 캘린더 → 이이코토 일정 동기화 (v7, 예약 작업 비밀값 또는 앱 키 검사, `ics.ts` 포함) | Supabase Edge Function |
 | `workers/iikoto-img-proxy.js` | 포스터·표지 이미지 중계 | Cloudflare Worker |
 | `workers/ocr-prox.js` | 구글 비전 OCR 중계 | Cloudflare Worker |
-| `workers/aladin-book-proxy.js` | 알라딘 책 페이지 수 조회 | Cloudflare Worker |
+| `workers/aladin-book-proxy.js` | 책 페이지 수 조회 — 2026-12-02 알라딘 OpenAPI 종료로 국립중앙도서관 ISBN 서지정보 API로 교체(인증키는 워커 Secret `NL_CERT_KEY`, 워커 이름은 그대로) | Cloudflare Worker |
 | `../worker-photo-proxy.js` (저장소 루트) | 사진 올리기·보기·지우기 (R2) | Cloudflare Worker |
 | `db/schema.sql` | 표·제약·인덱스 (식사는 `meal_entries` 끼니당 1행, 먹고 싶은 메뉴·레시피는 `menu_library` 메뉴당 1행) | Supabase DB |
 | `db/policies.sql` | 접근 정책(RLS) — 3단계 전환 전 원래 상태 | Supabase DB |
