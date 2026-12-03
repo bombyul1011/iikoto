@@ -1194,6 +1194,10 @@ function isContentCarryOver(c,mk){
 // 진행중 콘텐츠는 몇 달이 지나도 계속 노출돼야 한다. "이번 달+전월"만 보면 시작월+2개월부터 사라지므로(예: 8월 시작 → 10월부터 안 보임)
 // 전월 전체 + 그 이전 달(최대 CONTENT_CARRY_LOOKBACK_MONTHS개월, 기기에 있는 분)에서 이월되는 항목까지 한 곳에서 모아 모든 조회가 같은 규칙을 쓰게 함.
 var CONTENT_CARRY_LOOKBACK_MONTHS=12; // var: 스크립트 로딩 순서와 무관하게 안전(const는 선언 전 호출 시 오류)
+// 실제로 거슬러 볼 개월 수 — 기본 12개월이지만, 기기에 더 오래된 콘텐츠 달이 있으면 거기까지(최대 36개월).
+// 중단했다가 1년 넘게 지나 '이어서' 등록한 작품(시작월이 오래됨)도 월별 화면·리듬 감상 칩·진행 입력에서 빠지지 않게(2026-12-04).
+// 독서 코너(getBooks)는 원래 _bookScanMonths로 기기에 있는 가장 오래된 달까지 보고 있어 같은 기준을 씀.
+function _contentLookbackMonths(){return Math.min(36,Math.max(CONTENT_CARRY_LOOKBACK_MONTHS,_bookScanMonths()-1));}
 function _contentKey(c){return c.cid||(c.cat+'|'+c.title+'|'+c.startDate);}
 // mk 이전 달 n개의 월키(가까운 달부터). 예: ('2026-10',3) → ['2026-09','2026-08','2026-07']
 function _monthKeysBack(mk,n){
@@ -1202,7 +1206,7 @@ function _monthKeysBack(mk,n){
 }
 // [{c,mk}] — 전월의 모든 콘텐츠 + 그 이전 달에서 mk로 이월되는 콘텐츠(중복 제거). mk는 해당 콘텐츠가 저장된 월.
 function _prevAndCarriedContents(mk){
-  const [prevMk,...older]=_monthKeysBack(mk,CONTENT_CARRY_LOOKBACK_MONTHS+1);
+  const [prevMk,...older]=_monthKeysBack(mk,_contentLookbackMonths()+1);
   const seen=new Set(),out=[];
   const add=(c,m)=>{const k=_contentKey(c);if(seen.has(k))return;seen.add(k);out.push({c,mk:m});};
   getContents(prevMk).forEach(c=>add(c,prevMk));
@@ -9718,7 +9722,7 @@ function confirmContent(){
 // 현재 보고 있는 달(mk)부터 거슬러 올라가며 뒤짐(아래 함수 주석 참고).
 function _findContentByCidNearMk(cid,mk){
   // mk → 전월 → 그 이전 달 순으로(시작월+2개월 이상 지난 진행중 작품도 찾도록 CONTENT_CARRY_LOOKBACK_MONTHS+1개월 전까지)
-  for(const searchMk of [mk,..._monthKeysBack(mk,CONTENT_CARRY_LOOKBACK_MONTHS+1)]){
+  for(const searchMk of [mk,..._monthKeysBack(mk,_contentLookbackMonths()+1)]){
     const list=getContents(searchMk);
     const idx=list.findIndex(c=>c.cid===cid);
     if(idx>=0)return{mk:searchMk,list,idx};
