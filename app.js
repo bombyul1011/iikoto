@@ -12503,7 +12503,10 @@ function renderStorageUsage(){
   const el=document.getElementById('storage-usage-status');if(!el)return;
   const u=measureLocalStorage();
   const mb=b=>(b/1048576).toFixed(b<104858?2:1);
-  el.textContent=`기기 저장 ${mb(u.total)}MB / 약 5MB · 날짜 ${u.days}일치${u.oldest?' ('+u.oldest.slice(2).replace(/-/g,'.')+'~)':''} · 큰 항목 ${u.top.map(([g,b])=>g+' '+mb(b)).join(', ')}`;
+  const syncLog=S.get('init_sync_ms')||[];
+  const sec=ms=>(ms/1000).toFixed(1);
+  const syncTxt=syncLog.length?` · 시작 동기화 최근 ${sec(syncLog[syncLog.length-1].ms)}초(평균 ${sec(syncLog.reduce((a,b)=>a+b.ms,0)/syncLog.length)}초, ${syncLog.length}회)`:'';
+  el.textContent=`기기 저장 ${mb(u.total)}MB / 약 5MB · 날짜 ${u.days}일치${u.oldest?' ('+u.oldest.slice(2).replace(/-/g,'.')+'~)':''} · 큰 항목 ${u.top.map(([g,b])=>g+' '+mb(b)).join(', ')}${syncTxt}`;
   const ps=document.getElementById('prune-status');
   if(ps){
     const p=planPruneOldDays();const on=!!S.get('prune_enabled');
@@ -15278,6 +15281,7 @@ if('serviceWorker' in navigator){
 // 앱 시작 시 항상 Supabase에서 복구 (로컬 무시)
 async function initSync(){
   if(!navigator.onLine){_initSyncDone=true;return;}
+  const _t0=performance.now();
   syncUserTimezoneIfChanged(); // fire-and-forget — 시간대 안 바뀌었으면 로컬 비교만 하고 끝나 로딩에 영향 없음
   window._restoring=true;
   // 첫 동기화 도중 오류(예: 예상 밖 모양의 데이터로 렌더가 실패)가 나도 잠금이 반드시 풀리게 함(감사 P1-7) —
@@ -15330,80 +15334,70 @@ async function initSync(){
         if(await syncTodosUp(fdk)){S.set(S.key('todos_pending',fdk),false);uploadedDates[fdk]=true;}
       }
     }
-    // wchallenge pending 있으면 Up 먼저
+    // (2026-12-04) 서로 관계없는 표들의 내려받기는 동시에 보냄 — 예전엔 약 25번을 하나씩 차례로 기다려 스플래시가 길어졌음.
+    // 같은 저장 자리를 건드리는 작업끼리는 한 줄(체인) 안에서 예전 순서 그대로 실행하고, 하나가 실패해도 나머지는 계속(allSettled).
     var wk=weekKey(new Date());
-    if(S.get('wchallenge_pending_'+wk)){
-      await autoSync('wchallenge','wchallenge_'+wk);
-    } else {
-      // 없으면 Supabase에서 Down
-      await syncWChallengeDown(wk);
-    }
-    // 습관 / 습관체크 — 항상 동기화 (이전엔 syncAll에만 있어서 PC 사파리 등 새 탭에서 누락되던 버그)
-    await syncHabitsDown();
-    await syncHabitGoalsDown();
-    await syncMenuLibDown();
-    await syncGoalDown('reading_dates');
-    // 책은 contents(cat='book')로 통합됨 — 서재가 여러 달에 걸쳐 있으므로 최근 여러 달치를 다운로드.
-    // pending 업로드는 saveContents가 이미 자체적으로 처리(contents_pending)하므로 별도 루프 불필요.
-    {
-      const nowB=new Date();
-      for(let i=0;i<6;i++){await syncContentsDown(monthKey(new Date(nowB.getFullYear(),nowB.getMonth()-i,1)));}
-    }
-    await syncQuotesDownAll();
-    const pendDel=S.get('quote_delpending_list')||[];
-    for(const cid of pendDel){
-      saveQuotesLocal(getQuotes().filter(q=>q.cid!==cid));
-      const res=await supaFetch(`reading_quotes?cid=eq.${cid}`,'DELETE');
-      if(res!==null)S.set('quote_delpending_list',(S.get('quote_delpending_list')||[]).filter(c=>c!==cid));
-    }
-    for(const q of getQuotes()){
-      if(S.get('quote_pending_'+q.cid))await syncQuoteUp(q.cid);
-    }
-    await syncHCDown(wk);
-    await syncGoalDown(S.key('mgoal',monthKey(new Date())));
-    await syncMonthRange(new Date().getFullYear(),new Date().getMonth());
-    // 콘텐츠 — 항상 Down 먼저 호출 (내부에서 pending이면 병합 후 자동 Up까지 처리)
-    var mk0=monthKey(new Date());
-    await syncContentsDown(mk0);
-    // 하루한줄 — 이번 주 월~일
+    const nowB=new Date();
     var mon=new Date();mon.setDate(mon.getDate()-((mon.getDay()+6)%7));
-    for(var i=0;i<7;i++){
-      var od=new Date(mon);od.setDate(mon.getDate()+i);
-      await syncGoalDown(S.key('oneline',dateKey(od)));
-    }
-    // Up 하지 않은 날짜만 Supabase → 로컬 복원 (pending 체크는 각 함수 내부에서 처리)
-    // 날짜별 개별 fetch(N일→N번 왕복) 대신 date_key=in.(...) 범위쿼리로 묶어 왕복 1회로 축소.
+    const _settle=async(label,jobs)=>{
+      (await Promise.allSettled(jobs)).forEach(r=>{if(r.status==='rejected')console.error('initSync '+label,r.reason);});
+    };
+    await _settle('묶음1',[
+      // 주간 목표 — 올릴 게 있으면 Up, 없으면 Down
+      S.get('wchallenge_pending_'+wk)?autoSync('wchallenge','wchallenge_'+wk):syncWChallengeDown(wk),
+      // 습관 / 습관체크 — 항상 동기화 (이전엔 syncAll에만 있어서 PC 사파리 등 새 탭에서 누락되던 버그)
+      syncHabitsDown(),syncHabitGoalsDown(),syncMenuLibDown(),syncGoalDown('reading_dates'),
+      syncGoalDown(S.key('mgoal',monthKey(nowB))),
+      // 콘텐츠(책 포함) 최근 6개월 — 이번 달 포함(예전엔 이번 달을 한 번 더 받던 중복이 있었음). 내부에서 pending이면 병합 후 자동 Up
+      ...[0,1,2,3,4,5].map(i=>syncContentsDown(monthKey(new Date(nowB.getFullYear(),nowB.getMonth()-i,1)))),
+      // 문장 수집 — 내려받기 → 삭제 대기 → 올리기 대기를 예전 순서대로
+      (async()=>{
+        await syncQuotesDownAll();
+        const pendDel=S.get('quote_delpending_list')||[];
+        for(const cid of pendDel){
+          saveQuotesLocal(getQuotes().filter(q=>q.cid!==cid));
+          const res=await supaFetch(`reading_quotes?cid=eq.${cid}`,'DELETE');
+          if(res!==null)S.set('quote_delpending_list',(S.get('quote_delpending_list')||[]).filter(c=>c!==cid));
+        }
+        for(const q of getQuotes()){
+          if(S.get('quote_pending_'+q.cid))await syncQuoteUp(q.cid);
+        }
+      })(),
+      // 이번 주 습관체크와 이번 달 범위(같은 체크 자리를 함께 씀) — 예전 순서 그대로 한 줄로
+      (async()=>{await syncHCDown(wk);await syncMonthRange(nowB.getFullYear(),nowB.getMonth());})(),
+      // 하루한줄 — 이번 주 월~일
+      ...[0,1,2,3,4,5,6].map(i=>{const od=new Date(mon);od.setDate(mon.getDate()+i);return syncGoalDown(S.key('oneline',dateKey(od)));})
+    ]);
+    // Up 하지 않은 날짜만 Supabase → 로컬 복원 (pending 체크는 각 함수 내부에서 처리) — 지난 30일·앞으로 6일을 한 번에 범위쿼리로.
+    // 이번 달 범위(syncMonthRange)와 같은 날짜 자리를 쓰므로 묶음1이 끝난 뒤에 실행(예전과 같은 순서).
     {
       const pastDown=dates.filter(dk=>!uploadedDates[dk]);
-      await Promise.all([
-        syncTodosDownMany(pastDown),syncMemosDownMany(pastDown),
-        syncSleepDownMany(pastDown),syncMealsDownMany(pastDown),syncRhythmBlocksDownMany(pastDown)
-      ]);
-    }
-    // 미래 날짜 Down — 동일하게 범위쿼리로 묶음
-    {
       const futureDown=futureDates.filter(fdk=>!uploadedDates[fdk]);
-      await Promise.all([
-        syncTodosDownMany(futureDown),syncMemosDownMany(futureDown),
-        syncMealsDownMany(futureDown),syncRhythmBlocksDownMany(futureDown)
+      const both=[...pastDown,...futureDown];
+      await _settle('묶음2',[
+        syncTodosDownMany(both),syncMemosDownMany(both),
+        syncSleepDownMany(pastDown),syncMealsDownMany(both),syncRhythmBlocksDownMany(both),
+        // 예비 투두
+        S.get(S.key('todos_pending',RESERVE_DK))
+          ?syncTodosUp(RESERVE_DK).then(ok=>{if(ok)S.set(S.key('todos_pending',RESERVE_DK),false);})
+          :syncTodosDown(RESERVE_DK)
       ]);
     }
   }finally{
     window._restoring=false;
   }
-  // 예비 투두 동기화
-  if(S.get(S.key('todos_pending',RESERVE_DK))){
-    if(await syncTodosUp(RESERVE_DK))S.set(S.key('todos_pending',RESERVE_DK),false);
-  }else{
-    await syncTodosDown(RESERVE_DK);
-  }
   loadDaily();
   refreshIfTabOpen('v-weekly',loadWeekly);
   refreshIfTabOpen('v-monthly',loadMonthly);
   _initSyncDone=true;
+  _logInitSyncMs(performance.now()-_t0);
   refreshHomeIfOpen(); // 첫 동기화가 끝난 시점에 홈이 열려 있으면 받아온 최신 데이터로 다시 그림
   maybeBackfillWeeklyReports(); // 지난주 리포트 보완 생성(월요일 한정) — 동기화로 지난주 데이터가 최신이 된 직후
   syncAll(); // initSync가 안 다루는 것(하루한줄 주간분·이번 달 콘텐츠·남은 대기 재시도 등)을 이어서 한 번
+}
+// 앱 시작 동기화에 걸린 시간 기록(최근 10회) — 설정 > 기기 저장 줄에 최근·평균으로 표시. 스플래시 길이 점검용(2026-12-04).
+function _logInitSyncMs(ms){
+  try{const log=(S.get('init_sync_ms')||[]).slice(-9);log.push({at:Date.now(),ms:Math.round(ms)});S.set('init_sync_ms',log);}catch(e){}
 }
 setTimeout(initSync, 500);
 setTimeout(checkAndRecoverPushSubscription, 1500);
