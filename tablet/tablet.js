@@ -363,8 +363,6 @@ const RHYTHM_CATS={
   enjoy:{label:'감상',color:'rgba(var(--pal-lavender-rgb),0.80)',icon:'ti-stack-2'},
   home:{label:'살림',color:'rgba(var(--pal-lime-rgb),0.82)',icon:'ti-home'} // 본앱과 같은 이름(9/25 '정리'→'살림', 습관 '정리'와 구분)
 };
-// 리듬 카테고리별 의미 가이드 — 월간리포트 리듬 AI 분석 프롬프트에서 라벨만으론 모호한 카테고리를 짧게 설명(2026-08-22, 정의 누락 수정).
-const RHYTHM_CAT_GUIDE=`카테고리 의미: 운동(신체 활동), 휴식(수면 외 쉼), 단장(씻기·꾸미기 등 자기관리), 업무(일), 외출(이동·약속), 작업(일기·공부·영상 촬영/편집 등 독립적인 개인 작업·자기계발), 감상(영화·책 등 콘텐츠 소비), 살림(청소·세탁·주방 등 집안일).`;
 
 // 앱 출시 첫 달(6월, 0-indexed=5) — 월 중순 시작이라 반달치 데이터라 연간탭 통계 비교에서 왜곡 요인.
 // 습관탭 전체통계(_yrHabitOverallStats)와 리듬탭 GROWING/SHRINKING(renderYrRhythmChangeInsights) 양쪽에서
@@ -2933,20 +2931,6 @@ async function callClaudeFromTablet(systemPrompt,userContent,maxTokens){
   }catch(e){return null;}
 }
 
-// 월간리포트 AI 분석 3종(이 달의 궤적/수면/리듬) 공용: Claude 호출 → ```json 코드펜스 제거 →
-// JSON.parse → {text} 추출 → ai_cache에 저장까지 처리. 실패 시 null 반환(호출부에서 UI 처리).
-async function callClaudeForJsonText(sys,dataContext,cacheKey){
-  const reply=await callClaudeFromTablet(sys,dataContext,400);
-  if(!reply)return null;
-  try{
-    const clean=reply.replace(/```json|```/g,'').trim();
-    const parsed=JSON.parse(clean);
-    if(!parsed||!parsed.text)return null;
-    await supaUpsertAiCache(cacheKey,parsed.text);
-    return parsed.text;
-  }catch(e){return null;}
-}
-
 // ══════════════════════════════════════════════════════════
 // 리포트탭 — 월간종합/주간 리뷰(2026-11-30 주간종합·습관·메모 통합), 월 단위로 모아보기
 // ══════════════════════════════════════════════════════════
@@ -3111,7 +3095,7 @@ async function _loadReportsMonthly(){
   const weeksInMonth=getReportWeeksOfMonth(y,mo);
   const mk=monthKeyOf(_reportMonthDate);
   const [monthlyRows,wrRows]=await Promise.all([
-    supaFetch(`ai_cache?cache_key=eq.monthly_report_${mk}&select=cache_key,content,expires_at,created_at`),
+    supaFetch(`ai_cache?cache_key=in.(claude_monthly_${mk},monthly_report_${mk})&select=cache_key,created_at`),
     _fetchWeeklyReviewRows(weeksInMonth)
   ]);
   renderReportSummaryList(monthlyRows,mk);
@@ -3122,7 +3106,7 @@ async function _loadReportsYearly(filter){
   const y=_reportMonthDate.getFullYear();
   document.getElementById('report-page-title').textContent=`${y}년 전체`;
   if(filter==='monthly'){
-    const mkKeys=[];for(let mo=0;mo<12;mo++)mkKeys.push(`monthly_report_${y}-${pad(mo+1)}`);
+    const mkKeys=[];for(let mo=0;mo<12;mo++)mkKeys.push(`monthly_report_${y}-${pad(mo+1)}`,`claude_monthly_${y}-${pad(mo+1)}`);
     const rows=await supaFetch(`ai_cache?cache_key=in.(${mkKeys.join(',')})&select=cache_key,content,expires_at,created_at`);
     renderReportMonthlyYearList(rows||[],y);
   }else{
@@ -3134,7 +3118,8 @@ async function _loadReportsYearly(filter){
 function renderReportSummaryList(monthlyRows,mk){
   const el=document.getElementById('report-summary-list');
   const mkYear=parseInt(mk.slice(0,4),10),mkMonth=parseInt(mk.slice(5,7),10)-1;
-  const monthlyRow=monthlyRows&&monthlyRows[0];
+  // Claude 월간 리포트 요약(claude_monthly_)이 있으면 그걸, 없으면 예전 앱 월간 리포트(monthly_report_)를 기준으로(2026-12-04)
+  const monthlyRow=(monthlyRows||[]).find(r=>r.cache_key.startsWith('claude_monthly_'))||(monthlyRows||[])[0];
   // 발행된 종합 리포트(캐시)가 없어도, 그 달이 오늘이거나 이미 지난 달이면 리포트 페이지 자체는 열람 가능
   // (진행 중인 달은 hero만 "이 달이 끝나면 정리해드려요"로 안내, 나머지 카드는 오늘까지 누계로 정상 표시됨).
   const now=new Date();
@@ -3163,7 +3148,7 @@ function renderReportMonthlyYearList(rows,y){
   for(let mo=11;mo>=0;mo--){
     const mk=`${y}-${pad(mo+1)}`;
     const isPastOrCurrentMonth=(y<now.getFullYear())||(y===now.getFullYear()&&mo<=now.getMonth());
-    const row=rowsByKey[`monthly_report_${mk}`];
+    const row=rowsByKey[`claude_monthly_${mk}`]||rowsByKey[`monthly_report_${mk}`];
     if(!row&&!isPastOrCurrentMonth)continue; // 아직 오지 않은 미래 달은 건너뜀
     const cacheKey=row?row.cache_key:`monthly_report_${mk}`;
     const createdAt=row?row.created_at:null;
@@ -3323,7 +3308,7 @@ async function _updateSideReportBadge(){
   const y=new Date().getFullYear(),mo=new Date().getMonth();
   const weeksInMonth=getReportWeeksOfMonth(y,mo);
   const mk=monthKeyOf(new Date());
-  const keys=[`monthly_report_${mk}`,...weeksInMonth.map(wk=>`weekly_summary_${_mondayToSundayDk(wk)}`),...weeksInMonth.map(wk=>`challenge_review_week:${wk}`),...weeksInMonth.map(wk=>`weekly_memo_report_week:${wk}`)];
+  const keys=[`monthly_report_${mk}`,`claude_monthly_${mk}`,...weeksInMonth.map(wk=>`weekly_summary_${_mondayToSundayDk(wk)}`),...weeksInMonth.map(wk=>`challenge_review_week:${wk}`),...weeksInMonth.map(wk=>`weekly_memo_report_week:${wk}`)];
   const rows=await supaFetch(`ai_cache?cache_key=in.(${keys.map(encodeURIComponent).join(',')})&select=cache_key,created_at`);
   const readMap=_loadReadReports();
   // 키가 존재하는지가 아니라, 그 키의 "현재 버전(created_at)"이 읽은 버전과 같은지로 판정.
@@ -3372,9 +3357,9 @@ function openMonthlyReportPage(y,mo){
   _mrpReturnTab=_currentTab;
   _mrpDate=new Date(y,mo,1);
   const mk=monthKeyOf(_mrpDate);
-  supaFetch(`ai_cache?cache_key=eq.monthly_report_${mk}&select=created_at`).then(rows=>{
-    const createdAt=rows&&rows[0]&&rows[0].created_at;
-    _markReportRead(`monthly_report_${mk}`,createdAt||null);
+  supaFetch(`ai_cache?cache_key=in.(claude_monthly_${mk},monthly_report_${mk})&select=cache_key,created_at`).then(rows=>{
+    if(!rows||!rows.length){_markReportRead(`monthly_report_${mk}`,null);}
+    else rows.forEach(r=>_markReportRead(r.cache_key,r.created_at||null));
     _updateSideReportBadge();
   });
   document.querySelectorAll('.main-body').forEach(el=>el.classList.remove('on'));
@@ -3428,7 +3413,7 @@ async function loadMonthlyReportPage(){
   const prevStartDk=`${prevMk}-01`,prevEndDk=`${prevMk}-${pad(prevDim)}`;
   const prevWeeksInMonth=getReportWeeksOfMonth(py,pmo);
 
-  const [monthlyRows,goalRows,todos,memosRows,sleepRows,habits,habitChecksAll,rblocks,prevRblocks,contents,wcRowsList,milestoneRows,prevWcRowsList,prevTodos,prevSleepRows,prevHabitChecksAll,trajectoryRows,sleepReportCacheRows,weeklySummaryRowsList,weeklyMemoRowsList,prevMemosRows,mrpVacationRanges,mrpPrevVacationRanges]=await Promise.all([
+  const [monthlyRows,goalRows,todos,memosRows,sleepRows,habits,habitChecksAll,rblocks,prevRblocks,contents,wcRowsList,milestoneRows,prevWcRowsList,prevTodos,prevSleepRows,prevHabitChecksAll,trajectoryRows,sleepReportCacheRows,prevMemosRows,mrpVacationRanges,mrpPrevVacationRanges,claudeRows]=await Promise.all([
     supaFetch(`ai_cache?cache_key=eq.monthly_report_${mk}&select=content`),
     supaFetch(`goal_notes?note_key=eq.${encodeURIComponent('mgoal:'+mk)}`),
     supaFetch(`todos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=done,date_key`),
@@ -3452,17 +3437,14 @@ async function loadMonthlyReportPage(){
     supaFetch(`habit_checks?date_key=gte.${prevStartDk}&date_key=lte.${prevEndDk}`),
     supaFetch(`ai_cache?cache_key=eq.${encodeURIComponent('monthly_trajectory_'+mk)}&select=content`),
     supaFetch(`ai_cache?cache_key=eq.${encodeURIComponent('monthly_sleep_'+mk)}&select=content`),
-    // 세 프롬프트(궤적/리듬/수면)가 공통 참고자료로 쓸 그 달 주간종합/주간메모 리포트 — 조회는 한 번만, 정제해서 각 함수에 전달
-    Promise.all(weeksInMonth.map(wk=>supaFetch(`ai_cache?cache_key=eq.weekly_summary_${_mondayToSundayDk(wk)}&select=content`))),
-    Promise.all(weeksInMonth.map(wk=>supaFetch(`ai_cache?cache_key=eq.${encodeURIComponent('weekly_memo_report_week:'+wk)}&select=content`))),
     supaFetch(`memos?date_key=gte.${prevStartDk}&date_key=lte.${prevEndDk}&select=id`),
     // 오프 기간(습관율 계산에서 제외용) — 이번달/전달 각각 별도 조회
     fetchVacationRanges(startDk,endDk),
-    fetchVacationRanges(prevStartDk,prevEndDk)
+    fetchVacationRanges(prevStartDk,prevEndDk),
+    supaFetch(`ai_cache?cache_key=eq.claude_monthly_${mk}&select=content`)
   ]);
+  _mrpClaude=_mrpParseClaude(claudeRows);
 
-  // 참고자료 정제: 저장된 HTML 카드에서 태그만 제거한 순수 텍스트로 — 세 프롬프트 공통 재료
-  const monthlyRefContext=_mrpBuildRefContext(weeklySummaryRowsList,weeklyMemoRowsList);
 
   renderMrpHero(monthlyRows&&monthlyRows[0]);
   const mrpActiveHabits=_getHabitsActiveInRange(habits,startDk,endDk); // 이 달(startDk~endDk) 범위 안에서 활성이었던 습관만 — 과거 달 리포트를 열어도 그 달 기준으로 정확
@@ -3472,43 +3454,13 @@ async function loadMonthlyReportPage(){
   const heroCommentText=_mrpExtractHeroComment(monthlyRows&&monthlyRows[0]);
   renderMrpTrajectory(mk,sleepRows||[],habits||[],habitChecksAll||[],rblocks||[],weeksInMonth,dim,
     {sleepRows:prevSleepRows||[],habitChecks:prevHabitChecksAll||[],rblocks:prevRblocks||[],weeksInMonth:prevWeeksInMonth,habits:habits||[]},
-    trajectoryRows&&trajectoryRows[0],heroCommentText,monthlyRefContext,mrpVacationRanges);
-  renderMrpSleep(mk,sleepRows||[],prevSleepRows||[],sleepReportCacheRows&&sleepReportCacheRows[0],monthlyRefContext,heroCommentText);
+    trajectoryRows&&trajectoryRows[0],heroCommentText,'',mrpVacationRanges);
+  renderMrpSleep(mk,sleepRows||[],prevSleepRows||[],sleepReportCacheRows&&sleepReportCacheRows[0],'',heroCommentText);
   renderMrpRhythm(rblocks||[],prevRblocks||[]);
-  renderMrpMilestones(mk,rblocks||[],prevRblocks||[],weeksInMonth,wcRowsList||[],milestoneRows&&milestoneRows[0],prevWcRowsList||[],heroCommentText,monthlyRefContext);
+  renderMrpMilestones(mk,rblocks||[],prevRblocks||[],weeksInMonth,wcRowsList||[],milestoneRows&&milestoneRows[0],prevWcRowsList||[],heroCommentText,'');
   renderMrpWeeklyMissions(weeksInMonth,wcRowsList||[]);
   renderMrpContents(contents||[],startDk,endDk,rblocks||[],contents||[],prevRblocks||[],prevStartDk,prevEndDk);
   renderMrpReportLinks(weeksInMonth,mk);
-}
-
-// 세 프롬프트(궤적/리듬/수면) 공통 규칙 — 숫자 재진술 금지, 부정적 어휘 금지, 긍정적·진취적 톤(2026-08-22 확정)
-const MRP_COMMON_RULES=`- 이미 화면에 숫자/그래프로 보이는 수치를 그대로 나열하거나 재진술하지 마세요. 해석과 의미 위주로 서술하세요.
-- 부정적이거나 질책하는 어휘는 쓰지 마세요("부족했다", "못했다", "나빴다" 같은 표현 대신 담백한 사실 서술이나 긍정적 관점으로 풀어주세요).
-- 앞으로 더 나아갈 수 있다는 진취적이고 긍정적인 방향으로 서술하세요.`;
-
-// HTML 카드 문자열에서 태그만 제거해 순수 텍스트로(과도한 공백 정리 포함) — weekly_summary_/weekly_memo_report_ 공용
-function _stripHtmlToText(html){
-  if(!html)return '';
-  return html.replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim();
-}
-// 그 달 주차별 weekly_summary_(주간종합)와 weekly_memo_report_week:(주간메모) 캐시를 정제해 하나의 참고 텍스트로 묶음.
-// 궤적/리듬/수면 세 프롬프트가 이 결과를 공통으로 재사용(캐시 조회는 loadMonthlyReportPage에서 1회만 수행).
-function _mrpBuildRefContext(weeklySummaryRowsList,weeklyMemoRowsList){
-  const summaries=(weeklySummaryRowsList||[]).map((rows,i)=>{
-    const row=rows&&rows[0];
-    if(!row||!row.content)return null;
-    const txt=_stripHtmlToText(row.content);
-    return txt?`${i+1}주차 주간종합: ${txt}`:null;
-  }).filter(Boolean);
-  const memos=(weeklyMemoRowsList||[]).map((rows,i)=>{
-    const row=rows&&rows[0];
-    if(!row||!row.content)return null;
-    const txt=_stripHtmlToText(row.content);
-    return txt?`${i+1}주차 메모요약: ${txt}`:null;
-  }).filter(Boolean);
-  const parts=[...summaries,...memos];
-  if(!parts.length)return '';
-  return `이 달 주차별 참고자료(이미 발행된 주간 리포트들, 맥락 참고용 — 여기 담긴 숫자를 그대로 재진술하지 말 것):\n${parts.join('\n')}`;
 }
 
 // "이 달 한눈에"(monthly_report_ 캐시)에서 순수 코멘트 텍스트만 뽑아옴 — 마디/궤적 AI가 맥락 참고용으로 사용
@@ -3529,6 +3481,40 @@ function toggleMrpHeroFold(){
   if(!slot)return;
   const collapsed=slot.classList.toggle('folded');
   if(btn)btn.classList.toggle('open',!collapsed);
+}
+// ── Claude 월간 리포트 요약 연동(2026-12-04) ──
+// 매월 1일 Claude 예약 작업이 리포트 페이지를 발행하며 ai_cache 'claude_monthly_YYYY-MM'에 요약 JSON을 저장함.
+// 이 달 한눈에 = 그 요약, 궤적·수면·리듬 아래 해석 = 그 요약의 ins 문단. 앱 자체 AI 호출은 더 하지 않고,
+// 요약이 없는 예전 달은 이미 저장된 AI 문장이 있으면 그대로 보여줌.
+let _mrpClaude=null;
+function _mrpParseClaude(rows){
+  const r=rows&&rows[0];if(!r||!r.content)return null;
+  try{const d=JSON.parse(r.content);return d&&typeof d==='object'?d:null;}catch(e){return null;}
+}
+async function _mrpShowClaudeIns(kind,el){
+  const x=_mrpClaude&&_mrpClaude.ins&&_mrpClaude.ins[kind];
+  if(!el||!x||!(x.head||x.body))return false;
+  await _ensureBareonbatangLoaded();
+  el.innerHTML=`<div class="mrp-cm-ins">${x.head?`<b>${escapeHtml(x.head)}</b>`:''}${escapeHtml(x.body||'')}<span class="mrp-cm-src">Claude 월간 리포트</span></div>`;
+  return true;
+}
+function _mrpClaudeHeroHtml(d){
+  const st=d.stats||{};
+  const stat=(v,l,dd)=>`<div class="mrp-cm-stat"><div class="v">${escapeHtml(v==null?'-':String(v))}</div><div class="l">${l}</div>${dd?`<div class="d">${escapeHtml(String(dd))}</div>`:''}</div>`;
+  const mNum=d.month?parseInt(d.month.slice(5,7),10):'';
+  const dSign=v=>v==null||v===''?'':`${mNum?(mNum===1?12:mNum-1)+'월보다 ':''}${v}`;
+  const ms=Array.isArray(d.missions)?d.missions:[];
+  const nextM=mNum?(mNum%12)+1:'';
+  return `<p class="mrp-cm-lead">${escapeHtml(d.lead||'')}</p>
+    ${Array.isArray(d.keywords)&&d.keywords.length?`<div class="mrp-cm-kw">${d.keywords.map(k=>`<span>${escapeHtml(k)}</span>`).join('')}</div>`:''}
+    <div class="mrp-cm-row">
+      ${stat(st.sleep!=null?st.sleep+'점':null,'수면 평균',dSign(st.sleep_d))}
+      ${stat(st.bed,'평균 취침',st.bed_d)}
+      ${stat(st.memos!=null?st.memos+'개':null,'남긴 메모',dSign(st.memos_d))}
+      ${d.finding&&d.finding.title?`<div class="mrp-cm-find"><b>💡 이달의 발견</b>${escapeHtml(d.finding.title)}</div>`:'<div></div>'}
+    </div>
+    ${ms.length?`<div class="mrp-cm-ms">${ms.map((m,i)=>`<div class="mrp-cm-mi"><div class="n">${i+1}</div><div><b>${escapeHtml(m.title||'')}</b><small>${escapeHtml(m.sub||'')}</small></div><span class="p">${escapeHtml(m.base||'')}</span></div>`).join('')}</div>`:''}
+    <div class="mrp-cm-foot"><span>${nextM?nextM+'월 미션 · 오른쪽 숫자는 '+mNum+'월 기준값':''}</span>${d.url?`<a class="mrp-cm-open" href="${escapeHtml(d.url)}" target="_blank" rel="noopener">전체 리포트 열기 ↗</a>`:''}</div>`;
 }
 async function renderMrpHero(row){
   const el=document.getElementById('mrp-body');
@@ -3573,6 +3559,14 @@ async function renderMrpHero(row){
   const isOngoingMonth=isThisMonth&&!isLastDayEvening;
   if(isOngoingMonth){
     heroEl.innerHTML=`<div class="mrp-hero-comment" style="opacity:.6;">이 달이 끝나면 정리해드려요</div>`;
+    return;
+  }
+  const heroSlot=document.getElementById('mrp-hero-slot');
+  const heroEye=heroSlot&&heroSlot.querySelector('.mrp-hero-eyebrow');
+  if(heroEye)heroEye.innerHTML=`<i class="ti ti-sparkles" aria-hidden="true"></i>이 달 한눈에${_mrpClaude?'<span class="mrp-cm-badge">Claude 월간 리포트</span>':''}`;
+  if(_mrpClaude){
+    await _ensureBareonbatangLoaded();
+    heroEl.innerHTML=_mrpClaudeHeroHtml(_mrpClaude);
     return;
   }
   if(!row||!row.content){
@@ -3779,73 +3773,15 @@ async function renderMrpTrajectory(mk,sleepRows,habits,habitChecks,rblocks,weeks
 
   el.innerHTML=_mrpWaveSvg(rows,validWeeksInMonth.length,tailOverridesByKey)+`<div id="mrp-traj-ai" style="margin-top:14px;"></div>`;
 
-  // ── AI 궤적 분석 ──
+  // ── 궤적 해석 ── Claude 월간 리포트의 흐름 해석을 우선, 없으면 예전에 저장된 AI 문장만(새로 생성하지 않음, 2026-12-04)
   const aiEl=document.getElementById('mrp-traj-ai');
-  const validWeekCount=(vals)=>vals.filter(v=>v!=null).length;
-  const enoughData=Math.max(validWeekCount(byWeekHabit),validWeekCount(byWeekSleep),validWeekCount(byWeekBalance))>=2;
-  if(!enoughData){aiEl.innerHTML='';return;}
-
+  if(await _mrpShowClaudeIns('trend',aiEl))return;
   if(cacheRow&&cacheRow.content){
     await _ensureBareonbatangLoaded();
     aiEl.innerHTML=`<div class="mrp-traj-ai-text">${escapeHtml(cacheRow.content)}</div>`;
     return;
   }
-  // 이 달의 종합 리포트(본앱 hero)가 아직 발행되지 않았으면 궤적 분석도 생성하지 않음(시점 제한, 시간 기준 아님) —
-  // 본앱에서 월간종합을 받아온 이후에만 태블릿 쪽 세 AI 카드(궤적/리듬/수면)가 순차적으로 생성 가능해짐.
-  if(!heroComment){
-    aiEl.innerHTML=`<div class="empty-msg" style="text-align:left;padding:4px 0;">이 달의 종합 리포트가 발행되면 궤적 분석도 볼 수 있어요</div>`;
-    return;
-  }
-  const apiKey=getClaudeKey();
-  if(!apiKey){
-    aiEl.innerHTML=`<div class="empty-msg" style="text-align:left;padding:4px 0;">이 달의 궤적 분석은 설정 탭에서 Claude API 키를 추가하면 볼 수 있어요</div>`;
-    return;
-  }
-
-  // 전월 데이터도 같은 방식으로 계산 — 있으면 프롬프트에 "방향성 비교"용으로만 제공(수치는 안 줌, 방향만 서술)
-  let prevDirText='';
-  if(prevData&&prevData.weeksInMonth&&prevData.weeksInMonth.length){
-    const p=calcWeekly(prevData.sleepRows,prevData.habits,prevData.habitChecks,prevData.rblocks,prevData.weeksInMonth);
-    const dirOf=(vals)=>{
-      const valid=vals.filter(v=>v!=null);
-      if(valid.length<2)return null;
-      return valid[valid.length-1]>valid[0]?'상승':(valid[valid.length-1]<valid[0]?'하락':'유지');
-    };
-    const parts=[];
-    const hd=dirOf(p.byWeekHabit);if(hd)parts.push(`습관율은 ${hd} 흐름`);
-    const sd=dirOf(p.byWeekSleep);if(sd)parts.push(`평균수면컨디션은 ${sd} 흐름`);
-    const bd=dirOf(p.byWeekBalance);if(bd)parts.push(`생활밸런스는 ${bd} 흐름`);
-    if(parts.length)prevDirText=`전월 방향성(참고용, 방향만): ${parts.join(', ')}`;
-  }
-
-  // 이번 달 방향성도 텍스트로만(구체 수치 없이) 정리해서 넘김 — 프롬프트에서 수치 재진술을 원천 차단
-  const dirOfCur=(vals)=>{
-    const valid=vals.filter(v=>v!=null);
-    if(valid.length<2)return '데이터 부족';
-    return valid[valid.length-1]>valid[0]?'상승':(valid[valid.length-1]<valid[0]?'하락':'유지');
-  };
-  const curDirText=`이 달 방향성: 습관율 ${dirOfCur(byWeekHabit)}, 평균수면컨디션 ${dirOfCur(byWeekSleep)}, 생활밸런스 ${dirOfCur(byWeekBalance)}`;
-  const heroText=heroComment?`이 달 종합 리포트(참고용 맥락, 이미 발행된 코멘트):\n${heroComment}`:'';
-  const dataContext=[curDirText,prevDirText,heroText,refContext].filter(Boolean).join('\n\n');
-
-  const sys=`당신은 한 달의 생활 패턴을 해석해주는 담담한 회고 비서예요.
-아래는 이 달의 습관율, 평균수면컨디션, 생활밸런스가 주차를 거치며 각각 상승/하락/유지 중 어느 방향으로 움직였는지를 나타낸 정보예요(구체적인 수치는 주어지지 않아요). "평균수면컨디션"은 수면시간이 아니라 기상 후 기록한 컨디션 점수의 평균이에요 — 잔 시간과 컨디션이 항상 같이 움직이지 않을 수 있다는 점을 감안해서 해석하세요. "생활밸런스"는 업무 시간 대비 개인작업(책상) 시간의 비율이 이상적인 기준(업무 3시간당 개인작업 2시간)을 얼마나 채웠는지를 나타내는 지표예요 — 100%에 가까울수록 일과 자기계발 시간의 밸런스를 잘 지킨 주, 낮을수록 업무에 밀려 개인 시간을 내주지 못한 주예요. 함께 주어졌다면 이 달의 종합 리포트(이미 발행된 코멘트)와 주차별 참고자료(주간종합/주간메모)도 참고하세요 — 그 안에 담긴 이 달의 사건이나 맥락과 어긋나지 않게, 자연스럽게 이어지도록 서술하세요.
-이 세 지표가 서로 어떤 관계로 움직였는지 — 무엇을 더 챙기는 대신 무엇을 내줬는지, 어떤 성향의 한 달이었는지 — 짧은 이야기로 풀어주세요.
-- 3~4문장, 전체 120자 내외.
-- 절대 숫자나 퍼센트, 시간 같은 구체적인 수치를 언급하지 마세요. 그래프에 이미 나와 있으니, 당신은 그 움직임이 "무엇을 의미하는지"만 해석하세요.
-- 원인 추정, 지표 간 트레이드오프, 이 달 전체의 성향 위주로 서술하세요.
-- 종합 리포트나 참고자료 내용을 그대로 반복하거나 요약하지 말고, 거기 없는 지표 간의 관계만 새롭게 짚으세요.
-- 담담하고 자연스러운 ~어요/~했어요체.
-- 전월 방향성 정보가 함께 주어졌다면, 그 변화도 수치 없이 방향성으로만 마지막에 한 문장 정도 자연스럽게 녹이세요. 주어지지 않았다면 언급하지 마세요.
-${MRP_COMMON_RULES}
-- 반드시 JSON 형식으로만 응답하세요: {"text":"..."}
-- 다른 설명이나 마크다운 없이 순수 JSON만 출력하세요.`;
-  const text=await callClaudeForJsonText(sys,dataContext,'monthly_trajectory_'+mk);
-  if(text){
-    await _ensureBareonbatangLoaded();
-    aiEl.innerHTML=`<div class="mrp-traj-ai-text">${escapeHtml(text)}</div>`;
-  }
-  /* 실패 시 조용히 빈 채로 둠 */
+  aiEl.innerHTML='';
 }
 
 // 이 달의 수면 — 상단(분포 도넛+지난달 대비), 중단(숫자 요약), 하단(AI 분석: 취침시간대별 컨디션 포함).
@@ -3924,68 +3860,15 @@ async function renderMrpSleep(mk,sleepRows,prevSleepRows,cacheRow,refContext,her
   </div>
   <div id="mrp-sleep-ai" style="margin-top:0;"></div>`;
 
+  // 수면 해석 — Claude 월간 리포트 수면 카드 해석 우선, 없으면 예전에 저장된 AI 문장만(새로 생성하지 않음, 2026-12-04)
   const aiEl=document.getElementById('mrp-sleep-ai');
+  if(await _mrpShowClaudeIns('sleep',aiEl)){aiEl.firstChild&&aiEl.firstChild.classList.add('mt');return;}
   if(cacheRow&&cacheRow.content){
     await _ensureBareonbatangLoaded();
     aiEl.innerHTML=`<div class="mrsl-ai-text">${escapeHtml(cacheRow.content)}</div>`;
     return;
   }
-  // 이 달의 종합 리포트(본앱 hero)가 아직 발행되지 않았으면 수면 분석도 생성하지 않음(시점 제한)
-  if(!heroComment){
-    aiEl.innerHTML=`<div class="empty-msg" style="text-align:left;padding:4px 0;">이 달의 종합 리포트가 발행되면 수면 분석도 볼 수 있어요</div>`;
-    return;
-  }
-  const apiKey=getClaudeKey();
-  if(!apiKey){
-    aiEl.innerHTML=`<div class="empty-msg" style="text-align:left;padding:4px 0;">이 달의 수면 분석은 설정 탭에서 Claude API 키를 추가하면 볼 수 있어요</div>`;
-    return;
-  }
-  if(scoredCur.length<5){
-    aiEl.innerHTML=`<div class="empty-msg" style="text-align:left;padding:4px 0;">컨디션 기록이 더 쌓이면 분석을 볼 수 있어요</div>`;
-    return;
-  }
-
-  // 취침시간대별 평균 컨디션(00시 이전 / 00~01시 / 01시 이후) — 각 구간 2건 이상일 때만 포함
-  const scoredWithSleep=scoredCur.filter(r=>r.sleep_time);
-  const bandScores={'00시 이전':[],'00~01시':[],'01시 이후':[]};
-  scoredWithSleep.forEach(r=>{
-    const hh=parseInt(r.sleep_time.split(':')[0],10);
-    let band;
-    if(hh>=1&&hh<4)band='01시 이후';
-    else if(hh===0)band='00~01시';
-    else band='00시 이전'; // 22,23시대(자정 전)
-    bandScores[band].push(r.score);
-  });
-  const bandText=Object.keys(bandScores).filter(k=>bandScores[k].length>=2).map(k=>{
-    const avg=Math.round(bandScores[k].reduce((a,b)=>a+b,0)/bandScores[k].length);
-    return `${k} 취침 평균컨디션 ${avg}점(${bandScores[k].length}일)`;
-  });
-
-  const dataContext=[
-    `이 달 평균 수면시간: ${Math.floor(avgMin/60)}시간 ${avgMin%60}분(목표 7시간30분 대비 ${avgMin-SLEEP_GOAL_MIN>=0?'+':''}${avgMin-SLEEP_GOAL_MIN}분)`,
-    avgScore!=null?`이 달 평균 수면 컨디션: ${avgScore}점`:'',
-    reg?`이 달 수면 규칙성: ${reg.score}점(${reg.label})`:'',
-    bandText.length?`취침시간대별 평균 컨디션(참고, 표본이 적을 수 있음):\n${bandText.join('\n')}`:'',
-    refContext
-  ].filter(Boolean).join('\n');
-
-  const sys=`당신은 한 달의 수면을 담담하게 짚어주는 회고 비서예요.
-아래는 이 달의 평균 수면시간(목표 대비), 평균 컨디션, 규칙성 점수, 있다면 취침시간대별 평균 컨디션 정보, 그리고 이 달 주차별 참고자료(주간종합/주간메모 리포트)예요.
-이 데이터를 바탕으로 이 달의 수면이 어떤 흐름이었는지, 특히 몇 시간을 잤는지보다 언제 잠들었는지가 컨디션에 어떻게 작용했는지를 중심으로 해석해주세요.
-참고자료가 함께 주어졌다면, 그 안에 담긴 이 달의 실제 생활(일과 사건, 감정선)과 수면 패턴을 연결지어 — 수면이 그 달의 생활에 어떤 영향을 미쳤을지, 또는 그 달의 생활이 수면에 어떻게 반영됐는지 — 자연스럽게 짚어주세요. 참고자료에 근거가 없는 연결은 추측해서 만들지 마세요.
-- 4~5문장, 전체 180자 내외.
-- 주어진 수치는 참고만 하고, 그대로 나열하지 마세요. 각주가 아니라 해석과 의미 위주로 서술하세요.
-- 취침시간대별 컨디션 정보가 함께 주어졌다면, 이걸 핵심 소재로 삼아 "몇 시에 잠들었을 때 컨디션이 더 좋았는지"를 자연스럽게 짚어주세요. 다만 이건 상관관계일 뿐 인과관계로 단정하지 말고, "~한 경향이 있었다" 정도로 담백하게 표현하세요.
-- 취침시간대별 정보가 주어지지 않았다면 이 부분은 언급하지 말고, 수면시간/컨디션/규칙성 중심으로만 해석하세요.
-- 담담하고 자연스러운 ~어요/~했어요체.
-${MRP_COMMON_RULES}
-- 반드시 JSON 형식으로만 응답하세요: {"text":"..."}
-- 다른 설명이나 마크다운 없이 순수 JSON만 출력하세요.`;
-
-  aiEl.innerHTML=`<div class="empty-msg" style="text-align:left;padding:4px 0;">수면 분석을 불러오는 중...</div>`;
-  const text=await callClaudeForJsonText(sys,dataContext,'monthly_sleep_'+mk);
-  if(text)await _ensureBareonbatangLoaded();
-  aiEl.innerHTML=text?`<div class="mrsl-ai-text">${escapeHtml(text)}</div>`:'';
+  aiEl.innerHTML='';
 }
 
 function renderMrpRhythm(rblocks,prevRblocks){
@@ -4050,7 +3933,8 @@ async function renderMrpMilestones(mk,rblocks,prevRblocks,weeksInMonth,wcRowsLis
     el.innerHTML=`<div class="mrp-rhythm-ai-text">${escapeHtml(text)}</div>`;
   };
 
-  // 캐시가 있으면 그대로 표시
+  // 리듬 해석 — Claude 월간 리포트 '하루의 시간 쓰임' 해석 우선, 없으면 예전에 저장된 AI 문장만(새로 생성하지 않음, 2026-12-04)
+  if(await _mrpShowClaudeIns('rhythm',el))return;
   if(cacheRow&&cacheRow.content){
     try{
       const parsed=JSON.parse(cacheRow.content);
@@ -4058,70 +3942,7 @@ async function renderMrpMilestones(mk,rblocks,prevRblocks,weeksInMonth,wcRowsLis
     }catch(e){renderText(cacheRow.content);}
     return;
   }
-
-  // 이 달의 종합 리포트(본앱 hero)가 아직 발행되지 않았으면 리듬 분석도 생성하지 않음(시점 제한) —
-  // 궤적/수면 카드와 동일하게 빈 화면 대신 안내 문구를 보여줌(2026-08-22, 안내문구 누락 수정).
-  if(!heroComment){
-    el.innerHTML=`<div class="empty-msg" style="text-align:left;padding:4px 0;">이 달의 종합 리포트가 발행되면 리듬 분석도 볼 수 있어요</div>`;
-    return;
-  }
-
-  const apiKey=getClaudeKey();
-  if(!apiKey){
-    el.innerHTML=`<div class="empty-msg" style="text-align:left;padding:4px 0;">이 달의 리듬 분석은 설정 탭에서 Claude API 키를 추가하면 볼 수 있어요</div>`;
-    return;
-  }
-
-  // 카테고리별 누계 시간(분) 재계산 — renderMrpRhythm과 동일 규칙
-  const cur=_rhythmDurByCat(rblocks);
-  const prev=_rhythmDurByCat(prevRblocks);
-  if(!cur.total){el.innerHTML='';return;}
-
-  const sorted=Object.keys(cur.d).filter(k=>cur.d[k]>0).sort((a,b)=>cur.d[b]-cur.d[a]);
-  const rankText=sorted.map((k,i)=>{
-    const c=RHYTHM_CATS[k];if(!c)return null;
-    return `${i+1}위 ${c.label} ${_fmtDur(cur.d[k])}`;
-  }).filter(Boolean).join(', ');
-
-  const prevRecordedDays=new Set((prevRblocks||[]).map(b=>b.date_key)).size;
-  const showCompare=prevRecordedDays>=7;
-  let compareText='';
-  if(showCompare){
-    const diffs=sorted.map(k=>{
-      const c=RHYTHM_CATS[k];if(!c)return null;
-      const diff=cur.d[k]-(prev.d[k]||0);
-      if(Math.abs(diff)<60)return null;
-      return `${c.label} ${diff>0?'+':'−'}${_fmtDur(Math.abs(diff))}`;
-    }).filter(Boolean);
-    if(diffs.length)compareText=`전월 대비 변화(60분 이상만): ${diffs.join(', ')}`;
-  }
-
-  const missionByWeek=(weeksInMonth||[]).map((wk,idx)=>{
-    const row=wcRowsList&&wcRowsList[idx]&&wcRowsList[idx][0];
-    const lines=(row&&Array.isArray(row.lines))?row.lines.filter(l=>l&&l.text&&l.text.trim()).map(l=>l.text):[];
-    return lines.length?`${idx+1}주차: ${lines.join(', ')}`:null;
-  }).filter(Boolean);
-  const missionText=missionByWeek.length?`이 달 주차별 목표(주간 미션, 참고용):\n${missionByWeek.join('\n')}`:'';
-
-  const dataContext=[`이 달 카테고리별 시간 순위(누계): ${rankText}`,compareText,missionText,refContext].filter(Boolean).join('\n');
-
-  const sys=`당신은 한 달의 시간 사용(리듬)을 담담하게 짚어주는 회고 비서예요.
-${RHYTHM_CAT_GUIDE}
-아래는 이 달에 어떤 활동 카테고리에 얼마나 시간을 썼는지 순위와, 있다면 전월 대비 60분 이상 달라진 항목, 그리고 이 달의 목표나 주간 미션이 담긴 참고자료예요.
-이 달의 시간 배분이 어떤 성향이었는지 — 무엇에 시간을 많이 내줬고 무엇이 뒤로 밀렸는지, 카테고리 간 균형이 어땠는지 — 짧은 이야기로 풀어주세요.
-참고자료에 이 달의 목표나 미션이 나타나 있다면, 그 목표를 몰라서는 안 될 배경으로만 인지하고 있어도 좋아요 — 이 달의 리듬(시간 배분)이 그 목표를 향한 노력으로 자연스럽게 읽힌다면 가볍게 한 문장 정도 녹여도 좋지만, 억지로 리듬과 목표를 매번 연결지으려 하지 마세요. 이 프롬프트의 중심은 어디까지나 리듬이에요.
-- 3~4문장, 전체 120자 내외.
-- 절대 구체적인 시간·분·퍼센트 수치를 그대로 나열하지 마세요. 이미 그래프로 보여지고 있으니, 당신은 그 배분이 "무엇을 의미하는지"만 해석하세요.
-- 습관, 투두 등 리듬 외의 다른 지표는 언급하지 마세요. 순수하게 시간을 어디에 썼는지의 이야기를 중심에 두세요.
-- 담담하고 자연스러운 ~어요/~했어요체.
-- 전월 대비 변화가 함께 주어졌다면, 그 변화도 수치 없이 방향과 의미로만 한 문장 정도 자연스럽게 녹이세요. 주어지지 않았다면 언급하지 마세요.
-${MRP_COMMON_RULES}
-- 반드시 JSON 형식으로만 응답하세요: {"text":"..."}
-- 다른 설명이나 마크다운 없이 순수 JSON만 출력하세요.`;
-
-  el.innerHTML=`<div class="empty-msg" style="text-align:left;padding:4px 0;">리듬 분석을 불러오는 중...</div>`;
-  const text=await callClaudeForJsonText(sys,dataContext,'monthly_milestones_'+mk);
-  if(text)renderText(text);else el.innerHTML='';
+  el.innerHTML='';
 }
 // ai_cache 테이블 upsert — 본앱 aiCacheSet과 동일한 패턴(만료 없이 영구 보관, 그 달 데이터는 확정된 과거라 안 바뀜)
 async function supaUpsertAiCache(cacheKey,content){

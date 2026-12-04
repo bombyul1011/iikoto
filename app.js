@@ -1347,43 +1347,6 @@ function cStatusLabel(c){
   if(c.cat==='book')return c.status==='stopped'?'중단':(c.status==='done'?'완료':'읽는중');
   return c.status==='stopped'?'중단':(c.status==='done'?'완료':'보는중');
 }
-async function generateMonthlyReportAI(mk,stats){
-  const key=getClaudeKey();
-  if(!key)return null;
-  const dataContext=[
-    `${mk} 한 달 데이터:`,
-    getUserProfileContext(),
-    stats.goalLines.length?`이번 달 목표:\n${stats.goalLines.map(g=>'- '+g).join('\n')}`:'',
-    `투두 완료 ${stats.doneTodos}개 (총 ${stats.totalTodos}개 중)`,
-    `습관 달성률 ${stats.habitPct}%`,
-    stats.avgSleep?`평균 수면 ${stats.avgSleep}시간`:'수면 기록 없음',
-    stats.rhythmSummary?`시간 사용 누계: ${stats.rhythmSummary}`:'',
-    stats.rhythmCompareText?`전월 같은 기간 대비 시간 사용 변화: ${stats.rhythmCompareText}`:'',
-    stats.monthCompareText?`전월 같은 기간 대비 투두/습관/수면 변화: ${stats.monthCompareText}`:'',
-    stats.allMemoTexts.length?`이번 달 메모 전체 (${stats.allMemoTexts.length}건, 시간순):\n${stats.allMemoTexts.slice(0,2000).join('\n')}`:'',
-    stats.contentsList.length?`콘텐츠 기록: ${stats.contentsList.map(c=>`${c.title}(${c.cat}${cStatusLabel(c)?', '+cStatusLabel(c):''})`).join(', ')}`:'',
-    stats.wcByWeek.length?`주간 미션 현황: ${stats.wcByWeek.map(w=>w.lines.map(l=>`${l.text} ${l.pct}%`).join(', ')).join(' | ')}`:''
-  ].filter(Boolean).join('\n');
-  const sys=`당신은 따뜻한 월간 회고 비서예요. 한 달 데이터를 보고 풍부한 총평과 키워드를 만들어요.
-${RHYTHM_CAT_GUIDE}
-반드시 아래 JSON 형식으로만 응답해요. 다른 텍스트나 마크다운 코드블록 없이 순수 JSON만 출력해요.
-{"comment":"6-8문장의 한 달 총평, ~해요/이에요/어요체, 이모지 1-2개 정도","keywords":["키워드1","키워드2","키워드3","키워드4"]}
-정말 짚어줄 만한 구체적인 사건/감정 변화가 있다면 분량을 아끼지 말고 그 달의 흐름(시작~중반~막판)을 충분히 풀어서 써도 좋아요. 다만 내용을 늘리기 위해 같은 얘기를 다른 말로 반복하거나 억지로 문장을 쪼개지 말고, 실제로 새로운 내용이 있을 때만 늘려요. 어떤 경우에도 전체 10문장은 넘기지 않아요.
-이 코멘트 바로 아래에 투두 완료 개수와 습관 달성률 수치가 별도로 표시되니, 그 숫자(예: "85개", "20%" 같은 구체적 수치)를 코멘트에서 직접 나열하지 말아요. 대신 그 수치가 의미하는 바에 대한 해석이나 코멘트로 자연스럽게 시작하거나 녹여요 (예: "습관 달성률은 낮았지만 ~"처럼 수치 자체보다 그 이면의 맥락 위주로).
-키워드는 하루 한 줄 기록과 메모 내용에서 자주 등장하거나 인상적인 단어/장소/감정 위주로 2~5개 뽑아요.
-전월 대비 시간 사용 변화 데이터가 주어졌다면, 총평 안에 자연스럽게 한 문장 정도 녹여요 (예: "전월보다 ○○에 시간을 더 쓴 한 달이었어요" 처럼). 수치를 나열하기보다 그 변화가 이 달의 흐름과 어떻게 맞닿는지로 풀어요.
-전월 대비 투두/습관/수면 변화 데이터가 주어졌다면, 마찬가지로 자연스럽게 한 문장 녹이되(예: "전월보다 습관을 더 꾸준히 챙긴 달이었어요"), 두 비교 데이터를 억지로 다 넣으려 하지 말고 이 달의 흐름과 더 잘 맞는 쪽 위주로 자연스럽게.
-이번 달 목표가 있다면, 메모나 하루 한 줄 기록에 그 목표와 관련된 직접적인 언급(진행 상황, 결과, 감상 등)이 있는지 찾아서 총평에 자연스럽게 녹여요.
-단, 메모에 명확한 근거가 없는 목표는 달성 여부를 추측하거나 단정하지 말고, 가볍게 언급만 하거나 자연스럽게 비켜가요. "달성했어요" 같은 확정적 표현은 메모에 명확한 근거가 있을 때만 사용해요.`;
-  const reply=await callClaude(sys,[{role:'user',content:dataContext}],1400);
-  if(!reply||reply.startsWith('__ERR__'))return null;
-  try{
-    const clean=reply.replace(/```json|```/g,'').trim();
-    const parsed=JSON.parse(clean);
-    if(parsed&&parsed.comment)return parsed;
-  }catch(e){}
-  return null;
-}
 // ── 콘텐츠 월별 집계 (콘텐츠 허브의 월별 아카이브가 사용하는 데이터 계산 로직) ──
 // 원칙: 콘텐츠는 항상 "현재 상태가 속한 딱 한 달"에만 존재.
 //  - 완결(done/stopped): 종료월(drama/book/movie는 endDate, music은 startDate — 음악은 등록=감상 시점)에 딱 한 번만.
@@ -1609,7 +1572,7 @@ async function loadMonthlyReportContent(){
     ${stats.contentsList.map(c=>`<div class="mr-wc-line"><span class="txt"><span style="display:inline-block;width:7px;height:7px;border-radius:2px;background:${getCatDotColor(c.cat)};margin-right:6px;"></span>${escapeHtml(c.title)}</span><span class="pct" style="color:var(--tm);font-weight:400;">${cStatusLabel(c)}</span></div>`).join('')}
   </div>` : `<div class="mr-card"><div class="mr-sec-title"><i class="ti ti-stack-2 ico-12" aria-hidden="true"></i> 콘텐츠 기록</div><div style="font-size:var(--dow-label-size);color:var(--tm);text-align:center;padding:8px 0;">이 달엔 기록한 콘텐츠가 없어요</div></div>`;
 
-  el.innerHTML=`${goalHtml}<div id="mr-ai-slot"></div>${statsHtml}${rhythmHtml}${contentsHtml}`;
+  el.innerHTML=`<div id="mr-ai-slot"></div>${goalHtml}${statsHtml}${rhythmHtml}${contentsHtml}`;
   const slot=document.getElementById('mr-ai-slot');
 
   const now=new Date();
@@ -1626,25 +1589,22 @@ async function loadMonthlyReportContent(){
   }
   slot.innerHTML=`<div class="mr-ai-card"><div class="mr-sec-title"><i class="ti ti-sparkles ico-12" aria-hidden="true"></i> 이번 달 한눈에</div><div class="mr-ai-empty">불러오는 중...</div></div>`;
 
-  // 말일 저녁 이후 또는 지난 달: 전체 기간으로 최종 리포트
-  const cacheKey='monthly_report_'+mk;
-  let report=S.get(cacheKey);
-  if(!report){
-    const serverJson=await aiCacheGet(cacheKey);
-    if(serverJson){
-      try{report=JSON.parse(serverJson);S.set(cacheKey,report);}catch(e){}
-    }
-  }
-  if(!report&&getClaudeKey()){
-    report=await generateMonthlyReportAI(mk,stats);
-    if(report){
-      S.set(cacheKey,report);
-      aiCacheSet(cacheKey,JSON.stringify(report));
+  // 지난 달: 매월 1일 Claude 예약 작업이 저장한 월간 리포트 요약(claude_monthly_)을 보여줌(2026-12-04).
+  // 앱 자체 AI 호출은 하지 않고, 요약이 없는 예전 달은 이미 저장된 앱 리포트(monthly_report_)가 있으면 그대로 보여줌.
+  const cm=await _getClaudeMonthly(mk);
+  let report=null;
+  if(!cm){
+    const oldKey='monthly_report_'+mk;
+    report=S.get(oldKey);
+    if(!report){
+      const serverJson=await aiCacheGet(oldKey);
+      if(serverJson){try{report=JSON.parse(serverJson);S.set(oldKey,report);}catch(e){}}
     }
   }
   // 그 사이에 다른 달로 넘어갔으면 적용하지 않음
   if(`${_reportYear}-${pad(_reportMonth+1)}`!==mk)return;
   const slot2=document.getElementById('mr-ai-slot');if(!slot2)return;
+  if(cm){slot2.innerHTML=buildClaudeMonthlyHtml(cm);return;}
   if(report){
     slot2.innerHTML=`<div class="mr-ai-card">
       <div class="mr-sec-title"><i class="ti ti-sparkles ico-12" aria-hidden="true"></i> 이번 달 한눈에</div>
@@ -1652,8 +1612,59 @@ async function loadMonthlyReportContent(){
       ${report.keywords&&report.keywords.length?`<div class="mr-tag-cloud">${report.keywords.map(k=>`<span class="mr-tag">${escapeHtml(k)}</span>`).join('')}</div>`:''}
     </div>`;
   } else {
-    slot2.innerHTML=`<div class="mr-ai-card"><div class="mr-sec-title"><i class="ti ti-sparkles ico-12" aria-hidden="true"></i> 이번 달 한눈에</div><div class="mr-ai-empty">${getClaudeKey()?'코멘트를 만들 데이터가 부족해요':'아직 준비 중이에요 (다른 기기에서 먼저 열어보시면 여기서도 볼 수 있어요)'}</div></div>`;
+    slot2.innerHTML=`<div class="mr-ai-card"><div class="mr-sec-title"><i class="ti ti-sparkles ico-12" aria-hidden="true"></i> 이번 달 한눈에</div><div class="mr-ai-empty">이 달의 리포트가 아직 발행되지 않았어요</div></div>`;
   }
+}
+
+// ── Claude 월간 리포트 요약 카드(2026-12-04) ──
+// 매월 1일 Claude 예약 작업이 리포트 페이지(아티팩트)를 발행하고 ai_cache 'claude_monthly_YYYY-MM'에 요약 JSON을 저장.
+// 앱은 그 한 행만 읽어 그림(API 호출 없음). 긴 해석은 '전체 리포트 열기'로 넘김.
+async function _getClaudeMonthly(mk){
+  const key='claude_monthly_'+mk;
+  const local=S.get(key);
+  if(local&&typeof local==='object')return local;
+  const raw=await aiCacheGet(key);
+  if(!raw)return null;
+  try{const d=JSON.parse(raw);if(d&&typeof d==='object'){S.set(key,d);return d;}}catch(e){}
+  return null;
+}
+function _cmrScoreBg(sc){
+  if(sc==null)return 'transparent';
+  if(sc<75)return 'rgba(var(--pal-rose-rgb),0.5)';
+  if(sc<85)return 'rgba(var(--pal-yellow-rgb),0.6)';
+  if(sc<92)return 'rgba(var(--pal-mint-rgb),0.6)';
+  return 'rgba(var(--pal-green-rgb),0.62)';
+}
+function buildClaudeMonthlyHtml(d){
+  const e=v=>escapeHtml(v==null?'':String(v));
+  const st=d.stats||{};
+  const mNum=d.month?parseInt(d.month.slice(5,7),10):0;
+  const prevM=mNum?(mNum===1?12:mNum-1):0,nextM=mNum?(mNum%12)+1:0;
+  const vs=v=>v==null||v===''?'':`${prevM}월보다 ${v}`;
+  const stat=(v,l,dd)=>`<div class="cmr-stat"><div class="v">${e(v==null?'-':v)}</div><div class="l">${l}</div>${dd?`<div class="d">${e(dd)}</div>`:''}</div>`;
+  const weeks=Array.isArray(d.weeks)?d.weeks:[];
+  const trend=Array.isArray(d.sleep_trend)?d.sleep_trend.filter(t=>Array.isArray(t)&&t[1]!=null):[];
+  const tVals=trend.map(t=>+t[1]),tMin=Math.min(...tVals),tMax=Math.max(...tVals);
+  const tH=v=>tMax===tMin?60:Math.round(25+(v-tMin)/(tMax-tMin)*50);
+  const habits=Array.isArray(d.habits)?d.habits:[];
+  const ms=Array.isArray(d.missions)?d.missions:[];
+  return `<section class="cmr-hero">
+      <div class="cmr-top"><div class="cmr-big">${mNum||''}<small>${e(d.month?d.month.slice(0,4)+' '+['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'][mNum-1]:'')}</small></div></div>
+      <p class="cmr-lead">${e(d.lead)}</p>
+      ${Array.isArray(d.keywords)&&d.keywords.length?`<div class="cmr-kw">${d.keywords.map(k=>`<span>${e(k)}</span>`).join('')}</div>`:''}
+    </section>
+    <div class="cmr-trio">
+      ${stat(st.sleep!=null?st.sleep+'점':null,'수면 평균',vs(st.sleep_d))}
+      ${stat(st.bed,'평균 취침',st.bed_d)}
+      ${stat(st.memos!=null?st.memos+'개':null,'남긴 메모',vs(st.memos_d))}
+    </div>
+    ${d.finding&&d.finding.title?`<section class="cmr-pull"><div class="cmr-st">💡 이달의 발견</div><h3>${e(d.finding.title)}</h3></section>`:''}
+    ${weeks.length?`<section class="mr-card"><div class="mr-sec-title">주간 흐름</div>${weeks.map(w=>`<div class="cmr-wk"><div class="cmr-sc" style="background:${_cmrScoreBg(w.score)};"><b>${e(w.score==null?'–':w.score)}</b><small>${e(w.n)}주</small></div><span>${e(w.title)}${w.from?`<em>${e(w.from)}~</em>`:''}</span></div>`).join('')}</section>`:''}
+    ${trend.length?`<section class="mr-card"><div class="mr-sec-title">수면 점수 · 최근 ${trend.length}개월</div><div class="cmr-tr">${trend.map((t,i)=>`<div class="${i===trend.length-1?'cur':''}"><em>${e(t[1])}</em><i style="height:${tH(+t[1])}%;"></i>${e(t[0])}</div>`).join('')}</div></section>`:''}
+    ${habits.length?`<section class="mr-card"><div class="mr-sec-title">습관 체크</div><div class="cmr-hab">${habits.map(h=>`<div><b>${e(h[1])}</b><small>${e(h[0])}</small>${h[2]!=null?`<u>전월 ${e(h[2])}</u>`:''}</div>`).join('')}</div></section>`:''}
+    ${ms.length?`<section class="cmr-mission"><div class="cmr-st">🚩 ${nextM?nextM+'월 ':''}미션</div>${ms.map((m,i)=>`<div class="cmr-mi"><div class="n">${i+1}</div><div><b>${e(m.title)}</b><small>${e(m.sub)}</small></div><span class="p">${e(m.base)}</span></div>`).join('')}</section>`:''}
+    ${d.url?`<a class="cmr-open" href="${e(d.url)}" target="_blank" rel="noopener">전체 리포트 열기 ↗</a>`:''}
+    <div style="height:12px;"></div>`;
 }
 
 // ── 주간 리뷰 (2026-11-26 통합) ──

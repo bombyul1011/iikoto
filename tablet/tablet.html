@@ -1010,6 +1010,29 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .mrsl-ai-text{font-size:var(--fs-sm);color:var(--tp);line-height:1.65;padding-top:14px;margin-top:14px;border-top:1px dashed rgba(var(--divider-rgb),0.25);font-family:'HakgyoansimBareonbatangR',serif;}
 
 /* 이 달의 리듬 분석 — 리듬 카드 하단에 이어붙는 AI 해석 텍스트(기존 마디 리스트에서 텍스트형으로 전환) */
+.mrp-cm-badge{margin-left:auto;letter-spacing:0;text-transform:none;font-size:11px;padding:2px 9px;border-radius:99px;background:rgba(var(--pal-lavender-rgb),0.25);color:var(--pal-lavender-text);}
+.mrp-cm-lead{margin:0 0 12px;font-size:var(--fs-body);color:var(--tp);line-height:1.85;font-family:'HakgyoansimBareonbatangR',serif;}
+.mrp-cm-kw{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;}
+.mrp-cm-kw span{font-size:12px;padding:3px 11px;border-radius:99px;background:rgba(var(--pal-mint-rgb),0.25);color:var(--pal-mint-text);}
+.mrp-cm-row{display:grid;grid-template-columns:repeat(3,1fr) 1.6fr;gap:10px;margin-bottom:14px;}
+.mrp-cm-stat{background:rgba(255,255,255,0.65);border:1px solid var(--card-b);border-radius:13px;padding:10px;text-align:center;}
+.mrp-cm-stat .v{font-size:19px;font-weight:600;color:var(--tp);font-family:'DM Sans',sans-serif;}
+.mrp-cm-stat .l{font-size:11.5px;color:var(--ts);}.mrp-cm-stat .d{font-size:11px;color:var(--tm);}
+.mrp-cm-find{border-radius:13px;padding:10px 13px;background:linear-gradient(120deg,rgba(255,225,120,0.38),rgba(255,190,130,0.28));border:1px solid rgba(235,170,100,0.4);font-size:13px;line-height:1.55;color:var(--tp);}
+.mrp-cm-find b{display:block;font-size:11px;color:var(--pal-orange-text);font-weight:600;margin-bottom:2px;}
+.mrp-cm-ms{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;}
+.mrp-cm-mi{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;padding:8px 10px;border-radius:11px;background:linear-gradient(135deg,rgba(210,175,225,0.25),rgba(170,208,228,0.25));border:1px solid rgba(180,150,210,0.35);}
+.mrp-cm-mi .n{width:22px;height:22px;border-radius:7px;background:rgba(255,255,255,0.75);display:grid;place-items:center;font-size:11px;color:var(--pal-lavender-text);}
+.mrp-cm-mi b{font-size:12.5px;font-weight:500;display:block;line-height:1.35;color:var(--tp);}
+.mrp-cm-mi small{font-size:10.5px;color:var(--ts);}.mrp-cm-mi .p{font-size:10.5px;color:var(--tm);white-space:nowrap;}
+.mrp-cm-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;}
+.mrp-cm-foot span{font-size:11px;color:var(--tm);}
+.mrp-cm-open{padding:8px 16px;border-radius:11px;background:#4a3a46;color:#fff4ea;font-size:12.5px;text-decoration:none;white-space:nowrap;}
+.mrp-cm-ins{font-family:'HakgyoansimBareonbatangR',serif;font-size:var(--fs-sm);color:var(--tp);line-height:1.8;padding:11px 13px;border-radius:11px;background:rgba(var(--pal-lavender-rgb),0.12);border:1px solid rgba(var(--pal-lavender-rgb),0.3);}
+.mrp-cm-ins.mt{margin-top:14px;}
+.mrp-cm-ins b{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-weight:600;display:block;margin-bottom:3px;}
+.mrp-cm-src{display:block;text-align:right;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:10.5px;color:var(--pal-lavender-text);margin-top:4px;}
+@media (max-width:700px){.mrp-cm-row{grid-template-columns:repeat(3,1fr);}.mrp-cm-find{grid-column:1/-1;}.mrp-cm-ms{grid-template-columns:1fr;}}
 .mrp-rhythm-ai-text{font-size:var(--fs-sm);color:var(--tp);line-height:1.65;padding-top:14px;border-top:1px dashed rgba(var(--divider-rgb),0.25);font-family:'HakgyoansimBareonbatangR',serif;}
 
 .mrp-week-block{padding:10px 0;border-bottom:1px dashed rgba(var(--divider-rgb),0.25);}
@@ -2128,6 +2151,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   </div>
 </div>
 
-<script src="tablet.js?v=1795780000"></script>
+<script src="tablet.js?v=1796360000"></script>
 </body>
 </html>
