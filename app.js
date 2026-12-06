@@ -62,6 +62,8 @@ function renderHomeBody(section){
   _aflStopTicker();
   if(section==='morning'){
     // 아침: 기상 등록 전엔 대기 카드, 등록 후엔 브리핑·오전 제안·식사·시간 배분·리듬 배너(makeMorningHome)
+    const wr=makeWellnessRemind(); // 월요일, 이번 주 측정 전이면 한 줄
+    if(wr)body.appendChild(wr);
     body.appendChild(makeMorningHome());
   } else if(section==='afternoon'){
     // 오후: 지금(진행 중일 때만) → 오늘의 흐름 → 하단 빠른입력 독. 리듬 입력은 독의 ＋가 대신하므로 무지개 배너는 두지 않음.
@@ -2218,7 +2220,7 @@ function renderDatePill(){
   const d=currentDate;
   const el=document.getElementById('js-date');
   if(!el)return;
-  el.textContent=`${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}. ${DAYS[d.getDay()]}`;
+  el.textContent=`${String(d.getFullYear()).slice(2)}${pad(d.getMonth()+1)}${pad(d.getDate())} ${DAYS[d.getDay()]}`;
   if(isBirthdayDk(dateKey(d))){
     const i=document.createElement('i');
     i.className='ti ti-cake';i.setAttribute('aria-hidden','true');
@@ -3956,20 +3958,21 @@ function getMeals(dk){return S.get(S.key('meals',dk))||{};}
 // meal_entries 서버 행들(끼니당 1행, 한 날짜분) → 로컬 저장 포맷(하루 한 객체) 변환. 서버에서 내려온 3군데 지점이 모두 이 함수를 거침. 로컬 모양은 예전 그대로라 화면 코드는 건드릴 필요 없음.
 function mealRowsToLocal(rows){
   const o={};
-  MEAL_KEYS.forEach(k=>{o[k]='';o[k+'_time']='';o[k+'_shoot']=false;o[k+'_memo']='';o[k+'_out']=false;});
+  MEAL_KEYS.forEach(k=>{o[k]='';o[k+'_time']='';o[k+'_shoot']=false;o[k+'_memo']='';o[k+'_out']=false;o[k+'_al']=false;});
   rows.forEach(r=>{
     const k=r.slot;if(!MEAL_KEYS.includes(k))return;
-    o[k]=r.menu||'';o[k+'_time']=r.meal_time||'';o[k+'_shoot']=!!r.shoot;o[k+'_memo']=r.memo||'';o[k+'_out']=!!r.eating_out;
+    o[k]=r.menu||'';o[k+'_time']=r.meal_time||'';o[k+'_shoot']=!!r.shoot;o[k+'_memo']=r.memo||'';o[k+'_out']=!!r.eating_out;o[k+'_al']=!!r.alcohol;
   });
   return o;
 }
 // 로컬 pending 컬럼 이름(breakfast / breakfast_time / breakfast_shoot / breakfast_memo) ↔ 서버 meal_entries(끼니 한 줄) 컬럼
-const MEAL_FIELD_COL={menu:'menu',time:'meal_time',shoot:'shoot',memo:'memo',out:'eating_out'};
+const MEAL_FIELD_COL={menu:'menu',time:'meal_time',shoot:'shoot',memo:'memo',out:'eating_out',al:'alcohol'};
+const MEAL_FLAG_FIELDS=['shoot','out','al']; // 켜고 끄는 표시 칸(서버 boolean)
 function _mealColToSlotField(col){
-  const m=col.match(/^(breakfast|lunch|snack|dinner)(?:_(time|shoot|memo|out))?$/);
+  const m=col.match(/^(breakfast|lunch|snack|dinner)(?:_(time|shoot|memo|out|al))?$/);
   return m?{slot:m[1],field:m[2]||'menu'}:null;
 }
-function _mealLocalToServer(local,col,field){return (field==='shoot'||field==='out')?!!local[col]:(local[col]||null);}
+function _mealLocalToServer(local,col,field){return MEAL_FLAG_FIELDS.includes(field)?!!local[col]:(local[col]||null);}
 // 식사 필드 단위 저장 — 메뉴명 또는 시간 중 "실제로 바뀐 필드 하나"만 로컬 갱신 + 서버 patch.
 // 예전엔 그 날 4끼 전체를 객체로 합쳐 통째로 push하는 구조라, 로컬 캐시가 최신이 아닌
 // 상태(예: 다른 기기에서 방금 등록한 시간을 아직 못 받아온 상태)에서 메뉴만 고쳐도
@@ -3978,7 +3981,7 @@ function _mealLocalToServer(local,col,field){return (field==='shoot'||field==='o
 // 로컬이 낡아 있어도 서버의 다른 필드를 건드릴 방법 자체가 없음.
 function patchMealField(dk,key,field,value){
   const m=getMeals(dk);
-  const col=field==='menu'?key:key+'_'+field; // field: menu | time | shoot | memo
+  const col=field==='menu'?key:key+'_'+field; // field: menu | time | shoot | memo | out | al
   m[col]=value;
   S.set(S.key('meals',dk),m);
   const pend=S.get(S.key('meals_fields_pending',dk))||[];
@@ -4853,6 +4856,8 @@ function _collectPendingTargets(){
   if((S.get('recurring_items_delpending_list')||[]).length)add('gpend','recurring_items');
   // 메뉴 보관함 — 바뀐 필드·삭제 대기가 남아 있으면 다시 올림(예전엔 앱 시작·보관함 열 때만 재시도)
   if(Object.keys(S.get('menu_library_pending')||{}).length||(S.get('menu_library_del')||[]).length)add('menulib','all');
+  // 웰니스(측정·식재료) — 올리지 못한 행·삭제가 남아 있으면 다시 올림
+  Object.keys(WL_STORES).forEach(n=>{if(_wlPend(n).length||_wlDels(n).length)add('wl',n);});
   // 45일보다 오래된 날짜·달·주의 대기는 자동 재시도에서 뺌 — 아주 오래 묵은 기기 사본이 그사이 다른 기기에서 고친
   // 서버 값을 통째로 덮어쓰지 않도록(날짜 단위 전체 업로드라서, 5-3 '바뀐 것만 올리기' 전까지의 안전장치).
   const cutoff=dateKey(new Date(Date.now()-45*864e5));
@@ -4871,6 +4876,7 @@ async function _retryPendingTarget(type,key){
   else if(type==='quote'){if(!getQuotes().some(q=>q.cid===key))S.set('quote_pending_'+key,false);else await syncQuoteUp(key);}
   else if(type==='gpend')await gpendUpAndClear(key);
   else if(type==='menulib')await syncMenuLibUp();
+  else if(type==='wl')await syncWlUp(key);
 }
 let _retryAllRunning=null;
 async function retryAllPending(skip){
@@ -11986,11 +11992,6 @@ function libMatch(menu){
 }
 function libTokens(menu){return (menu||'').split(/[,+]/).map(x=>x.trim()).filter(Boolean);}
 let _libTab='wish',_libOpen=null,_libPlacing=null,_libShown=[];
-function toggleMealLibrary(){
-  const p=document.getElementById('meal-library-panel');
-  if(p.style.display==='none'){renderMealLibrary();p.style.display='block';syncMenuLibDown();}
-  else p.style.display='none';
-}
 function setLibTab(t){_libTab=t;_libOpen=null;renderMealLibrary();}
 function renderMealLibrary(){
   const p=document.getElementById('meal-library-panel');
@@ -12037,6 +12038,7 @@ function saveLibRecipe(i,el){
 }
 function startLibPlacing(i){
   const e=_libShown[i];if(!e)return;
+  wlMealView('plan');
   _libPlacing=e.name;
   document.querySelectorAll('#week-meal-body .meal-inp').forEach(el=>el.classList.add('lib-target'));
   document.getElementById('lib-placing-hint').style.display='block';
@@ -12163,13 +12165,16 @@ function syncRecipeToLib(dk,k,val){
   refreshLibChip(dk,k);
   if(document.getElementById('meal-library-panel').style.display!=='none')renderMealLibrary();
 }
-// 끼니 라벨을 탭하면 작은 선택 칩([촬영][외식][메모])이 뜸 — 표시가 늘어도 칩만 추가하면 됨. 외식이 켜지면 라벨 글자가 "외식"으로 바뀜.
+// 끼니 라벨을 탭하면 작은 선택 칩([촬영][외식][음주][메모])이 뜸 — 표시가 늘어도 칩만 추가하면 됨. 외식이 켜지면 라벨 글자가 "외식"으로, 음주는 라벨 옆 잔 아이콘.
+function _mealCatHtml(m,k){return (m[k+'_out']?'외식':MEAL_LABELS[k])+(m[k+'_al']?'<i class="ti ti-glass-full meal-al-ic" aria-hidden="true"></i>':'');}
 function toggleMealFlag(dk,k,field){
   const on=!getMeals(dk)[k+'_'+field];
   patchMealField(dk,k,field,on);
-  // 촬영과 외식은 동시에 켜지 않음 — 하나를 켜면 다른 하나는 꺼짐
-  const other=field==='shoot'?'out':'shoot';
-  if(on&&getMeals(dk)[k+'_'+other])patchMealField(dk,k,other,false);
+  // 촬영과 외식은 동시에 켜지 않음 — 하나를 켜면 다른 하나는 꺼짐(음주는 둘 다와 함께 켤 수 있음)
+  if(field!=='al'){
+    const other=field==='shoot'?'out':'shoot';
+    if(on&&getMeals(dk)[k+'_'+other])patchMealField(dk,k,other,false);
+  }
   _refreshMealCat(dk,k);
   renderMealShootStat();
 }
@@ -12178,12 +12183,9 @@ function _refreshMealCat(dk,k){
   if(!el)return;
   el.classList.toggle('shoot',!!m[k+'_shoot']);
   el.classList.toggle('out',!!m[k+'_out']);
-  el.textContent=m[k+'_out']?'외식':MEAL_LABELS[k];
+  el.innerHTML=_mealCatHtml(m,k);
   const pop=document.getElementById('meal-flag-pop');
-  if(pop&&pop.dataset.dk===dk&&pop.dataset.k===k){
-    pop.querySelector('[data-f="shoot"]').classList.toggle('on',!!m[k+'_shoot']);
-    pop.querySelector('[data-f="out"]').classList.toggle('on',!!m[k+'_out']);
-  }
+  if(pop&&pop.dataset.dk===dk&&pop.dataset.k===k)MEAL_FLAG_FIELDS.forEach(f=>pop.querySelector(`[data-f="${f}"]`).classList.toggle('on',!!m[k+'_'+f]));
 }
 function closeMealFlagPop(){
   const pop=document.getElementById('meal-flag-pop');
@@ -12205,7 +12207,7 @@ function openMealFlagPop(dk,k){
   const m=getMeals(dk),r=anchor.getBoundingClientRect();
   const pop=document.createElement('div');
   pop.id='meal-flag-pop';pop.className='meal-flag-pop';pop.dataset.dk=dk;pop.dataset.k=k;
-  pop.innerHTML=`<button type="button" data-f="shoot" class="meal-flag-chip shoot${m[k+'_shoot']?' on':''}" onclick="toggleMealFlag('${dk}','${k}','shoot')">촬영</button><button type="button" data-f="out" class="meal-flag-chip out${m[k+'_out']?' on':''}" onclick="toggleMealFlag('${dk}','${k}','out')">외식</button><button type="button" class="meal-flag-chip" onclick="closeMealFlagPop();openMealMemo('${dk}','${k}')">메모</button>`;
+  pop.innerHTML=`<button type="button" data-f="shoot" class="meal-flag-chip shoot${m[k+'_shoot']?' on':''}" onclick="toggleMealFlag('${dk}','${k}','shoot')">촬영</button><button type="button" data-f="out" class="meal-flag-chip out${m[k+'_out']?' on':''}" onclick="toggleMealFlag('${dk}','${k}','out')">외식</button><button type="button" data-f="al" class="meal-flag-chip al${m[k+'_al']?' on':''}" onclick="toggleMealFlag('${dk}','${k}','al')">음주</button><button type="button" class="meal-flag-chip" onclick="closeMealFlagPop();openMealMemo('${dk}','${k}')">메모</button>`;
   document.body.appendChild(pop);
   const w=pop.offsetWidth;
   pop.style.top=(r.bottom+4)+'px';
@@ -12302,12 +12304,6 @@ function flushWeekMealInputs(){
   Object.keys(_mealDirty).forEach(tk=>{const [dk,k]=tk.split('|');saveMealMenu(dk,k);});
   Object.keys(_mealMemoDirty).forEach(tk=>{const [dk,k]=tk.split('|');saveMealMemo(dk,k);});
 }
-function closeWeekMealSheet(e){
-  const ov=document.getElementById('week-meal-sheet');
-  if(e&&e.target!==ov)return;
-  flushWeekMealInputs();
-  ov.classList.remove('on');
-}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flushWeekMealInputs();});
 window.addEventListener('pagehide',flushWeekMealInputs);
 // 메뉴칸(onblur) — 메뉴 필드만 patch. 메뉴가 비면 시간도 같이 지움(리듬 막대 잔존 방지).
@@ -12362,25 +12358,23 @@ function refreshMealTimeGroup(dk,k,tVal){
     group.appendChild(clearBtn);
   }
 }
-function openWeekMealSheet(){
+// 식단 탭(웰니스 허브) — 이번 주 + 다음 주 14일 끼니 입력. 예전 '주간 식사 계획' 시트를 허브 탭으로 옮김.
+function renderWeekMealPlan(){
   cancelLibPlacing();
-  document.getElementById('meal-library-panel').style.display='none';
   const now=new Date();
   const mon=new Date(now);mon.setDate(now.getDate()-((now.getDay()+6)%7));
   const body=document.getElementById('week-meal-body');
+  if(!body)return;
   flushWeekMealInputs(); // 혹시 저장 못 하고 남은 입력 칸이 있으면 다시 그리기 전에 저장
   body.innerHTML='';
   const DOW=['월','화','수','목','금','토','일'];
-  const CATS=MEAL_KEYS.map(k=>[k,MEAL_LABELS[k]]);
-  const dayCount=14; // 이번 주 + 다음 주, 2주치 노출
-  for(let i=0;i<dayCount;i++){
+  for(let i=0;i<14;i++){
     const d=new Date(mon);d.setDate(mon.getDate()+i);
     const dk=dateKey(d);
     const m=getMeals(dk);
-    const isNextWeekPeek=i>=7;
     const block=document.createElement('div');block.className='week-meal-day';block.id='wm-block-'+dk;
-    block.innerHTML=`<div class="week-meal-day-label">${DOW[i%7]} · ${d.getMonth()+1}/${d.getDate()}${isNextWeekPeek?' · 다음 주':''}</div>`+
-      CATS.map(([k,label])=>{
+    block.innerHTML=`<div class="week-meal-day-label">${DOW[i%7]} · ${d.getMonth()+1}/${d.getDate()}${i>=7?' · 다음 주':''}</div>`+
+      MEAL_KEYS.map(k=>{
         const tVal=m[k+'_time']||'';
         // PC(비터치)에서는 네이티브 time input이 시(hour) 포커스 시 파란 하이라이트가
         // 필드 폭을 넘어 튀어나오고, 폭을 넓히면 메뉴 입력칸이 과도하게 좁아지는 문제가 있어
@@ -12390,21 +12384,13 @@ function openWeekMealSheet(){
           ? `<span class="meal-time-inp${tVal?'':' mt-empty'}" id="wm-${dk}-${k}-time" data-value="${tVal}" onclick="openMealTimePicker('${dk}','${k}')">${tVal||'--:--'}</span>${tVal?`<span onclick="clearMealTime('${dk}','${k}')" class="meal-time-clear" title="시간 지우기">✕</span>`:''}`
           : (tVal?`<span class="meal-time-readonly">${tVal}</span>`:'');
         const shoot=!!m[k+'_shoot'],out=!!m[k+'_out'],memo=m[k+'_memo']||'';
-        return `<div class="meal-row"><div class="meal-cat${shoot?' shoot':''}${out?' out':''}" id="wmc-${dk}-${k}" onclick="openMealFlagPop('${dk}','${k}')">${out?'외식':label}</div><input class="meal-inp" style="flex:1 1 0;min-width:0;" id="wm-${dk}-${k}" type="text" placeholder="메뉴 입력" autocomplete="off" value="${(m[k]||'').replace(/"/g,'&quot;')}" oninput="onMealMenuInput('${dk}','${k}')" onblur="saveMealMenu('${dk}','${k}')"><div class="meal-time-group">${timeBlock}</div></div><div class="meal-lib-chip-row" id="wml-${dk}-${k}" data-dk="${dk}" data-k="${k}" style="display:none;"></div><div class="meal-memo-row" id="wmr-${dk}-${k}" style="display:${memo?'block':'none'};"><textarea class="meal-memo" id="wmm-${dk}-${k}" rows="1" placeholder="메모 (레시피 등)" oninput="onMealMemoInput('${dk}','${k}',this)" onblur="saveMealMemo('${dk}','${k}')">${escapeHtml(memo)}</textarea><i class="ti ti-bookmark lib-save-ic" id="wms-${dk}-${k}" style="display:none;" title="보관함에 저장" onmousedown="event.preventDefault()" onclick="saveRecipeToLib('${dk}','${k}')"></i><div class="lib-pick" id="wmp-${dk}-${k}" style="display:none;"></div></div>`;
+        return `<div class="meal-row"><div class="meal-cat${shoot?' shoot':''}${out?' out':''}" id="wmc-${dk}-${k}" onclick="openMealFlagPop('${dk}','${k}')">${_mealCatHtml(m,k)}</div><input class="meal-inp" style="flex:1 1 0;min-width:0;" id="wm-${dk}-${k}" type="text" placeholder="메뉴 입력" autocomplete="off" value="${(m[k]||'').replace(/"/g,'&quot;')}" oninput="onMealMenuInput('${dk}','${k}')" onblur="saveMealMenu('${dk}','${k}')"><div class="meal-time-group">${timeBlock}</div></div><div class="meal-lib-chip-row" id="wml-${dk}-${k}" data-dk="${dk}" data-k="${k}" style="display:none;"></div><div class="meal-memo-row" id="wmr-${dk}-${k}" style="display:${memo?'block':'none'};"><textarea class="meal-memo" id="wmm-${dk}-${k}" rows="1" placeholder="메모 (레시피 등)" oninput="onMealMemoInput('${dk}','${k}',this)" onblur="saveMealMemo('${dk}','${k}')">${escapeHtml(memo)}</textarea><i class="ti ti-bookmark lib-save-ic" id="wms-${dk}-${k}" style="display:none;" title="보관함에 저장" onmousedown="event.preventDefault()" onclick="saveRecipeToLib('${dk}','${k}')"></i><div class="lib-pick" id="wmp-${dk}-${k}" style="display:none;"></div></div>`;
       }).join('');
     body.appendChild(block);
   }
-  openSheet('week-meal-sheet');
   body.querySelectorAll('.meal-memo').forEach(_autoGrowMemo);
   body.querySelectorAll('.meal-lib-chip-row').forEach(el=>refreshLibChip(el.dataset.dk,el.dataset.k));
   loadMealShootStat();
-  const todayDk=dateKey(now);
-  const tEl=document.getElementById('wm-block-'+todayDk);
-  const scroller=document.getElementById('week-meal-scroll');
-  if(tEl&&scroller)setTimeout(()=>{
-    const sr=scroller.getBoundingClientRect(),er=tEl.getBoundingClientRect();
-    scroller.scrollTop+=(er.top-sr.top);
-  },50);
 }
 function openSheet(id){document.getElementById(id).classList.add('on');}
 function closeSheet(id,e){if(!e||e.target===document.getElementById(id))document.getElementById(id).classList.remove('on');}
@@ -12749,7 +12735,7 @@ function closeSettings(){document.getElementById('settings-ov').classList.remove
 // - device에는 서버에 없는 값 중 백업할 것만(자기소개·테마·글자 크기). API 키·이이타비 접근키는 넣지 않음
 // - 업로드 대기 중인(아직 서버에 없는) 수정은 포함되지 않음 → 대기 표시가 있으면 먼저 동기화를 시도
 const BACKUP_TABLES={ // 표 이름: 정렬 기준(페이지 나눠 받을 때 순서 고정용 — 기본키)
-  todos:'id',memos:'id',rhythm_blocks:'id',sleep:'id',meal_entries:'id',menu_library:'id',contents:'id',content_daily_log:'id',
+  todos:'id',memos:'id',rhythm_blocks:'id',sleep:'id',meal_entries:'id',menu_library:'id',body_records:'id',pantry_items:'id',contents:'id',content_daily_log:'id',
   habits:'id',habit_checks:'id',goal_notes:'id',reading_quotes:'id',recurring_items:'id',recurring_exceptions:'id',
   user_settings:'id',calendar_links:'apple_key',calendar_sync_rules:'id',ai_cache:'cache_key',trip_items:'id'
 };
@@ -12940,6 +12926,428 @@ function resetContentWatchSelection(){
   renderCwatchMainCard();
 }
 
+// ══════════════════════════════════════════════════════════
+// ██ 웰니스 허브 — 이번 주 · 식단 · 식재료 · 몸 ██
+// ══════════════════════════════════════════════════════════
+// 표: body_records(측정, 날짜당 1행) · pantry_items(식재료·장보기, cid당 1행) · meal_entries.alcohol(끼니 음주)
+// 몸 탭 목표선: ai_cache 'body_goal' — {label,fat_pct,muscle,weight_lo,weight_hi,waist} (인바디가 갱신될 때 Claude가 고쳐 씀)
+// 식재료 status: stock=재고, out=소진(제자리에 흐리게 남음), buy=장보기 목록. 장보기에서 체크하면 다시 stock, 장보기에서 빼면 완전 삭제.
+// 두 표 모두 행 전체를 올리고(혼자 쓰는 작은 표), 올리기 전 대기 표시(pending)와 삭제 대기(del)를 기기에 남겨 재시도 타이머가 다시 올림.
+const WL_STORES={
+  body:{table:'body_records',key:'date_key',cols:['weight','fat_pct','fat_kg','muscle','waist','memo'],order:'date_key.asc'},
+  pantry:{table:'pantry_items',key:'cid',cols:['name','qty','zone','status','last_used','last_bought'],order:'created_at.asc'}
+};
+function wlGet(n){return S.get('wl_'+n)||[];}
+function _wlPend(n){return S.get('wl_'+n+'_pending')||[];}
+function _wlDels(n){return S.get('wl_'+n+'_del')||[];}
+function wlPut(n,id,patch){
+  const st=WL_STORES[n],list=wlGet(n);
+  let r=list.find(x=>x[st.key]===id);
+  if(!r){r={[st.key]:id};st.cols.forEach(c=>{r[c]=null;});list.push(r);}
+  Object.assign(r,patch);
+  S.set('wl_'+n,list);
+  S.set('wl_'+n+'_pending',[...new Set([..._wlPend(n),id])]);
+  syncWlUp(n);
+}
+function wlDel(n,id){
+  const st=WL_STORES[n];
+  S.set('wl_'+n,wlGet(n).filter(x=>x[st.key]!==id));
+  S.set('wl_'+n+'_pending',_wlPend(n).filter(x=>x!==id));
+  S.set('wl_'+n+'_del',[...new Set([..._wlDels(n),id])]);
+  syncWlUp(n);
+}
+const _wlSyncing={},_wlAgain={};
+async function syncWlUp(n){
+  if(!navigator.onLine)return;
+  if(_wlSyncing[n]){_wlAgain[n]=true;return;} // 올리는 중에 또 고치면 끝난 뒤 한 번 더
+  _wlSyncing[n]=true;_wlAgain[n]=false;
+  const st=WL_STORES[n];
+  try{
+    for(const id of _wlDels(n)){
+      const ok=await supaFetch(`${st.table}?${st.key}=eq.${encodeURIComponent(id)}`,'DELETE');
+      if(ok)S.set('wl_'+n+'_del',_wlDels(n).filter(x=>x!==id));
+    }
+    for(const id of _wlPend(n)){
+      const r=wlGet(n).find(x=>x[st.key]===id);
+      if(!r){S.set('wl_'+n+'_pending',_wlPend(n).filter(x=>x!==id));continue;}
+      const row={[st.key]:id,updated_at:new Date().toISOString()};
+      st.cols.forEach(c=>{row[c]=r[c]==null||r[c]===''?null:r[c];});
+      const sent=JSON.stringify(r);
+      if(!await supaUpsert(st.table,st.key,[row]))continue;
+      // 올리는 사이에 또 고쳤으면 대기 표시 유지
+      const now=wlGet(n).find(x=>x[st.key]===id);
+      if(!now||JSON.stringify(now)===sent)S.set('wl_'+n+'_pending',_wlPend(n).filter(x=>x!==id));
+    }
+  }finally{_wlSyncing[n]=false;if(_wlAgain[n])setTimeout(()=>syncWlUp(n),0);}
+}
+async function syncWlDown(n){
+  await syncWlUp(n);
+  const st=WL_STORES[n];
+  const rows=await supaFetch(`${st.table}?order=${st.order}`);
+  if(!rows)return;
+  const pend=_wlPend(n),dels=_wlDels(n),local=wlGet(n);
+  const next=rows.filter(r=>!dels.includes(r[st.key])).map(r=>{
+    if(pend.includes(r[st.key])){const l=local.find(x=>x[st.key]===r[st.key]);if(l)return l;} // 아직 못 올린 로컬 수정 우선
+    const o={[st.key]:r[st.key]};st.cols.forEach(c=>{o[c]=r[c]==null?null:r[c];});return o;
+  });
+  local.forEach(l=>{if(pend.includes(l[st.key])&&!next.some(x=>x[st.key]===l[st.key]))next.push(l);}); // 아직 못 올린 새 항목
+  S.set('wl_'+n,next);
+  const ov=document.getElementById('wellness-ov');
+  // 입력 중인 칸이 있으면 다시 그리지 않음(적던 값이 지워지지 않게)
+  if(ov.classList.contains('on')&&(_wlTab==='week'||_wlTab===n)&&!(document.activeElement&&ov.contains(document.activeElement)&&document.activeElement.tagName==='INPUT'))wlRender();
+}
+let _wlGoal=null;
+async function _wlLoadGoal(){
+  const raw=await aiCacheGet('body_goal');
+  if(!raw)return;
+  try{_wlGoal=JSON.parse(raw);S.set('wl_body_goal',_wlGoal);}catch(e){}
+  if(_wlTab==='body'&&document.getElementById('wellness-ov').classList.contains('on'))renderWlChart();
+}
+
+// ── 열기 / 탭 ──
+const WL_TABS=['week','meal','pantry','body'];
+let _wlTab='week';
+function openWellness(tab){
+  closeTopMenu();
+  document.getElementById('wellness-ov').classList.add('on');
+  _wlEditDk=null;
+  wlTab(tab||'week');
+  syncWlDown('body');syncWlDown('pantry');_wlLoadGoal();
+}
+// 고정 위치 칩 팝업은 화면을 굴리면 닫음
+document.getElementById('wellness-ov').addEventListener('scroll',()=>{if(document.getElementById('meal-flag-pop'))closeMealFlagPop();},{passive:true});
+function closeWellness(){
+  _wlLeaveMeal();
+  document.getElementById('wellness-ov').classList.remove('on');
+}
+function _wlLeaveMeal(){flushWeekMealInputs();closeMealFlagPop();cancelLibPlacing();}
+function wlTab(t){
+  if(_wlTab==='meal'&&t!=='meal')_wlLeaveMeal();
+  _wlTab=t;
+  document.querySelectorAll('#wl-tabs .wl-tab').forEach(e=>e.classList.toggle('on',e.dataset.t===t));
+  WL_TABS.forEach(k=>{document.getElementById('wl-p-'+k).style.display=k===t?'':'none';});
+  document.getElementById('wellness-ov').scrollTop=0;
+  wlRender(t);
+  if(t==='meal')_wlScrollToToday();
+}
+function wlRender(t){
+  t=t||_wlTab;
+  if(t==='week')renderWlWeek();
+  else if(t==='meal'){wlMealView(_wlMealV);renderWeekMealPlan();}
+  else if(t==='pantry')renderWlPantry();
+  else renderWlBody();
+}
+function _wlScrollToToday(){
+  const ov=document.getElementById('wellness-ov'),el=document.getElementById('wm-block-'+dateKey(new Date())),head=document.getElementById('wl-head');
+  if(!el||_wlMealV!=='plan'||new Date().getDay()===1)return; // 월요일은 맨 위가 오늘
+  setTimeout(()=>{ov.scrollTop+=el.getBoundingClientRect().top-ov.getBoundingClientRect().top-head.offsetHeight-10;},30);
+}
+let _wlMealV='plan';
+function wlMealView(v){
+  _wlMealV=v;
+  closeMealFlagPop();
+  document.querySelectorAll('#wl-meal-seg span').forEach(e=>e.classList.toggle('on',e.dataset.v===v));
+  document.getElementById('wl-meal-plan').style.display=v==='plan'?'':'none';
+  const lib=document.getElementById('meal-library-panel');
+  if(v==='lib'&&lib.style.display==='none'){renderMealLibrary();syncMenuLibDown();}
+  lib.style.display=v==='lib'?'':'none';
+}
+
+// ── 공용 ──
+function _wlMd(dk){const [,m,d]=dk.split('-');return `${+m}/${+d}`;}
+function _wlMdDow(dk){return `${_wlMd(dk)} ${DAYS[new Date(dk+'T00:00:00').getDay()]}`;}
+function _wlWeekDks(offset){
+  const n=new Date(),mon=new Date(n.getFullYear(),n.getMonth(),n.getDate()-((n.getDay()+6)%7)+offset*7);
+  return Array.from({length:7},(_,i)=>dateKey(new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+i)));
+}
+function _wlNum(v){return v==null||v===''||isNaN(+v)?null:+v;}
+function _wlFmt(v,k){v=_wlNum(v);if(v==null)return '–';return k==='waist'&&Number.isInteger(v)?String(v):v.toFixed(1);}
+function _wlDiff(a,b){a=_wlNum(a);b=_wlNum(b);if(a==null||b==null)return null;return Math.round((a-b)*10)/10;}
+function _wlSigned(d){return d==null?'':(d>0?'+':d<0?'−':'±')+Math.abs(d);}
+function _wlStat(v,unit,label,sub,good){return `<div class="wl-stat"><div class="v">${v}${unit?`<small>${unit}</small>`:''}</div><div class="l">${label}</div>${sub!=null?`<div class="d${good?' good':''}">${sub}</div>`:''}</div>`;}
+function _wlBodyAsc(){return wlGet('body').slice().sort((a,b)=>a.date_key<b.date_key?-1:1);}
+// 체지방률·골격근 변화 한 줄 — 0.1 미만 변화는 생략
+function _wlChangeText(cur,prev){
+  if(!prev)return '';
+  const parts=[],f=_wlDiff(cur.fat_pct,prev.fat_pct),m=_wlDiff(cur.muscle,prev.muscle);
+  if(f)parts.push('체지방 '+_wlSigned(f));
+  if(m)parts.push('근육 '+_wlSigned(m));
+  return parts.join(' · ');
+}
+
+// ── 이번 주 ──
+function _wlMealCounts(dks){
+  const td=dateKey(new Date());let out=0,al=0,snack=0;
+  dks.filter(dk=>dk<=td).forEach(dk=>{
+    const m=getMeals(dk);
+    MEAL_KEYS.forEach(k=>{if(m[k+'_out'])out++;});
+    if(MEAL_KEYS.some(k=>m[k+'_al']))al++;
+    if(m.snack)snack++;
+  });
+  return {out,al,snack};
+}
+function _wlRestCounts(dks){
+  const td=dateKey(new Date()),dur=[],bed=[];let ex=0;
+  dks.filter(dk=>dk<=td).forEach(dk=>{
+    const sl=getSleep(dk),d=sleepDurMin(sl);
+    if(d!=null&&d>0){dur.push(d);const b=dawnTimeToAdjustedMin(sl.sleep,720);if(b!=null)bed.push(b);}
+    ex+=getRhythmBlocks(dk).filter(b=>b.cat==='exercise'&&b.end).length;
+  });
+  const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+  const h=avg(dur),b=avg(bed);
+  return {sleepH:h==null?null:Math.round(h/6)/10,bedMin:b==null?null:b,bedStr:b==null?null:(()=>{const m=Math.round(b)%1440;return pad(Math.floor(m/60))+':'+pad(m%60);})(),ex};
+}
+function _wlMealTags(m,k){
+  return (m[k+'_shoot']?'<span class="wl-tg sh"><i class="ti ti-camera"></i></span>':'')+(m[k+'_out']?'<span class="wl-tg out"><i class="ti ti-tools-kitchen-2"></i></span>':'')+(m[k+'_al']?'<span class="wl-tg al"><i class="ti ti-glass-full"></i></span>':'');
+}
+function _wlRemindHtml(compact){
+  const recs=_wlBodyAsc(),wk=_wlWeekDks(0),td=dateKey(new Date());
+  const cur=recs.filter(r=>wk.includes(r.date_key)).pop();
+  if(cur){
+    if(compact)return '';
+    const i=recs.indexOf(cur),txt=_wlChangeText(cur,recs[i-1]);
+    return `<div class="wl-remind done" onclick="wlTab('body')"><div class="ic"><i class="ti ti-scale"></i></div><div><b>${txt||`${_wlFmt(cur.weight)}kg`}</b><small>${_wlMd(cur.date_key)} 측정</small></div><span class="go">몸 탭</span></div>`;
+  }
+  const last=recs.filter(r=>r.date_key<td).pop();
+  const isMon=new Date().getDay()===1;
+  if(compact&&!isMon)return '';
+  const days=last?Math.round((new Date(td+'T00:00:00')-new Date(last.date_key+'T00:00:00'))/864e5):null;
+  const sub=last?`지난 측정 ${_wlMd(last.date_key)} · ${days}일 전`:'';
+  const act=compact?"openWellness('body')":"wlTab('body')";
+  return `<div class="wl-remind" onclick="${act}"><div class="ic"><i class="ti ti-scale"></i></div><div><b>${isMon?'월요일, 측정하는 날이에요':'이번 주 측정 전이에요'}</b>${sub?`<small>${sub}</small>`:''}</div><span class="go">기록</span></div>`;
+}
+// 홈 아침 — 월요일에 이번 주 측정이 없으면 한 줄
+function makeWellnessRemind(){
+  const html=_wlRemindHtml(true);
+  if(!html)return null;
+  const d=document.createElement('div');d.innerHTML=html;return d.firstElementChild;
+}
+function renderWlWeek(){
+  const el=document.getElementById('wl-p-week');if(!el)return;
+  const td=dateKey(new Date()),m=getMeals(td);
+  const menuRows=MEAL_KEYS.map(k=>`<div class="wl-ml"><em>${MEAL_LABELS[k]}</em><span${m[k]?'':' class="empty"'}>${m[k]?escapeHtml(m[k]):'—'}${m[k]&&m[k+'_time']?`<span class="wl-t">${m[k+'_time']}</span>`:''}${m[k]?_wlMealTags(m,k):''}</span></div>`).join('');
+  const a=_wlMealCounts(_wlWeekDks(0)),b=_wlMealCounts(_wlWeekDks(-1));
+  const r=_wlRestCounts(_wlWeekDks(0)),p=_wlRestCounts(_wlWeekDks(-1));
+  const pan=wlGet('pantry'),cnt=s=>pan.filter(x=>x.status===s).length;
+  el.innerHTML=`<div class="slabel">오늘 메뉴</div>
+    <div class="card wl-menu">${menuRows}</div>
+    ${_wlRemindHtml(false)}
+    <div class="slabel">이번 주 식사</div>
+    <div class="card"><div class="wl-stats c3">
+      ${_wlStat(a.out,'회','외식',`지난주 ${b.out}`,a.out<b.out)}
+      ${_wlStat(a.al,'일','음주',`지난주 ${b.al}`,a.al<b.al)}
+      ${_wlStat(a.snack,'회','간식',`지난주 ${b.snack}`,false)}
+    </div></div>
+    <div class="slabel">쉼과 움직임</div>
+    <div class="card"><div class="wl-stats c3">
+      ${_wlStat(r.sleepH==null?'–':r.sleepH,r.sleepH==null?'':'h','평균 수면',p.sleepH==null?null:`지난주 ${p.sleepH}`,r.sleepH!=null&&p.sleepH!=null&&r.sleepH>p.sleepH)}
+      ${_wlStat(r.bedStr||'–','','평균 취침',p.bedStr?`지난주 ${p.bedStr}`:null,r.bedMin!=null&&p.bedMin!=null&&r.bedMin<p.bedMin)}
+      ${_wlStat(r.ex,'회','운동',`지난주 ${p.ex}`,r.ex>p.ex)}
+    </div></div>
+    <div class="slabel">식재료</div>
+    <div class="card wl-pan-sum" onclick="wlTab('pantry')"><i class="ti ti-basket"></i><span>재고 <b>${cnt('stock')}</b> · 소진 <b>${cnt('out')}</b> · 장보기 <b>${cnt('buy')}</b></span><i class="ti ti-chevron-right wl-chev"></i></div>`;
+}
+
+// ── 식재료 ──
+const WL_ZONES=[['fridge','냉장','ti-fridge'],['freezer','냉동','ti-snowflake'],['room','상온','ti-box']];
+let _wlPantryV='stock',_wlAddZone='fridge';
+function wlPantryView(v){_wlPantryV=v;renderWlPantry();}
+function wlAddZone(z){_wlAddZone=z;document.querySelectorAll('#wl-add-zones span').forEach(e=>e.classList.toggle('on',e.dataset.z===z));}
+// "두부 1모" → 이름 두부, 양 1모. 마지막 낱말에 숫자나 양 표현이 있을 때만 양으로 봄
+function _wlParseItem(t){
+  t=(t||'').trim().replace(/\s+/g,' ');
+  const i=t.lastIndexOf(' ');
+  if(i>0&&/[\d½]|^(반|조금|약간|한|두|세)/.test(t.slice(i+1)))return {name:t.slice(0,i),qty:t.slice(i+1)};
+  return {name:t,qty:''};
+}
+function wlAddPantry(){
+  const inp=document.getElementById('wl-pan-inp');if(!inp)return;
+  const {name,qty}=_wlParseItem(inp.value);if(!name)return;
+  const buy=_wlPantryV==='buy';
+  wlPut('pantry','p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),{name,qty:qty||null,zone:_wlAddZone,status:buy?'buy':'stock',last_bought:buy?null:dateKey(new Date())});
+  inp.value='';
+  renderWlPantry();
+  const n=document.getElementById('wl-pan-inp');if(n)n.focus();
+}
+function wlPantryAct(cid,act){
+  const td=dateKey(new Date());
+  if(act==='out')wlPut('pantry',cid,{status:'out',last_used:td});
+  else if(act==='refill'||act==='bought')wlPut('pantry',cid,{status:'stock',last_bought:td});
+  else if(act==='buy')wlPut('pantry',cid,{status:'buy'});
+  else if(act==='del')wlDel('pantry',cid);
+  renderWlPantry();
+}
+function renderWlPantry(){
+  const el=document.getElementById('wl-p-pantry');if(!el)return;
+  const items=wlGet('pantry'),buys=items.filter(x=>x.status==='buy');
+  const seg=`<div class="wl-seg"><span class="${_wlPantryV==='stock'?'on':''}" onclick="wlPantryView('stock')">재고</span><span class="${_wlPantryV==='buy'?'on':''}" onclick="wlPantryView('buy')">장보기${buys.length?` <b>${buys.length}</b>`:''}</span></div>`;
+  const zoneChips=`<div class="wl-zchips" id="wl-add-zones">${WL_ZONES.map(([z,l])=>`<span data-z="${z}" class="${_wlAddZone===z?'on':''}" onclick="wlAddZone('${z}')">${l}</span>`).join('')}</div>`;
+  const add=`<div class="wl-addrow">${zoneChips}<input class="wl-in" id="wl-pan-inp" type="text" autocomplete="off" placeholder="${_wlPantryV==='buy'?'살 것 추가':'재료 추가 (예: 두부 1모)'}" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();wlAddPantry();}"><span class="wl-plus" onclick="wlAddPantry()"><i class="ti ti-plus"></i></span></div>`;
+  const e=v=>escapeHtml(v||'');
+  let body='';
+  if(_wlPantryV==='stock'){
+    WL_ZONES.forEach(([z,l,ic])=>{
+      const inZ=items.filter(x=>x.zone===z&&x.status!=='buy');
+      const stock=inZ.filter(x=>x.status==='stock'),out=inZ.filter(x=>x.status==='out');
+      if(!inZ.length)return;
+      body+=`<div class="slabel wl-sl"><span><i class="ti ${ic}"></i>${l}</span><em>${stock.length}</em></div><div class="card wl-list">`+
+        stock.map(x=>`<div class="wl-it"><span>${e(x.name)}</span><span class="q">${e(x.qty)}</span><span class="wl-mb" onclick="wlPantryAct('${x.cid}','out')">소진</span></div>`).join('')+
+        out.map(x=>`<div class="wl-it oos"><span>${e(x.name)}</span><span class="tagx">소진</span><span class="wl-mb" onclick="wlPantryAct('${x.cid}','buy')">장보기 담기</span><span class="wl-mb g" onclick="wlPantryAct('${x.cid}','refill')">다시 채움</span></div>`).join('')+'</div>';
+    });
+    if(!body)body='<div class="card wl-empty">아직 등록한 재료가 없어요</div>';
+  } else {
+    body='<div class="slabel">장보기</div>'+(buys.length?`<div class="card wl-list">${buys.map(x=>`<div class="wl-chk"><span class="b" onclick="wlPantryAct('${x.cid}','bought')"></span><span class="n" onclick="wlPantryAct('${x.cid}','bought')">${e(x.name)}${x.qty?` <small>${e(x.qty)}</small>`:''}</span><span class="wl-x" onclick="wlPantryAct('${x.cid}','del')"><i class="ti ti-x"></i></span></div>`).join('')}</div>`
+      :'<div class="card wl-empty">장보기 목록이 비어 있어요</div>');
+  }
+  el.innerHTML=seg+body+add;
+}
+
+// ── 몸 ──
+let _wlEditDk=null,_wlChart='comp',_wlBodyMeals=null;
+const WL_BODY_FIELDS=[['weight','체중','kg'],['fat_pct','체지방률','%'],['muscle','골격근량','kg'],['waist','허리둘레','cm']];
+function _wlFormTarget(){
+  if(_wlEditDk)return _wlEditDk;
+  const wk=_wlWeekDks(0),cur=_wlBodyAsc().filter(r=>wk.includes(r.date_key)).pop();
+  return cur?cur.date_key:dateKey(new Date());
+}
+function renderWlBody(){
+  const el=document.getElementById('wl-p-body');if(!el)return;
+  const recs=_wlBodyAsc(),last=recs[recs.length-1],prev=recs[recs.length-2];
+  const cell=(k,l,unit,goodDir)=>{
+    const d=last?_wlDiff(last[k],prev&&prev[k]):null;
+    return `<div class="wl-stat"><div class="v">${last?_wlFmt(last[k],k):'–'}</div><div class="l">${l} ${unit}</div>${d!=null?`<div class="d${goodDir&&d*goodDir>0?' good':''}">${_wlSigned(d)}</div>`:''}</div>`;
+  };
+  const tdk=_wlFormTarget(),tr=recs.find(r=>r.date_key===tdk),src=tr||last||{};
+  const editingPast=!!_wlEditDk;
+  const fields=WL_BODY_FIELDS.map(([k,l,u])=>`<div class="wl-fr"><span>${l}</span><input class="wl-in num" id="wl-f-${k}" type="text" inputmode="decimal" autocomplete="off" value="${src[k]!=null?_wlFmt(src[k],k):''}"><small>${u}</small></div>`).join('');
+  el.innerHTML=`<div class="slabel">최근 측정${last?`<em>${_wlMdDow(last.date_key)}</em>`:''}</div>
+    <div class="card"><div class="wl-stats c4">${cell('weight','체중','kg',0)}${cell('fat_pct','체지방','%',-1)}${cell('muscle','골격근','kg',1)}${cell('waist','허리','cm',-1)}</div></div>
+    <div class="slabel">추이<em>최근 12회</em></div>
+    <div class="card wl-chart"><div class="wl-cseg" id="wl-cseg">${[['comp','체지방 · 근육'],['weight','체중'],['waist','허리']].map(([k,l])=>`<span data-k="${k}" class="${_wlChart===k?'on':''}" onclick="wlChartMode('${k}')">${l}</span>`).join('')}</div><div id="wl-chart-svg"></div><div class="wl-legend" id="wl-legend"></div></div>
+    <div class="slabel" id="wl-form-lab">${editingPast?'기록 수정':'이번 주 기록'}<em>${_wlMdDow(tdk)}${editingPast?` <span class="wl-del" onclick="wlDeleteBody()"><i class="ti ti-trash"></i></span>`:''}</em></div>
+    <div class="card wl-form">${fields}<div class="wl-fr"><span>메모</span><input class="wl-in memo" id="wl-f-memo" type="text" autocomplete="off" value="${tr&&tr.memo?escapeHtml(tr.memo).replace(/"/g,'&quot;'):''}"><small></small></div>
+      <div class="wl-btns"><span onclick="wlCancelBody()">취소</span><span class="save" onclick="wlSaveBody()">저장</span></div></div>
+    <div class="slabel">측정 기록</div>
+    <div class="card" id="wl-recs"></div>`;
+  renderWlChart();
+  renderWlRecords();
+  _wlLoadBodyMeals();
+}
+function renderWlRecords(){
+  const el=document.getElementById('wl-recs');if(!el)return;
+  const recs=_wlBodyAsc();
+  if(!recs.length){el.innerHTML='<div class="wl-empty">아직 기록이 없어요</div>';return;}
+  el.innerHTML=recs.map((r,i)=>{
+    const prev=recs[i-1],ch=_wlChangeText(r,prev),f=_wlDiff(r.fat_pct,prev&&prev.fat_pct);
+    const vals=[['weight','kg'],['fat_pct','%'],['muscle','kg'],['waist','cm']].filter(x=>_wlNum(r[x[0]])!=null).map(x=>_wlFmt(r[x[0]],x[0])+x[1]).join(' · ');
+    const w=_wlWeekMeal(r.date_key);
+    const meta=(w?`<span><i class="ti ti-tools-kitchen-2"></i>외식 ${w.out}</span><span><i class="ti ti-glass-full"></i>음주 ${w.al}</span><span><i class="ti ti-sun-low"></i>거른 아침 ${w.skip}</span>`:'')+(r.memo?`<span><i class="ti ti-note"></i>${escapeHtml(r.memo)}</span>`:'');
+    return `<div class="wl-rec" onclick="wlEditBody('${r.date_key}')"><div class="t"><b>${_wlMd(r.date_key)}</b>${ch?`<span class="dl${f>0?' up':''}">${ch}</span>`:''}</div><div class="v">${vals}</div>${meta?`<div class="m">${meta}</div>`:''}</div>`;
+  }).reverse().join('');
+}
+// 측정일까지 7일(측정일 포함)의 식사 흐름 — 서버에서 한 번에 받아 날짜별로 묶음. 기록이 하나도 없는 날은 세지 않음.
+async function _wlLoadBodyMeals(){
+  const recs=_wlBodyAsc();if(!recs.length)return;
+  const from=new Date(recs[0].date_key+'T00:00:00');from.setDate(from.getDate()-6);
+  const rows=await supaFetch(`meal_entries?select=date_key,slot,menu,eating_out,alcohol&date_key=gte.${dateKey(from)}&date_key=lte.${recs[recs.length-1].date_key}`);
+  if(!rows)return;
+  const by={};
+  rows.forEach(x=>{if(!x.menu)return;const o=by[x.date_key]=by[x.date_key]||{out:0,al:false,bf:false};if(x.eating_out)o.out++;if(x.alcohol)o.al=true;if(x.slot==='breakfast')o.bf=true;});
+  _wlBodyMeals=by;
+  renderWlRecords();
+}
+function _wlWeekMeal(dk){
+  if(!_wlBodyMeals)return null;
+  const end=new Date(dk+'T00:00:00');let out=0,al=0,skip=0,days=0;
+  for(let i=0;i<7;i++){
+    const d=new Date(end);d.setDate(end.getDate()-i);
+    const o=_wlBodyMeals[dateKey(d)];if(!o)continue;
+    days++;out+=o.out;if(o.al)al++;if(!o.bf)skip++;
+  }
+  return days?{out,al,skip}:null;
+}
+function wlEditBody(dk){
+  _wlEditDk=dk===_wlFormTarget()&&!_wlEditDk?null:dk;
+  renderWlBody();
+  const lab=document.getElementById('wl-form-lab'),ov=document.getElementById('wellness-ov');
+  if(lab)ov.scrollTop+=lab.getBoundingClientRect().top-ov.getBoundingClientRect().top-document.getElementById('wl-head').offsetHeight-6;
+}
+function wlCancelBody(){_wlEditDk=null;renderWlBody();}
+function wlSaveBody(){
+  const dk=_wlFormTarget(),patch={};
+  const LIM={weight:[25,150],fat_pct:[3,60],muscle:[8,60],waist:[40,150]};
+  for(const [k,l] of WL_BODY_FIELDS){
+    const raw=(document.getElementById('wl-f-'+k).value||'').trim().replace(',','.');
+    if(!raw){patch[k]=null;continue;}
+    const v=+raw;
+    if(isNaN(v)||v<LIM[k][0]||v>LIM[k][1]){showToast(`${l}를 확인해 주세요`);return;}
+    patch[k]=Math.round(v*10)/10;
+  }
+  if(WL_BODY_FIELDS.every(([k])=>patch[k]==null)){showToast('값을 하나 이상 적어 주세요');return;}
+  patch.memo=(document.getElementById('wl-f-memo').value||'').trim()||null;
+  wlPut('body',dk,patch);
+  _wlEditDk=null;
+  showToast('저장됐어요');
+  renderWlBody();
+}
+function wlDeleteBody(){
+  if(!_wlEditDk||!confirm(`${_wlMd(_wlEditDk)} 기록을 삭제할까요?`))return;
+  wlDel('body',_wlEditDk);_wlEditDk=null;renderWlBody();
+}
+function wlChartMode(k){
+  _wlChart=k;
+  document.querySelectorAll('#wl-cseg span').forEach(e=>e.classList.toggle('on',e.dataset.k===k));
+  renderWlChart();
+}
+// 점들을 부드러운 곡선으로(Catmull-Rom → 베지어)
+function _wlCurve(p){
+  if(p.length<2)return '';
+  let d=`M${p[0][0].toFixed(1)} ${p[0][1].toFixed(1)}`;
+  for(let i=0;i<p.length-1;i++){
+    const a=p[i-1]||p[i],b=p[i],c=p[i+1],e=p[i+2]||c;
+    d+=` C${(b[0]+(c[0]-a[0])/6).toFixed(1)} ${(b[1]+(c[1]-a[1])/6).toFixed(1)},${(c[0]-(e[0]-b[0])/6).toFixed(1)} ${(c[1]-(e[1]-b[1])/6).toFixed(1)},${c[0].toFixed(1)} ${c[1].toFixed(1)}`;
+  }
+  return d;
+}
+function renderWlChart(){
+  const box=document.getElementById('wl-chart-svg'),lg=document.getElementById('wl-legend');if(!box)return;
+  const g=_wlGoal||S.get('wl_body_goal')||{};
+  const recs=_wlBodyAsc().slice(-12);
+  const PINK='rgb(214,120,160)',GREEN='rgb(95,175,130)',SKY='rgb(95,150,190)';
+  const series=_wlChart==='comp'?[{k:'fat_pct',c:PINK,y0:14,y1:58,goal:g.fat_pct!=null?{v:g.fat_pct,t:`${g.label?g.label+' ':''}${g.fat_pct}%`}:null,name:'체지방률'},{k:'muscle',c:GREEN,y0:66,y1:100,goal:null,name:'골격근량'}]
+    :_wlChart==='weight'?[{k:'weight',c:SKY,y0:14,y1:100,band:g.weight_lo!=null&&g.weight_hi!=null?[g.weight_lo,g.weight_hi]:null,name:'체중'}]
+    :[{k:'waist',c:SKY,y0:14,y1:100,goal:g.waist!=null?{v:g.waist,t:`${g.label?g.label+' ':''}${g.waist}cm`}:null,name:'허리둘레'}];
+  const X0=12,X1=326;
+  let svg='',drawn=0;
+  [30,62,94].forEach(y=>{svg+=`<line x1="8" x2="332" y1="${y}" y2="${y}" stroke="rgba(195,175,168,.3)" stroke-dasharray="3 3"/>`;});
+  const used=new Set();
+  series.forEach(s=>{
+    const pts=recs.filter(r=>_wlNum(r[s.k])!=null);
+    if(pts.length<2)return;
+    drawn++;
+    pts.forEach(r=>used.add(r.date_key));
+    const vals=pts.map(r=>+r[s.k]);
+    let lo=Math.min(...vals),hi=Math.max(...vals);
+    if(s.goal){lo=Math.min(lo,s.goal.v);hi=Math.max(hi,s.goal.v);}
+    if(s.band){lo=Math.min(lo,s.band[0]);hi=Math.max(hi,s.band[1]);}
+    if(hi-lo<0.5){const m=(hi+lo)/2;lo=m-0.25;hi=m+0.25;}
+    const Y=v=>s.y1-(v-lo)/(hi-lo)*(s.y1-s.y0);
+    const t0=+new Date(pts[0].date_key),t1=+new Date(pts[pts.length-1].date_key);
+    const X=dk=>X0+(+new Date(dk)-t0)/(t1-t0||1)*(X1-X0);
+    if(s.band)svg+=`<rect x="8" width="324" y="${Y(s.band[1]).toFixed(1)}" height="${(Y(s.band[0])-Y(s.band[1])).toFixed(1)}" fill="rgba(var(--pal-mint-rgb),0.18)"/><text x="10" y="${(Y(s.band[1])-4).toFixed(1)}" font-size="9" fill="var(--pal-mint-text)">${g.label?g.label+' ':''}${s.band[0]}~${s.band[1]}</text>`;
+    if(s.goal)svg+=`<line x1="8" x2="332" y1="${Y(s.goal.v).toFixed(1)}" y2="${Y(s.goal.v).toFixed(1)}" stroke="rgba(230,126,126,.55)" stroke-dasharray="5 4"/><text x="10" y="${(Y(s.goal.v)-5).toFixed(1)}" font-size="9" fill="rgba(165,60,60,.7)">${escapeHtml(s.goal.t)}</text>`;
+    const P=pts.map(r=>[X(r.date_key),Y(+r[s.k])]);
+    svg+=`<path d="${_wlCurve(P)}" fill="none" stroke="${s.c}" stroke-width="2" stroke-linecap="round"/>`;
+    const L=P[P.length-1];
+    svg+=`<circle cx="${L[0].toFixed(1)}" cy="${L[1].toFixed(1)}" r="3.5" fill="#fffaf0" stroke="${s.c}" stroke-width="2"/>`;
+  });
+  if(!drawn){box.innerHTML='<div class="wl-empty">기록이 두 번 쌓이면 그려져요</div>';lg.innerHTML='';return;}
+  const ds=[...used].sort();
+  svg+=`<text x="12" y="114" font-size="9" fill="#a3897c">${_wlMd(ds[0])}</text><text x="326" y="114" font-size="9" fill="#a3897c" text-anchor="end">${_wlMd(ds[ds.length-1])}</text>`;
+  box.innerHTML=`<svg viewBox="0 0 340 118">${svg}</svg>`;
+  lg.innerHTML=series.length>1?series.map(s=>`<span><i style="background:${s.c}"></i>${s.name}</span>`).join(''):'';
+}
+
 // ── 독서/설정/콘텐츠 코너 엣지 스와이프 뒤로가기 ──
 (function(){
   let sx=null,sy=null,active=false;
@@ -12962,6 +13370,7 @@ function resetContentWatchSelection(){
       if(ov.id==='reading-ov')closeReading();
       else if(ov.id==='settings-ov')closeSettings();
       else if(ov.id==='content-hub-ov')closeContentHub();
+      else if(ov.id==='wellness-ov')closeWellness();
     }
   },{passive:true});
 })();
@@ -15385,7 +15794,7 @@ async function initSync(){
       // 주간 목표 — 올릴 게 있으면 Up, 없으면 Down
       S.get('wchallenge_pending_'+wk)?autoSync('wchallenge','wchallenge_'+wk):syncWChallengeDown(wk),
       // 습관 / 습관체크 — 항상 동기화 (이전엔 syncAll에만 있어서 PC 사파리 등 새 탭에서 누락되던 버그)
-      syncHabitsDown(),syncHabitGoalsDown(),syncMenuLibDown(),syncGoalDown('reading_dates'),
+      syncHabitsDown(),syncHabitGoalsDown(),syncMenuLibDown(),syncWlDown('body'),syncWlDown('pantry'),syncGoalDown('reading_dates'),
       syncGoalDown(S.key('mgoal',monthKey(nowB))),
       // 콘텐츠(책 포함) 최근 6개월 — 이번 달 포함(예전엔 이번 달을 한 번 더 받던 중복이 있었음). 내부에서 pending이면 병합 후 자동 Up
       ...[0,1,2,3,4,5].map(i=>syncContentsDown(monthKey(new Date(nowB.getFullYear(),nowB.getMonth()-i,1)))),

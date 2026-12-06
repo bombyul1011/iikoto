@@ -14,7 +14,7 @@
 | `workers/ocr-prox.js` | 구글 비전 OCR 중계 | Cloudflare Worker |
 | `workers/aladin-book-proxy.js` | 책 페이지 수 조회 — 2026-12-02 알라딘 OpenAPI 종료로 국립중앙도서관 ISBN 서지정보 API로 교체(인증키는 워커 Secret `NL_CERT_KEY`, 워커 이름은 그대로) | Cloudflare Worker |
 | `../worker-photo-proxy.js` (저장소 루트) | 사진 올리기·보기·지우기 (R2) | Cloudflare Worker |
-| `db/schema.sql` | 표·제약·인덱스 (식사는 `meal_entries` 끼니당 1행, 먹고 싶은 메뉴·레시피는 `menu_library` 메뉴당 1행) | Supabase DB |
+| `db/schema.sql` | 표·제약·인덱스 (식사는 `meal_entries` 끼니당 1행, 먹고 싶은 메뉴·레시피는 `menu_library` 메뉴당 1행, 웰니스 허브 몸 측정 `body_records` 날짜당 1행·식재료 `pantry_items`) | Supabase DB |
 | `db/policies.sql` | 접근 정책(RLS) — 3단계 전환 전 원래 상태 | Supabase DB |
 | `db/functions.sql` | DB 함수·트리거 | Supabase DB |
 | `db/cron.sql` | 예약 작업(pg_cron) | Supabase DB |
@@ -34,6 +34,7 @@
 기록 데이터 자체의 백업은 여기가 아니라 설정탭의 전체 백업 파일과 서버 안 사본(`backup_YYYYMMDD` 스키마)에 있습니다.
 
 ## 서버 전체 잠금 (2026-11-20)
+- 웰니스 몸 탭 목표선은 ai_cache `body_goal`(JSON: label·fat_pct·muscle·weight_lo·weight_hi·waist) — 인바디 갱신 때 Claude가 고쳐 씀.
 - 모든 REST 요청은 `public.require_app_key()`(pre-request)를 거침. 앱 키 없으면 401.
 - 서버 함수(service_role)는 통과. 새 기기는 설정 → 앱 키를 먼저 넣어야 기록이 보임.
 - 비상 해제: `alter role authenticator reset pgrst.db_pre_request; notify pgrst, 'reload config';`
