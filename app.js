@@ -7702,7 +7702,31 @@ function closeTodoModal(e){
 // 서버 투두 텍스트 분석 결과 블로그 43회/인스타 39회/카페 21회/영상 6회/드라이브 5회로 압도적 상위라 이 5개만 고정.
 // 이후 사용 패턴이 바뀌면 이 배열만 조정하면 됨(자동 집계 아님 — 하드코딩이 더 예측 가능하고 단순해 이 방식으로 결정).
 const DR_FRAG_SUGGESTIONS=['블로그','인스타','카페','영상','드라이브'];
+// 시간표 할일(“09:30 안과”처럼 시각으로 시작)은 시각에 맞춰 시간대 칩을 자동 선택(2026-12-06).
+// 오전 04:00~11:59 · 오후 12:00~17:59 · 저녁 18:00~03:59(하루 경계 04시). 칩을 직접 누른 뒤에는 자동 변경 안 함.
+function _tsFromTimeText(v){
+  const m=/^\s*(\d{1,2}):(\d{2})(?!\d)/.exec(v||'');
+  if(!m)return null;
+  const h=+m[1],mi=+m[2];
+  if(h>23||mi>59)return null;
+  if(h>=4&&h<12)return 'morning';
+  if(h>=12&&h<18)return 'afternoon';
+  return 'night';
+}
+function _autoTodoTimeSection(){
+  const modal=document.getElementById('todo-modal');
+  const inp=document.getElementById('todo-modal-inp');
+  if(!modal||!inp||modal.dataset.tsManual==='1')return;
+  const ts=_tsFromTimeText(inp.value);
+  if(!ts||modal.dataset.timeSection===ts)return;
+  const btn=document.querySelector(`.todo-time-sel button.ts-${ts}`);
+  if(!btn)return;
+  document.querySelectorAll('.todo-time-sel button').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  modal.dataset.timeSection=ts;
+}
 function onTodoModalInpInput(e){
+  if(e&&e.type==='input')_autoTodoTimeSection();
   const inp=document.getElementById('todo-modal-inp');
   const row=document.getElementById('todo-frag-chip-row');
   if(!inp||!row)return;
@@ -7777,6 +7801,7 @@ function pickTodoAutoChip(i){
   const txt=_todoAcShown[i];
   if(!inp||txt==null)return;
   inp.value=_todoAcPrefix+txt;
+  _autoTodoTimeSection();
   inp.focus();
   inp.setSelectionRange(inp.value.length,inp.value.length);
   hideTodoFragChips();
@@ -7834,6 +7859,7 @@ function openTodoModal(editIdx=-1){
   const activeBtn=document.querySelector(`.todo-time-sel button.ts-${ts}`);
   if(activeBtn)activeBtn.classList.add('active');
   modal.dataset.timeSection=ts;
+  modal.dataset.tsManual='';
   // 강조(볼트) 상태 초기화 — 편집 시 기존값 복원, 신규는 항상 꺼짐
   const pinned=!!existing?.pinned;
   modal.dataset.pinned=pinned?'1':'';
@@ -8139,7 +8165,9 @@ function onTodoAlertIconClick(){_onTimeAlertIconClick('todo');}
 function selectTodoTime(ts,btn){
   document.querySelectorAll('.todo-time-sel button').forEach(b=>b.classList.remove('active'));
   btn.classList.add('active');
-  document.getElementById('todo-modal').dataset.timeSection=ts;
+  const modal=document.getElementById('todo-modal');
+  modal.dataset.timeSection=ts;
+  modal.dataset.tsManual='1'; // 직접 고른 시간대는 이후 시각을 고쳐도 자동으로 바꾸지 않음
 }
 function toggleTodoPinnedDraft(){
   const modal=document.getElementById('todo-modal');
