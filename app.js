@@ -13033,7 +13033,7 @@ function wlTab(t){
 function wlRender(t){
   t=t||_wlTab;
   if(t==='week')renderWlWeek();
-  else if(t==='meal'){wlMealView(_wlMealV);renderWeekMealPlan();}
+  else if(t==='meal'){wlMealView(_wlMealV);renderWeekMealPlan();_wlFitMealScroll();}
   else if(t==='pantry')renderWlPantry();
   else renderWlBody();
 }
@@ -13042,6 +13042,11 @@ function _wlScrollToToday(){
   const sc=document.getElementById('week-meal-scroll'),el=document.getElementById('wm-block-'+dateKey(new Date()));
   if(!el||!sc)return;
   setTimeout(()=>{sc.scrollTop+=el.getBoundingClientRect().top-sc.getBoundingClientRect().top;},30);
+}
+// 주간 메뉴판 높이 — 사흘(월~수) 칸이 한 번에 보이게
+function _wlFitMealScroll(){
+  const sc=document.getElementById('week-meal-scroll'),b=sc&&sc.querySelectorAll('.week-meal-day');
+  if(b&&b.length>3)sc.style.maxHeight=(b[3].offsetTop-b[0].offsetTop)+'px';
 }
 let _wlMealV='plan';
 function wlMealView(v){
@@ -13209,7 +13214,7 @@ function renderWlPantry(){
       const inZ=items.filter(x=>x.zone===z&&x.status!=='buy');
       const stock=inZ.filter(x=>x.status==='stock'),out=inZ.filter(x=>x.status==='out');
       if(!inZ.length)return;
-      body+=`<div class="slabel wl-sl"><span><i class="ti ${ic}"></i>${l}</span><em>${stock.length}</em></div><div class="card wl-list">`+
+      body+=`<div class="slabel wl-sl"><span><i class="ti ${ic}"></i>${l}</span><em>${stock.length}</em></div><div class="card wl-list zone">`+
         stock.map(x=>x.cid===_wlPanEdit?_wlPanEditRow(x):`<div class="wl-it"><span class="nm" onclick="wlPanEdit('${x.cid}')">${e(x.name)}</span><span class="q">${e(x.qty)}</span><span class="wl-mb" onclick="wlPantryAct('${x.cid}','out')">소진</span></div>`).join('')+
         out.map(x=>x.cid===_wlPanEdit?_wlPanEditRow(x):`<div class="wl-it oos"><span class="nm" onclick="wlPanEdit('${x.cid}')">${e(x.name)}</span><span class="tagx">소진</span><span class="wl-mb" onclick="wlPantryAct('${x.cid}','buy')">장보기 담기</span><span class="wl-mb g" onclick="wlPantryAct('${x.cid}','refill')">다시 채움</span></div>`).join('')+'</div>';
     });
@@ -13218,7 +13223,9 @@ function renderWlPantry(){
     body='<div class="slabel">장보기</div>'+(buys.length?`<div class="card wl-list">${buys.map(x=>x.cid===_wlPanEdit?_wlPanEditRow(x):`<div class="wl-chk"><span class="b" onclick="wlPantryAct('${x.cid}','bought')"></span><span class="n" onclick="wlPanEdit('${x.cid}')">${e(x.name)}${x.qty?` <small>${e(x.qty)}</small>`:''}</span><span class="wl-x" onclick="wlPantryAct('${x.cid}','del')"><i class="ti ti-x"></i></span></div>`).join('')}</div>`
       :'<div class="card wl-empty">장보기 목록이 비어 있어요</div>');
   }
-  el.innerHTML=seg+body+add;
+  el.innerHTML=seg+add+body;
+  // 칸마다 여섯 줄까지 보이고 나머지는 칸 안에서 넘김
+  el.querySelectorAll('.wl-list.zone').forEach(c=>{const r=c.querySelectorAll('.wl-it');c.style.maxHeight=r.length>6?(r[6].offsetTop-1)+'px':'';});
 }
 
 // ── 몸 ──
@@ -13273,15 +13280,15 @@ function renderWlRecords(){
   el.innerHTML=recs.map((r,i)=>{
     const prev=recs[i-1],ch=_wlChangeText(r,prev),f=_wlDiff(r.fat_pct,prev&&prev.fat_pct);
     const vals=[['weight','kg'],['fat_pct','%'],['fat_kg','kg'],['muscle','kg'],['waist','cm']].filter(x=>_wlNum(r[x[0]])!=null).map(x=>_wlFmt(r[x[0]],x[0])+x[1]).join(' · ');
-    const w=_wlWeekMeal(r.date_key);
-    const meta=(w?`<span><i class="ti ti-tools-kitchen-2"></i>외식 ${w.out}</span><span><i class="ti ti-glass-full"></i>음주 ${w.al}</span><span><i class="ti ti-sun-low"></i>거른 아침 ${w.skip}</span>`:'')+(r.memo?`<span><i class="ti ti-note"></i>${escapeHtml(r.memo)}</span>`:'');
+    const w=_wlPeriodMeal(r.date_key,prev&&prev.date_key);
+    const meta=(w?`<span><i class="ti ti-calendar"></i>${w.from}~</span><span><i class="ti ti-tools-kitchen-2"></i>외식 ${w.out}</span><span><i class="ti ti-glass-full"></i>음주 ${w.al}</span><span><i class="ti ti-sun-low"></i>거른 아침 ${w.skip}</span>`:'')+(r.memo?`<span><i class="ti ti-note"></i>${escapeHtml(r.memo)}</span>`:'');
     return `<div class="wl-rec${r.date_key===_wlFormDk?' sel':''}" data-dk="${r.date_key}" onclick="wlEditBody('${r.date_key}')"><div class="t"><b>${_wlMdDow(r.date_key)}</b>${ch?`<span class="dl${f>0?' up':''}">${ch}</span>`:''}</div><div class="v">${vals}</div>${meta?`<div class="m">${meta}</div>`:''}</div>`;
   }).reverse().join('');
   // 한 번에 세 줄만 보이게 — 넷째 줄 시작 위치까지
   const rows=el.querySelectorAll('.wl-rec');
   el.style.maxHeight=rows.length>3?(rows[3].offsetTop-2)+'px':'';
 }
-// 측정일까지 7일(측정일 포함)의 식사 흐름 — 서버에서 한 번에 받아 날짜별로 묶음. 기록이 하나도 없는 날은 세지 않음.
+// 직전 측정 다음 날부터 이번 측정일까지의 식사 흐름(첫 기록은 7일) — 서버에서 한 번에 받아 날짜별로 묶음. 기록이 하나도 없는 날은 세지 않음.
 async function _wlLoadBodyMeals(){
   const recs=_wlBodyAsc();if(!recs.length)return;
   const from=new Date(recs[0].date_key+'T00:00:00');from.setDate(from.getDate()-6);
@@ -13292,15 +13299,16 @@ async function _wlLoadBodyMeals(){
   _wlBodyMeals=by;
   renderWlRecords();
 }
-function _wlWeekMeal(dk){
+function _wlPeriodMeal(dk,prevDk){
   if(!_wlBodyMeals)return null;
-  const end=new Date(dk+'T00:00:00');let out=0,al=0,skip=0,days=0;
-  for(let i=0;i<7;i++){
-    const d=new Date(end);d.setDate(end.getDate()-i);
+  const d=new Date(dk+'T00:00:00');
+  if(prevDk){const p=new Date(prevDk+'T00:00:00');p.setDate(p.getDate()+1);d.setTime(p.getTime());}else d.setDate(d.getDate()-6);
+  const from=dateKey(d);let out=0,al=0,skip=0,days=0;
+  for(;dateKey(d)<=dk;d.setDate(d.getDate()+1)){
     const o=_wlBodyMeals[dateKey(d)];if(!o)continue;
     days++;out+=o.out;if(o.al)al++;if(!o.bf)skip++;
   }
-  return days?{out,al,skip}:null;
+  return days?{from:_wlMd(from),out,al,skip}:null;
 }
 function wlEditBody(dk){
   _wlFormDk=dk;
