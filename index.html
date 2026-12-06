@@ -353,8 +353,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 #daily-meal-card .cal-detail-row{border-bottom-color:rgba(var(--pal-lime-rgb),0.25);}
 #daily-meal-card .cal-detail-time{color:var(--pal-lime-text);font-weight:600;font-size:var(--dow-label-size);}
 #daily-meal-card .cal-detail-text{font-size:var(--main-text-size);}
-.wish-round-btn{width:36px;height:36px;flex-shrink:0;border-radius:50%;border:1.4px solid rgba(150,190,165,0.55);background:rgba(190,230,205,0.22);color:rgba(85,135,100,0.85);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s;}
-.wish-round-btn:active{background:rgba(190,230,205,0.4);}
 .wish-add-row{display:flex;gap:8px;align-items:center;margin-bottom:8px;}
 .wish-add-row .meal-inp{border-bottom:1px dashed rgba(var(--divider-rgb),0.38);}
 .wish-add-btn{width:28px;height:28px;border-radius:50%;border:none;background:rgba(150,215,180,0.55);color:rgba(50,95,65,0.9);font-size:15px;line-height:1;flex-shrink:0;cursor:pointer;}
@@ -1475,7 +1473,6 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wl-btns{display:flex;gap:8px;margin-top:4px;}
 .wl-btns span{flex:1;text-align:center;padding:10px;border-radius:12px;font-size:var(--main-text-size);border:1px solid var(--card-b);background:var(--card);color:var(--ts);cursor:pointer;}
 .wl-btns span.save{background:rgba(210,180,160,0.55);border-color:rgba(190,160,140,0.5);color:var(--tp);font-weight:500;}
-.wl-del{cursor:pointer;color:var(--tm);font-size:var(--main-text-size);}
 #wl-recs{padding:4px 13px;}
 .wl-rec{padding:9px 0;cursor:pointer;}.wl-rec+.wl-rec{border-top:1px dashed rgba(var(--divider-rgb),0.4);}
 .wl-rec .t{display:flex;align-items:baseline;gap:8px;font-size:var(--main-text-size);color:var(--tp);}
@@ -1820,7 +1817,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 </head>
 <body>
 <div id="bg-fixed"></div>
-<script>(function(){try{var t=localStorage.getItem('theme');if(t){t=JSON.parse(t);if(t==='jelly')t='glass';document.documentElement.setAttribute('data-theme',t);var c={light:'#fef2e4',glass:'#f7f4ee'}[t];var m=document.querySelector('meta[name="theme-color"]');if(m&&c)m.setAttribute('content',c);}}catch(e){}})();</script>
+<script>(function(){try{var t=localStorage.getItem('theme');if(t){t=JSON.parse(t);document.documentElement.setAttribute('data-theme',t);var c={light:'#fef2e4',glass:'#f7f4ee'}[t];var m=document.querySelector('meta[name="theme-color"]');if(m&&c)m.setAttribute('content',c);}}catch(e){}})();</script>
 <script>(function(){try{var s=localStorage.getItem('textScale');s=s?JSON.parse(s):0;var base={'-1':{main:13,dow:11},'0':{main:14,dow:12},'1':{main:15,dow:13}}[String(s)]||{main:14,dow:12};document.documentElement.style.setProperty('--main-text-size',base.main+'px');document.documentElement.style.setProperty('--dow-label-size',base.dow+'px');}catch(e){}})();</script>
 
 <!-- SPLASH -->
@@ -3057,7 +3054,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261207e"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261207f"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>

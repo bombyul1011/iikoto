@@ -1,10 +1,8 @@
 
 
-// 일요일 0시~월요일 24시 구간(일요일 전체+월요일 전체)에 노출되는 "주간 돌아보기" 배너/시트가 참조할 "그 주 일요일" 날짜키.
-// 생성 가능한 시점은 일요일 22시(night_2)뿐. 그 외 시점의 조회는 아카이브앱으로 분리됨.
-// getLogicalDate()는 새벽 4시 컷이라 월요일 저녁(19~24시)엔 그냥 "월요일"을 반환해버려서,
-// 이 구간에서 곧이곧대로 쓰면 일요일 밤에 만들어둔 weekly_summary_ 캐시를 못 찾는 문제가 생김.
-// 그래서 "화~토요일(2~6)"이면 오늘, "일요일(0)"이면 오늘, "월요일(1)"이면 하루 전으로 보정.
+// 주간 리뷰(일요일 22시 배너·월요일 진입)가 기준으로 삼는 "그 주 일요일" 날짜키 — _reviewLatestSundayDk가 사용.
+// getLogicalDate()는 새벽 4시 컷이라 월요일 저녁엔 그냥 "월요일"을 반환해서, 일요일 밤에 만든 주간 리뷰를
+// 월요일 하루 동안 찾지 못하는 문제가 있었음. 그래서 "월요일(1)"이면 하루 전, 그 밖의 요일은 새벽 4시 컷만 적용.
 function _thisWeekSundayDk(){
   const now=new Date();
   const d=new Date(now);
@@ -1273,7 +1271,7 @@ function computeRawStatsForRange(y,mo,lastDay,light){
     const dayTodos=getTodos(dk).filter(t=>!t.isEvent); // 일정은 완료 체크가 없어 완료율 분모에서 제외
     totalTodos+=dayTodos.length;doneTodos+=dayTodos.filter(t=>t.done).length;
     const sl=getSleep(dk);
-    if(sl.sleep&&sl.wake){const sv=sl.sleep.split(':').map(Number),wv=sl.wake.split(':').map(Number);let m=(wv[0]*60+wv[1])-(sv[0]*60+sv[1]);if(m<0)m+=1440;sleepMin+=m;sleepCnt++;}
+    const slm=sleepDurMin(sl);if(slm!=null){sleepMin+=slm;sleepCnt++;}
     const date=new Date(y,mo,d);
     if(!light){const wk=weekKey(date);weekSet[wk]=true;}
     const dow=monIdx(date);
@@ -1835,7 +1833,7 @@ function makeWeeklySummaryCard(sundayDk){
 // ─ 날씨 + Claude 비서 브리핑
 let _homeWeatherCache=null; // {icon, temp, code, fetchedAt}
 
-// WMO 날씨 코드 → [이모지, 짧은 한글 표현] — 홈 날씨 배지(아이콘)와 오늘의 질문 빈칸({날씨})이 공용으로 사용.
+// WMO 날씨 코드 → [이모지, 짧은 한글 표현] — 홈 날씨 배지(아이콘)에서 사용.
 const WMO_INFO={
   0:['☀️','맑음'],1:['🌤️','대체로 맑음'],2:['⛅','구름 조금'],3:['☁️','흐림'],
   45:['🌫️','안개'],48:['🌫️','안개'],
@@ -3468,7 +3466,7 @@ function clearTodoAlerts(isEvent,cid){
   if(!isEvent)deleteAlertFor('todo_snooze',cid);
 }
 // ── 알림 시각 설정(user_settings) — 서버 send-alerts Edge Function이 이 값과 지금 시각을 비교해
-// 아침브리핑 발송 시각과 종류별 온오프(enabled)를 판단. 취침(23:00)·수면 점수 미등록(09:00)·오늘의 질문(19:30)·
+// 아침브리핑 발송 시각과 종류별 온오프(enabled)를 판단. 취침(23:00)·수면 점수 미등록(09:00)·
 // 리포트(22:00)는 시각 고정이고 리듬 진행중은 경과시간 기준. remaining_todo_time은 알림이 아니라 스누즈 "오늘 저녁" 시각 용도로만 남음.
 // birthday('MM-DD')도 이 테이블에 저장 — 서버가 생일 아침 브리핑 문구에 사용.
 // row가 항상 1개뿐인 단일설정 테이블이라 로컬 캐시 없이 매번 직접 조회/저장(불일치 걱정 없음).
@@ -3887,7 +3885,7 @@ function saveMemos(dk,v){
   autoSync('memos',dk);
 }
 function getSleep(dk){return S.get(S.key('sleep',dk))||{};}
-// 수면 시간(분) — 취침/기상이 둘 다 있을 때만, 자정을 넘겨도 정상 계산(없으면 null). 주간 요약·오늘의 질문 등이 공용으로 사용.
+// 수면 시간(분) — 취침/기상이 둘 다 있을 때만, 자정을 넘겨도 정상 계산(없으면 null). 통계바·주간 요약·수면 배너 등이 공용으로 사용.
 function sleepDurMin(sl){
   if(!sl||!sl.sleep||!sl.wake)return null;
   const [sh,sm]=sl.sleep.split(':').map(Number),[wh,wm]=sl.wake.split(':').map(Number);
@@ -4463,7 +4461,6 @@ async function syncHabitsUp(){
     const ok=await supaUpsert('habits','name',h.map((hh,i)=>({name:hh.name,color:hh.color,sort_order:i,habit_id:hh.id||null,custom:!!hh.custom,periods:_habitPeriods(hh)})));
     if(!ok)return false;
   }
-  try{localStorage.removeItem('habits_delpending_list');}catch(e){} // 9/6 이전 기기에 남았을 수 있는 옛 삭제 대기 목록 정리
   return true;
 }
 // 원본 규칙(recurring_items)만 다룸 — 완료체크/실체화 여부는 이제 todos 자체에 있으므로 별도 sync 불필요.
@@ -4672,11 +4669,7 @@ async function syncContentsDownRaw(mk){
   }
   const local=getContents(mk);
   const localByCid={};
-  const localNoCidByKey={}; // cid 없는 로컬 항목: title+startDate 키로 매칭 시도
-  local.forEach(it=>{
-    if(it.cid)localByCid[it.cid]=it;
-    else localNoCidByKey[it.title+'|'+(it.startDate||'')]=it;
-  });
+  local.forEach(it=>{if(it.cid)localByCid[it.cid]=it;});
   const delCids=new Set(getDelPendingCids('contents',mk));
   const merged=[];
   const seenCids=new Set();
@@ -4685,13 +4678,7 @@ async function syncContentsDownRaw(mk){
     const cid=r.client_id||genCid();
     seenCids.add(cid);
     if(delCids.has(cid))return; // 로컬에서 삭제 예정인 항목은 서버값이 와도 무시
-    let l=localByCid[cid];
-    if(!l){
-      // cid로 못 찾으면 title+startDate로 cid 없는 로컬 항목과 매칭 시도 (구버전 이월 데이터 대응)
-      const key=r.title+'|'+(r.start_date||'');
-      const matched=localNoCidByKey[key];
-      if(matched){l=matched;delete localNoCidByKey[key];}
-    }
+    const l=localByCid[cid];
     const serverItem={cat:r.content_cat,title:r.title,startDate:r.start_date,endDate:r.end_date,status:r.status,review:r.review,stars:r.stars,poster:r.poster||null,author:r.author||'',musicUrl:r.music_url||null,album:r.album||null,releaseYear:r.release_year||null,totalUnit:r.total_unit||null,currentUnit:r.current_unit||null,notes:r.notes||[],reviewSavedDk:r.review_saved_dk||null,reviewSavedTime:r.review_saved_time||null,unitLabel:r.unit_label||null,readSeconds:r.read_seconds||0,watchedDaysCount:r.watched_days_count||null,watchSpanDays:r.watch_span_days||null,watchedSeconds:r.watched_seconds||null,pauseHistory:r.pause_history||null,created:r.created,cid,updatedAt:r.updated_at,lastActivityAt:r.last_activity_at||0};
     if(!l){merged.push(serverItem);fromServer.add(cid);return;}
     // 로컬/서버 둘 다 있으면 updated_at(서버) vs 로컬수정시각 비교, 서버가 더 최신이거나 로컬에 수정시각 기록이 없으면 서버값 채택
@@ -4710,8 +4697,8 @@ async function syncContentsDownRaw(mk){
     if(!it.cid||seenCids.has(it.cid)||delCids.has(it.cid))return;
     if(monthPending||(it.created&&(now-it.created)<RECENT_MS))merged.push(it);
   });
-  // title+startDate로도 서버와 매칭 안 된 cid-없는 로컬 항목(진짜 신규) — 이제 cid 발급
-  Object.values(localNoCidByKey).forEach(it=>{it.cid=genCid();merged.push(it);});
+  // cid 없는 로컬 항목은 새로 만드는 경로가 없어 생기지 않지만, 혹시 있으면 지우지 않고 cid를 붙여 보존
+  local.forEach(it=>{if(!it.cid){it.cid=genCid();merged.push(it);}});
   S.set(S.key('contents',mk),merged);markSyncedFromServer('contents',mk,fromServer);
   if(S.get(S.key('contents_pending',mk)))await syncContentsUp(mk).then(ok=>{if(ok)S.set(S.key('contents_pending',mk),false);});
 }
@@ -4850,12 +4837,7 @@ function _collectPendingTargets(){
     if((m=k.match(/^hc_pending_(.+)$/))){if(S.get(k))add('hc',m[1]);continue;}
     if((m=k.match(/^wchallenge_pending_(.+)$/))){if(S.get(k))add('wchallenge',m[1]);continue;}
     if((m=k.match(/^quote_pending_(.+)$/))){if(S.get(k))add('quote',m[1]);continue;}
-    if(k.startsWith(GPEND_PREFIX)){
-      // 옛 먹고 싶은 것(goal_notes wishlist:meal)은 메뉴 보관함(menu_library)으로 옮겨지고 서버 행도 지워짐(11/21) —
-      // 남은 대기 표시가 그 행을 되살리지 않도록 지우기만 함
-      if(k===GPEND_PREFIX+'wishlist:meal'){try{localStorage.removeItem(k);}catch(e){}continue;}
-      if(S.get(k))add('gpend',k.slice(GPEND_PREFIX.length));continue;
-    }
+    if(k.startsWith(GPEND_PREFIX)){if(S.get(k))add('gpend',k.slice(GPEND_PREFIX.length));continue;}
   }
   for(const t of ['todos','memos','contents','rblocks','hc'])(S.get(t+'_delpending_list')||[]).forEach(e=>{if(e&&e.dk)add(t,e.dk);});
   if((S.get('recurring_items_delpending_list')||[]).length)add('gpend','recurring_items');
@@ -4940,7 +4922,6 @@ function applyThemeColorMeta(theme){
 }
 (function initTheme(){
   let t=S.get('theme')||'light';
-  if(t==='jelly')t='glass'; // 젤리 테마는 폐지 — 쓰던 기기는 유리알로 이전
   S.set('theme',t);
   document.documentElement.setAttribute('data-theme',t);
   applyThemeColorMeta(t);
@@ -5180,8 +5161,7 @@ function renderSleepCollapsedRow(s,w){
   if(wEl)wEl.textContent=w&&w!=='--:--'?w:'--:--';
   if(dEl){
     if(s&&s!=='--:--'&&w&&w!=='--:--'){
-      const sv=s.split(':').map(Number),wv=w.split(':').map(Number);
-      let m=(wv[0]*60+wv[1])-(sv[0]*60+sv[1]);if(m<0)m+=1440;
+      const m=sleepDurMin({sleep:s,wake:w});
       dEl.textContent=Math.floor(m/60)+'h'+(m%60?' '+(m%60)+'m':'');
     }else{
       dEl.textContent='';
@@ -5207,7 +5187,7 @@ function computeSleepAxisLayout(s,w){
   if(!w||w==='--:--')return {state:'sleep-only',startPct};
 
   const wv=w.split(':').map(Number);
-  let durMin=(wv[0]*60+wv[1])-(sv[0]*60+sv[1]);if(durMin<0)durMin+=1440;
+  const durMin=sleepDurMin({sleep:s,wake:w});
   const durationLabel=Math.floor(durMin/60)+'h'+(durMin%60?' '+(durMin%60)+'m':'');
   let endPct=toPct(wv);
   if(endPct<startPct)endPct=startPct;
@@ -7327,7 +7307,7 @@ function getBookProgressPct(book){
 (function(){
   try{
     const today=dateKey(getLogicalDate());
-    // weekly_summary_는 하루 단위 캐시라 매주 새 키가 생김 — 2주(14일) 지난 것만 정리해 최근 2주치는 남겨둠
+    // weekly_summary_<일요일>는 예전 주간 요약 캐시 — 11/22 이후 새로 만들지 않고, 주간 리뷰 '지난 형식 요약 보기'를 열 때만 기기에 다시 받아 둠. 14일 지난 것은 정리
     const todayMs=new Date(today).getTime();
     Object.keys(localStorage).forEach(k=>{
       if(!k.startsWith('weekly_summary_'))return;
@@ -7350,6 +7330,19 @@ function getBookProgressPct(book){
       const dkMs=new Date(k.replace('oneline_drafts_','')).getTime();
       if(isNaN(dkMs))return;
       if((todayMs-dkMs)/86400000>3)localStorage.removeItem(k);
+    });
+  }catch(e){}
+})();
+// 쓰지 않게 된 옛 기기 저장 값 정리(2026-12-07 점검) — 기능을 바꾸거나 지울 때 정리 코드 없이 기기에 남은 것들.
+// 앱을 열 때마다 훑지만 대상이 없으면 아무 일도 안 함. 두 기기에서 한 번씩 돈 뒤(2027-01 이후) 이 블록째 지워도 됨.
+(function(){
+  const OLD_KEYS=['wl_body_goal','mprompt_last_kind','greeting_cleanup_last','iitabi_trips','_recur_cleanup_v1_done','_recur_cleanup_v2_done',
+    'contents_cid_migrated_months','data_recovery_last_used','habits_delpending_list','wishlist:meal',GPEND_PREFIX+'wishlist:meal'];
+  // 날짜가 붙은 옛 키 — 모닝플로우·아침루틴(11/9 교체), 독서 로그(9/11 진행률 로그로 통합), 반복 완료·예외(9/7), 하루한줄 대기(11/26 gpend로 통일)
+  const OLD_PREFIXES=['mflow:','mflow_pending:','mroutine:','rdlog:','rdlog_pending:','recur_done:','recur_exc:','oneline_pending:'];
+  try{
+    Object.keys(localStorage).forEach(k=>{
+      if(OLD_KEYS.includes(k)||OLD_PREFIXES.some(p=>k.startsWith(p)))localStorage.removeItem(k);
     });
   }catch(e){}
 })();
@@ -7891,8 +7884,7 @@ function openTodoModal(editIdx=-1){
   const alertTimeVal=existing?.alertTime||'';
   alertTimeInp.dataset.value=alertTimeVal;alertTimeInp.textContent=alertTimeVal||'알림 없음';
   document.getElementById('todo-alert-time-clear').style.display=alertTimeVal?'block':'none';
-  // todoAlertOn이 저장 안 된 기존 데이터는 alertTime이 있으면 기본 on으로 간주(하위호환)
-  modal.dataset.todoAlertOn=alertTimeVal?(existing?.todoAlertOn===false?'':'1'):'';
+  modal.dataset.todoAlertOn=alertTimeVal&&existing?.todoAlertOn?'1':'';
   updateTodoAlertIcon();
   // 연속일정(며칠간) 초기화 — 기존에 eventEndDate가 있고 시작일과 다르면 화살표 펼침 상태로 복원
   const multidayArrow=document.getElementById('todo-multiday-arrow');
@@ -10402,6 +10394,15 @@ function _itunesJsonp(q,country){
     document.body.appendChild(script);
   });
 }
+// 외부 검색 결과 한 줄(음악·영화·드라마·시즌·책 공용) — 포스터가 없으면 종류별 기호(placeholder)로 대신.
+// subHtml은 이미 이스케이프한 부제(가수·연도·저자 등).
+function _apiResultItem(poster,placeholder,title,subHtml,onClick){
+  const div=document.createElement('div');div.className='api-result-item';
+  div.innerHTML=(poster?`<img class="api-result-poster" src="${safeUrl(poster)}" alt="">`:`<div class="api-result-poster-placeholder">${placeholder}</div>`)
+    +`<div class="api-result-info"><div class="api-result-title">${escapeHtml(title)}</div><div class="api-result-sub">${subHtml}</div></div>`;
+  div.addEventListener('click',onClick);
+  return div;
+}
 async function searchITunes(q,el){
   let results=null,krTried=false;
   if(!_itunesKrBroken){
@@ -10423,10 +10424,7 @@ async function searchITunes(q,el){
     const date=(item.releaseDate||'').slice(0,4);
     const album=item.collectionName||'';
     const poster=item.artworkUrl100||null;
-    const div=document.createElement('div');div.className='api-result-item';
-    div.innerHTML=poster?`<img class="api-result-poster" src="${safeUrl(poster)}" alt="">`:`<div class="api-result-poster-placeholder">♩</div>`;
-    div.innerHTML+=`<div class="api-result-info"><div class="api-result-title">${escapeHtml(title)}</div><div class="api-result-sub">${escapeHtml(artist)}${date?' · '+escapeHtml(date):''}</div></div>`;
-    div.addEventListener('click',()=>selectApiResult(title,poster,artist,date,item.trackViewUrl||null,null,album));el.appendChild(div);
+    el.appendChild(_apiResultItem(poster,'♩',title,escapeHtml(artist)+(date?' · '+escapeHtml(date):''),()=>selectApiResult(title,poster,artist,date,item.trackViewUrl||null,null,album)));
   });
 }
 async function searchTMDB(q,cat,el){
@@ -10439,11 +10437,8 @@ async function searchTMDB(q,cat,el){
   results.forEach(item=>{
     const title=item.title||item.name||'';const date=(item.release_date||item.first_air_date||'').slice(0,4);
     const poster=item.poster_path?`https://image.tmdb.org/t/p/w92${item.poster_path}`:null;
-    const div=document.createElement('div');div.className='api-result-item';
-    div.innerHTML=poster?`<img class="api-result-poster" src="${safeUrl(poster)}" alt="">`:`<div class="api-result-poster-placeholder">🎬</div>`;
-    div.innerHTML+=`<div class="api-result-info"><div class="api-result-title">${escapeHtml(title)}</div><div class="api-result-sub">${escapeHtml(date)}</div></div>`;
     // 드라마는 TMDB가 전 시즌을 한 작품으로 주므로, 시즌이 2개 이상이면 시즌을 골라 "제목 시즌 N"으로 따로 등록(시즌마다 텀이 커서 완결을 시즌 단위로 처리하기 위함).
-    div.addEventListener('click',()=>type==='tv'?pickTmdbSeason(item,title,poster,date,el):selectApiResult(title,poster,date,'',null,{tmdbId:item.id,tmdbType:type}));el.appendChild(div);
+    el.appendChild(_apiResultItem(poster,'🎬',title,escapeHtml(date),()=>type==='tv'?pickTmdbSeason(item,title,poster,date,el):selectApiResult(title,poster,date,'',null,{tmdbId:item.id,tmdbType:type})));
   });
 }
 async function searchKakaoBook(q,el){
@@ -10461,11 +10456,8 @@ async function searchKakaoBook(q,el){
     el.innerHTML='';
     results.forEach(item=>{
       const title=item.title||'';const author=(item.authors||[]).join(', ');const poster=item.thumbnail||null;
-      const isbn=item.isbn||''; // 카카오 응답: "isbn10 isbn13" 형태 공백구분 — 알라딘 페이지 수 보완 조회용
-      const div=document.createElement('div');div.className='api-result-item';
-      div.innerHTML=poster?`<img class="api-result-poster" src="${safeUrl(poster)}" alt="">`:`<div class="api-result-poster-placeholder">📚</div>`;
-      div.innerHTML+=`<div class="api-result-info"><div class="api-result-title">${escapeHtml(title)}</div><div class="api-result-sub">${escapeHtml(author)}</div></div>`;
-      div.addEventListener('click',()=>{selectApiResult(title,poster,author,item.publisher||'');fetchAladinPageCountInto('cm-total-pages',isbn);});el.appendChild(div);
+      const isbn=item.isbn||''; // 카카오 응답: "isbn10 isbn13" 형태 공백구분 — 페이지 수 보완 조회용
+      el.appendChild(_apiResultItem(poster,'📚',title,escapeHtml(author),()=>{selectApiResult(title,poster,author,item.publisher||'');fetchBookPageCountInto('cm-total-pages',isbn);}));
     });
   }catch(e){
     console.error('카카오 책 검색 네트워크 오류',e);
@@ -10599,14 +10591,15 @@ function fileToBase64(file){
     reader.readAsDataURL(file);
   });
 }
-const ALADIN_PROXY_URL='https://aladin-book-proxy.faith-003.workers.dev/';
-// 카카오 책 검색 결과의 isbn으로 알라딘 프록시(Cloudflare Worker)를 조회해 페이지 수를 targetInputId에 채움.
+const BOOK_PAGES_PROXY_URL='https://aladin-book-proxy.faith-003.workers.dev/'; // 워커 이름은 예전 그대로(aladin-book-proxy)
+// 카카오 책 검색 결과의 isbn으로 책 페이지 수 워커(Cloudflare)를 조회해 페이지 수를 targetInputId에 채움.
+// 워커는 2026-12-02 알라딘 OpenAPI 종료로 국립중앙도서관 ISBN 서지정보 API를 대신 조회함(server/README.md 참고).
 // 카카오는 페이지 수 필드 자체가 없어서 별도 소스가 필요 — 검색 결과 클릭 직후 1회만 호출, 실패/누락 시 조용히 스킵(수동 입력 폴백 유지).
-async function fetchAladinPageCountInto(targetInputId,isbnRaw){
+async function fetchBookPageCountInto(targetInputId,isbnRaw){
   const isbn=(isbnRaw||'').trim().split(/\s+/).pop(); // "isbn10 isbn13" 중 뒤쪽(13자리) 우선 사용
   if(!isbn)return;
   try{
-    const res=await fetch(`${ALADIN_PROXY_URL}?isbn=${encodeURIComponent(isbn)}`);
+    const res=await fetch(`${BOOK_PAGES_PROXY_URL}?isbn=${encodeURIComponent(isbn)}`);
     if(!res.ok)return;
     const data=await res.json();
     if(!data.pageCount)return;
@@ -10614,7 +10607,7 @@ async function fetchAladinPageCountInto(targetInputId,isbnRaw){
     const input=document.getElementById(targetInputId);
     if(input)input.value=data.pageCount;
   }catch(e){
-    console.error('알라딘 페이지 수 조회 실패',e);
+    console.error('책 페이지 수 조회 실패',e);
   }
 }
 // 드라마 검색 결과 클릭 → 시즌 목록 조회. 정규 시즌(0=스페셜 제외)이 1개 이하이거나 조회 실패면 기존처럼 작품 단위로 바로 선택.
@@ -10635,15 +10628,11 @@ async function pickTmdbSeason(item,title,poster,date,el){
     const sYear=(s.air_date||'').slice(0,4);
     const sPoster=s.poster_path?`https://image.tmdb.org/t/p/w92${s.poster_path}`:poster;
     const eps=s.episode_count||0;
-    const div=document.createElement('div');div.className='api-result-item';
-    div.innerHTML=(sPoster?`<img class="api-result-poster" src="${safeUrl(sPoster)}" alt="">`:`<div class="api-result-poster-placeholder">🎬</div>`)
-      +`<div class="api-result-info"><div class="api-result-title">${escapeHtml(sTitle)}</div><div class="api-result-sub">${[sYear,eps?eps+'화':'공개 예정'].filter(Boolean).join(' · ')}</div></div>`;
-    div.addEventListener('click',()=>{
+    el.appendChild(_apiResultItem(sPoster,'🎬',sTitle,[sYear,eps?eps+'화':'공개 예정'].filter(Boolean).join(' · '),()=>{
       selectApiResult(sTitle,sPoster,sYear||date,'',null,null);
       _selectedTotalUnit=eps||null; // selectApiResult가 비워둔 총량을 이 시즌 화수로 채움(공개 예정은 총량 없음)
       renderCmProgressHint();
-    });
-    el.appendChild(div);
+    }));
   });
 }
 // TMDB 상세 엔드포인트로 총 회차(tv)/총 러닝타임분(movie)을 가져옴 — 검색 결과 클릭 직후 1회만 호출.
@@ -11015,10 +11004,8 @@ function buildDayDetailHtml(dk){
   const headerHtml=oneLine?`<div style="font-size:var(--dow-label-size);color:var(--ts);font-style:italic;margin-bottom:10px;">&#x275D; ${escapeHtml(oneLine)} &#x275E;</div>`:'';
   let items='';
   if(sleep.sleep||sleep.wake){
-    const sv=sleep.sleep?sleep.sleep.split(':').map(Number):null;
-    const wv=sleep.wake?sleep.wake.split(':').map(Number):null;
-    let dur='';
-    if(sv&&wv){let m=(wv[0]*60+wv[1])-(sv[0]*60+sv[1]);if(m<0)m+=1440;dur=` · ${Math.floor(m/60)}h ${m%60}m`;}
+    const m=sleepDurMin(sleep);
+    const dur=m!=null?` · ${Math.floor(m/60)}h ${m%60}m`:'';
     items+=`<div class="cal-detail-row"><div class="cal-detail-icon"><i class="ti ti-moon-stars sub-tm-13" aria-hidden="true"></i></div><span class="cal-detail-text" style="color:var(--ts);">${sleep.sleep||'--'} 취침 · ${sleep.wake||'--'} 기상${dur}</span></div>`;
   }
   if(doneTodos.length>0){
@@ -11162,102 +11149,52 @@ function calShowAll(dk){
 }
 
 // ── MONTHLY STAT BAR
-function renderMonthlyStatBar(){
-  const el=document.getElementById('monthly-stat-bar');if(!el)return;
-  const y=_calYear,mo=_calMonth;
-  const dim=new Date(y,mo+1,0).getDate();
+// 월간·주간 미니 통계바(메모·완료 할일·습관 달성률·콘텐츠·평균 수면) — 날짜 범위만 다르고 규칙은 하나.
+// 습관 달성률(%)만 "오늘까지"로 분모를 제한(아직 오지 않은 날을 미달성으로 세지 않음), 오프 기간도 분모에서 제외.
+// 메모·할일·수면은 누적 합계·평균이라 범위 전체를 그대로 셈(안 온 날은 더해질 게 없음).
+// 콘텐츠: 진행중은 제외, 완료(done/stopped)된 것만 종료일(endDate)이 범위 안이면 1회 카운트.
+// music은 완결 개념이 없어 status가 항상 'watching'이라 위 필터를 못 통과 — 등록일(startDate) 기준으로 따로 셈.
+// contentMk: getContentsForReport가 "그 달+전달 이월분"을 합쳐 주므로, 한 주는 끝나는 날이 속한 달 하나만 조회하면 충분.
+function _renderStatBar(el,dates,contentMk,wrapStyle){
   let memos=0,todos=0,hc=0,ht=0,sleepMin=0,sleepCnt=0;
   const habits=getHabits();
-  const today=new Date();
-  // 습관 달성률(%)만 당월인 경우 "오늘까지"로 분모를 제한 — 아직 오지 않은 날을 미달성으로 세지 않기 위함.
-  // memos/todos/sleep은 누적 합계·평균이라 31일 기준이어도 왜곡 없음(안 온 날은 그냥 안 더해짐).
-  const isCurMonth=(y===today.getFullYear()&&mo===today.getMonth());
-  const habitLastDay=isCurMonth?today.getDate():dim;
-  for(let d=1;d<=dim;d++){
-    const dk=`${y}-${pad(mo+1)}-${pad(d)}`;
-    memos+=getMemos(dk).length;todos+=getTodos(dk).filter(t=>t.done).length;
-    const sl=getSleep(dk);
-    if(sl.sleep&&sl.wake){const sv=sl.sleep.split(':').map(Number),wv=sl.wake.split(':').map(Number);let m=(wv[0]*60+wv[1])-(sv[0]*60+sv[1]);if(m<0)m+=1440;sleepMin+=m;sleepCnt++;}
-    if(d>habitLastDay)continue;
-    const date=new Date(y,mo,d);const wk=weekKey(date);const dow=monIdx(date);
-    const checks=getHabitChecks(wk);
-    habits.forEach(h=>{
-      if(!_isHabitActiveOn(h,dk)||isVacationDate(dk))return; // 오프 기간은 습관 달성률 분모에서 제외
-      ht++;if(checks[`${h.id}-${dow}`])hc++;
-    });
-  }
-  const pct=ht>0?Math.round(hc/ht*100):0;
-  const mk=calMonthKey();
-  // 콘텐츠 통계: 진행중은 제외, 완료(done/stopped)된 것만 종료일(endDate) 기준으로 그 달에 정확히 1회 카운트.
-  // getContentsForReport가 이미 "당월+전월 이월분"을 합쳐서 정확히 제공하므로 그대로 재사용.
-  // music은 완결 개념이 없어 status가 항상 'watching'이므로 위 필터를 통과 못 함 — 등록일(startDate) 기준으로 별도 집계.
-  const mcAll=getContentsForReport(mk);
-  const cc=mcAll.filter(c=>
-    c.cat!=='music'&&isContentFinished(c)&&c.endDate&&c.endDate.slice(0,7)===mk
-  ).length+mcAll.filter(c=>c.cat==='music'&&(c.startDate||'').slice(0,7)===mk).length;
-  const avgSleep=sleepCnt>0?(sleepMin/sleepCnt/60).toFixed(1):'-';
-  el.innerHTML=`<div class="stat-bar-wrap">
-    <div class="sbar-item"><i class="ti ti-notes sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${memos}</span></div>
-    <div class="sbar-div"></div>
-    <div class="sbar-item"><i class="ti ti-checkbox sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${todos}</span></div>
-    <div class="sbar-div"></div>
-    <div class="sbar-item"><i class="ti ti-chart-donut sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${pct}%</span></div>
-    <div class="sbar-div"></div>
-    <div class="sbar-item"><i class="ti ti-stack-2 sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${cc}</span></div>
-    <div class="sbar-div"></div>
-    <div class="sbar-item"><i class="ti ti-moon-stars sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${avgSleep}h</span></div>
-  </div>`;
-}
-// 주간탭 미니 통계바 — renderMonthlyStatBar와 동일한 원칙(콘텐츠는 완료+종료일 기준)을 주 단위로 적용.
-function renderWeeklyStatBar(){
-  const el=document.getElementById('weekly-stat-bar');if(!el)return;
-  const wk=weekKey(getWeeklyBase());
-  const wkStart=new Date(wk.replace('week:',''));
-  let memos=0,todos=0,hc=0,ht=0,sleepMin=0,sleepCnt=0;
-  const habits=getHabits();
-  const days=[];
   const today=new Date();today.setHours(0,0,0,0);
-  for(let i=0;i<7;i++){
-    const d=new Date(wkStart);d.setDate(wkStart.getDate()+i);
-    days.push(d);
+  dates.forEach(d=>{
     const dk=dateKey(d);
     memos+=getMemos(dk).length;todos+=getTodos(dk).filter(t=>t.done).length;
-    const sl=getSleep(dk);
-    if(sl.sleep&&sl.wake){const sv=sl.sleep.split(':').map(Number),wv=sl.wake.split(':').map(Number);let m=(wv[0]*60+wv[1])-(sv[0]*60+sv[1]);if(m<0)m+=1440;sleepMin+=m;sleepCnt++;}
-    // 습관 달성률(%)만 "오늘까지"로 분모를 제한 — 아직 오지 않은 날을 미달성으로 세지 않기 위함(월간탭과 동일한 원칙).
-    if(d>today)continue;
+    const m=sleepDurMin(getSleep(dk));
+    if(m!=null){sleepMin+=m;sleepCnt++;}
+    if(d>today)return;
     const dow=monIdx(d);
-    const checks=getHabitChecks(wk);
+    const checks=getHabitChecks(weekKey(d));
     habits.forEach(h=>{
-      if(!_isHabitActiveOn(h,dk)||isVacationDate(dk))return; // 오프 기간은 습관 달성률 분모에서 제외
+      if(!_isHabitActiveOn(h,dk)||isVacationDate(dk))return;
       ht++;if(checks[`${h.id}-${dow}`])hc++;
     });
-  }
+  });
   const pct=ht>0?Math.round(hc/ht*100):0;
-  // 콘텐츠: 완료(done/stopped)된 것만, 종료일이 이 주(월~일) 안에 속하면 1회 카운트.
-  // getContentsForReport(m)이 이미 "m월+전달 이월분"을 합쳐서 주므로, 한 주(최대 7일)는
-  // 항상 같은 달이거나 인접한 두 달에만 걸치기 때문에 종료일이 속한 달(wkEnd 기준) 하나만 조회하면 충분.
-  const wkEnd=days[6];
-  // music은 완결 개념이 없어 status가 항상 'watching'이므로 위 필터를 통과 못 함 — 등록일(startDate) 기준으로 별도 집계.
-  const wcAll=getContentsForReport(monthKey(wkEnd));
-  const cc=wcAll.filter(c=>
-    c.cat!=='music'&&isContentFinished(c)&&c.endDate&&
-    c.endDate>=dateKey(wkStart)&&c.endDate<=dateKey(wkEnd)
-  ).length+wcAll.filter(c=>
-    c.cat==='music'&&c.startDate&&c.startDate>=dateKey(wkStart)&&c.startDate<=dateKey(wkEnd)
-  ).length;
-  const wkAvgSleep=sleepCnt>0?(sleepMin/sleepCnt/60).toFixed(1):'-';
-  el.innerHTML=`<div class="stat-bar-wrap" style="border-top:none;margin-top:0;">
-    <div class="sbar-item"><i class="ti ti-notes sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${memos}</span></div>
-    <div class="sbar-div"></div>
-    <div class="sbar-item"><i class="ti ti-checkbox sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${todos}</span></div>
-    <div class="sbar-div"></div>
-    <div class="sbar-item"><i class="ti ti-chart-donut sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${pct}%</span></div>
-    <div class="sbar-div"></div>
-    <div class="sbar-item"><i class="ti ti-stack-2 sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${cc}</span></div>
-    <div class="sbar-div"></div>
-    <div class="sbar-item"><i class="ti ti-moon-stars sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${wkAvgSleep}h</span></div>
-  </div>`;
+  const fromDk=dateKey(dates[0]),toDk=dateKey(dates[dates.length-1]);
+  const inRange=v=>!!v&&v>=fromDk&&v<=toDk;
+  const all=getContentsForReport(contentMk);
+  const cc=all.filter(c=>c.cat!=='music'&&isContentFinished(c)&&inRange(c.endDate)).length
+    +all.filter(c=>c.cat==='music'&&inRange(c.startDate)).length;
+  const avgSleep=sleepCnt>0?(sleepMin/sleepCnt/60).toFixed(1):'-';
+  const item=(ic,v)=>`<div class="sbar-item"><i class="ti ${ic} sub-tm-13" aria-hidden="true"></i><span class="sbar-num">${v}</span></div>`;
+  el.innerHTML=`<div class="stat-bar-wrap"${wrapStyle?` style="${wrapStyle}"`:''}>`
+    +[item('ti-notes',memos),item('ti-checkbox',todos),item('ti-chart-donut',pct+'%'),item('ti-stack-2',cc),item('ti-moon-stars',avgSleep+'h')].join('<div class="sbar-div"></div>')
+    +'</div>';
+}
+function renderMonthlyStatBar(){
+  const el=document.getElementById('monthly-stat-bar');if(!el)return;
+  const y=_calYear,mo=_calMonth,dim=new Date(y,mo+1,0).getDate();
+  const dates=[];for(let d=1;d<=dim;d++)dates.push(new Date(y,mo,d));
+  _renderStatBar(el,dates,calMonthKey());
+}
+function renderWeeklyStatBar(){
+  const el=document.getElementById('weekly-stat-bar');if(!el)return;
+  const wkStart=parseDk(weekKey(getWeeklyBase()).replace('week:',''));
+  const dates=[];for(let i=0;i<7;i++){const d=new Date(wkStart);d.setDate(wkStart.getDate()+i);dates.push(d);}
+  _renderStatBar(el,dates,monthKey(dates[6]),'border-top:none;margin-top:0;');
 }
 
 
@@ -11481,8 +11418,8 @@ function recordMealTime(dk,k){
 }
 // 카탈로그 도입으로 4색→7색 확장(lavender/orange/warmgray 추가) — 각 팔레트는 index.html의
 // --pal-*-bg/text/border 변수가 실제로 존재하는 것만 사용(peach는 존재하지 않아 orange로 대체).
-// 습관 색상을 리듬 카테고리와 통일하며 lime 추가(정리↔리듬home). mint는 더 이상 습관에서 안 쓰지만
-// 매핑 자체는 남겨둠(과거 데이터 호환 — 예전에 mint로 저장된 커스텀 습관이 있을 수 있음).
+// 습관 색상을 리듬 카테고리와 통일하며 lime 추가(정리↔리듬home). mint는 새 습관 기본색에서는 빠졌지만
+// 지금도 mint로 저장된 습관이 있어(2026-12 확인) 매핑을 유지.
 const HABIT_COLOR_BG={mint:'var(--pal-mint-bg)',pink:'var(--pal-pink-bg)',sky:'var(--pal-sky-bg)',yellow:'var(--pal-yellow-bg)',lavender:'var(--pal-lavender-bg)',orange:'var(--pal-orange-bg)',warmgray:'var(--pal-warmgray-bg)',lime:'var(--pal-lime-bg)'};
 const HABIT_COLOR_TEXT={mint:'var(--pal-mint-text)',pink:'var(--pal-pink-text)',sky:'var(--pal-sky-text)',yellow:'var(--pal-yellow-text)',lavender:'var(--pal-lavender-text)',orange:'var(--pal-orange-text)',warmgray:'var(--pal-warmgray-text)',lime:'var(--pal-lime-text)'};
 const HABIT_COLOR_BORDER={mint:'var(--pal-mint-border)',pink:'var(--pal-pink-border)',sky:'var(--pal-sky-border)',yellow:'var(--pal-yellow-border)',lavender:'var(--pal-lavender-border)',orange:'var(--pal-orange-border)',warmgray:'var(--pal-warmgray-border)',lime:'var(--pal-lime-border)'};
@@ -13586,6 +13523,17 @@ function renderRdStreak(){
   el.textContent=s>0?`연속 ${s}일째 읽고 있어요`:'오늘부터 다시 시작해볼까요?';
 }
 let _rdQuoteShowAll=false;
+// 문장 코멘트 편집칸(읽는 중 문장·완독 문장·완독 코멘트 목록 공용) — 저장 시 실행할 코드(onSave)만 다름.
+// 편집칸 바깥 클릭이 카드 열기/닫기로 번지지 않게 감싼 div에서 막음.
+function _qcEditorHtml(q,onSave){
+  return `<div id="qc-editor-${q.cid}" class="qc-editor" style="display:none;margin-top:5px;" onclick="event.stopPropagation();">
+        <textarea class="qc-comment-textarea" placeholder="이 문장에 대한 감상을 적어보세요">${escapeHtml(q.comment||'')}</textarea>
+        <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:4px;">
+          <span onclick="event.stopPropagation();document.getElementById('qc-editor-${q.cid}').style.display='none';" style="font-size:var(--dow-label-size);color:var(--tm);cursor:pointer;padding:3px 8px;">취소</span>
+          <span onclick="event.stopPropagation();${onSave}" style="font-size:var(--dow-label-size);color:var(--pal-mintlime);cursor:pointer;padding:3px 8px;font-weight:600;">저장</span>
+        </div>
+      </div>`;
+}
 function renderRdQuotes(){
   const listEl=document.getElementById('rd-quote-list');if(!listEl)return;
   const foldEl=document.getElementById('rd-quote-fold');
@@ -13609,13 +13557,7 @@ function renderRdQuotes(){
   let html=shown.map(q=>`<div class="rd-quote-item">
       <div class="rd-quote-text" data-cid="${q.cid}" onclick="startEditQuoteText('${q.cid}')" style="cursor:pointer;">${escapeHtml(q.text)}</div>
       ${q.comment?`<div class="rd-quote-comment" onclick="toggleQuoteCommentEditor('${q.cid}')" style="font-size:var(--dow-label-size);color:var(--pal-mintlime);margin-top:4px;padding:5px 8px;background:rgba(102,160,85,0.14);border-radius:8px;cursor:pointer;">${escapeHtml(q.comment)}</div>`:''}
-      <div id="qc-editor-${q.cid}" class="qc-editor" style="display:none;margin-top:5px;" onclick="event.stopPropagation();">
-        <textarea class="qc-comment-textarea" placeholder="이 문장에 대한 감상을 적어보세요">${escapeHtml(q.comment||'')}</textarea>
-        <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:4px;">
-          <span onclick="document.getElementById('qc-editor-${q.cid}').style.display='none';" style="font-size:var(--dow-label-size);color:var(--tm);cursor:pointer;padding:3px 8px;">취소</span>
-          <span onclick="commitQuoteComment('${q.cid}')" style="font-size:var(--dow-label-size);color:var(--pal-mintlime);cursor:pointer;padding:3px 8px;font-weight:600;">저장</span>
-        </div>
-      </div>
+      ${_qcEditorHtml(q,`commitQuoteComment('${q.cid}')`)}
       <span style="position:absolute;right:8px;bottom:6px;display:flex;align-items:center;gap:3px;">
         <span onclick="shareQuoteCard('${q.cid}')" title="공유 이미지" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;color:var(--tm);opacity:0.7;">
           <i class="ti ti-share-2 ico-sz-13" aria-hidden="true"></i>
@@ -13755,13 +13697,7 @@ function renderDoneBookQuotes(bookCid){
   if(!quotes.length){listEl.innerHTML='<div class="rd-quote-empty">아직 모은 문장이 없어요</div>';listEl.style.maxHeight='';listEl.style.overflowY='';return;}
   listEl.innerHTML=quotes.map(q=>`<div class="rd-quote-item">
       <div class="rd-quote-text" data-cid="${q.cid}" onclick="event.stopPropagation();startEditQuoteText('${q.cid}')" style="cursor:pointer;">${escapeHtml(q.text)}</div>
-      <div id="qc-editor-${q.cid}" class="qc-editor" style="display:none;margin-top:5px;" onclick="event.stopPropagation();">
-        <textarea class="qc-comment-textarea" placeholder="이 문장에 대한 감상을 적어보세요">${escapeHtml(q.comment||'')}</textarea>
-        <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:4px;">
-          <span onclick="event.stopPropagation();document.getElementById('qc-editor-${q.cid}').style.display='none';" style="font-size:var(--dow-label-size);color:var(--tm);cursor:pointer;padding:3px 8px;">취소</span>
-          <span onclick="event.stopPropagation();commitDoneQuoteComment('${q.cid}','${bookCid}')" style="font-size:var(--dow-label-size);color:var(--pal-mintlime);cursor:pointer;padding:3px 8px;font-weight:600;">저장</span>
-        </div>
-      </div>
+      ${_qcEditorHtml(q,`commitDoneQuoteComment('${q.cid}','${bookCid}')`)}
       <span style="position:absolute;right:8px;bottom:6px;display:flex;align-items:center;gap:3px;">
         <span onclick="event.stopPropagation();shareQuoteCard('${q.cid}')" title="공유 이미지" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:var(--tm);opacity:0.7;">
           <i class="ti ti-share-2 ico-sz-11" aria-hidden="true"></i>
@@ -13794,13 +13730,7 @@ function renderDoneBookComments(bookCid){
   listEl.innerHTML=quotes.map(q=>`<div class="rd-comment-item">
       <div class="rd-quote-text" style="font-size:var(--dow-label-size);color:var(--tm);margin-bottom:4px;">${escapeHtml(q.text)}</div>
       <div class="rd-quote-comment" onclick="event.stopPropagation();toggleQuoteCommentEditor('${q.cid}')" style="font-size:var(--dow-label-size);color:var(--tp);padding:6px 8px;background:rgba(var(--divider-rgb),0.14);border-radius:8px;cursor:pointer;">${escapeHtml(q.comment)}</div>
-      <div id="qc-editor-${q.cid}" class="qc-editor" style="display:none;margin-top:5px;" onclick="event.stopPropagation();">
-        <textarea class="qc-comment-textarea" placeholder="이 문장에 대한 감상을 적어보세요">${escapeHtml(q.comment||'')}</textarea>
-        <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:4px;">
-          <span onclick="event.stopPropagation();document.getElementById('qc-editor-${q.cid}').style.display='none';" style="font-size:var(--dow-label-size);color:var(--tm);cursor:pointer;padding:3px 8px;">취소</span>
-          <span onclick="event.stopPropagation();commitDoneQuoteComment('${q.cid}','${bookCid}');renderDoneBookComments('${bookCid}')" style="font-size:var(--dow-label-size);color:var(--pal-mintlime);cursor:pointer;padding:3px 8px;font-weight:600;">저장</span>
-        </div>
-      </div>
+      ${_qcEditorHtml(q,`commitDoneQuoteComment('${q.cid}','${bookCid}');renderDoneBookComments('${bookCid}')`)}
     </div>`).join('');
   listEl.style.maxHeight='320px';
   listEl.style.overflowY='auto';
@@ -14297,7 +14227,7 @@ function renderWatchCalWeekRow(){
   }
   el.innerHTML=html;
 }
-// 하단 상세 — 독서달력 renderReadingCalDayDetailHtml과 동일한 mr-card/mr-sec-title 톤(포스터+제목+메타 한 줄)
+// 하단 상세 — mr-card/mr-sec-title 톤(포스터+제목+메타 한 줄)
 // 각 항목에 코멘트 아이콘 노출 — cid가 있는 항목만 코멘트 작성 가능(콘텐츠탭 등록 원본 기준으로만 연결)
 function renderWatchCalDetail(){
   const el=document.getElementById('wcal-detail');if(!el)return;
@@ -14315,7 +14245,7 @@ function renderWatchCalDetail(){
     const noteBtnHtml=it.cid?`<span class="wcal-note-icon${hasNote?' has':''}" onclick="openWcalNoteInput('${it.cid}','${dk}',${idx})" title="코멘트"><i class="ti ti-message-circle ico-sz-13" aria-hidden="true"></i></span>`:'';
     const statusBadgeHtml=it.status==='watching'?'<span class="wcal-status-badge watching">진행중</span>':(it.status==='done'?'<span class="wcal-status-badge done">완결</span>':(it.status==='stopped'?'<span class="wcal-status-badge stopped">중단</span>':''));
     const noteRowHtml=`<div id="wcal-note-row-${idx}"></div>`;
-    // 감상시간 — 리듬블록(그날 세션 시작~종료), 독서달력과 동일한 방식. 음악은 리듬블록 기반이 아니라 제외.
+    // 감상시간 — 리듬블록(그날 세션 시작~종료). 음악은 리듬블록 기반이 아니라 제외.
     let timeText='';
     if(catPrefix[it.cat]){
       const target=catPrefix[it.cat]+it.title;
@@ -14496,7 +14426,7 @@ function chExpandMonth(mk){
   el.innerHTML=renderContentAsGridHtml(byCat);
 }
 
-// ── 콘텐츠 허브 — 코멘트 모아보기(타임라인, 읽기 전용) — 독서코너의 독서달력 진입구와 동일한 위치의 헤더 아이콘으로 진입 ──
+// ── 콘텐츠 허브 — 코멘트 모아보기(타임라인, 읽기 전용) — 콘텐츠 허브 상단 타임라인 아이콘으로 진입 ──
 // 완결 코멘트(contents.review+stars, 작품당 1개)와 감상 메모(wcal_note, 날짜당 여러 개)를 함께 모아 보여줌.
 // 날짜순: 완결 코멘트는 카드, 감상 메모는 그 아래 곁가지로 — 시간 흐름이 기준축.
 // 작품별: 작품 카드 하나에 완결 총평 + 그 작품에 남긴 감상 메모들을 날짜순으로 접어 넣음 — 작품이 기준축.

@@ -1,7 +1,6 @@
-// rebuild: 2026-08-27
 // ══════════════════════════════════════════════════════════
-// iikoto 태블릿(iPad mini 가로) 전용 읽기 전용 대시보드
-// - 입력 기능 없음. iikoto 본 Supabase 프로젝트를 그대로 읽기만 함.
+// iikoto 아카이브앱 — 기록을 모아 보는 읽기 전용 대시보드(iPad·PC 가로 우선, 세로·모바일 화면도 지원)
+// - 기록 입력 기능 없음(설정의 앱 키 입력만). iikoto 본 Supabase 프로젝트를 그대로 읽기만 함.
 // - 유지보수: 주요 기능 변경 시 수동으로 반영(자동 동기화 없음)
 // ══════════════════════════════════════════════════════════
 
@@ -82,29 +81,21 @@ function _habitCheckCountOf(h,checksArr){
   const key=_habitCheckKeyOf(h);
   return (checksArr||[]).filter(c=>c.habit_name===key).length;
 }
-// [2026-09-06 periods 전환] 본앱이 created_at_key/archived_at 단일값 구조를 periods(jsonb 배열,
-// [{start,end}], end:null=진행중) 구조로 전환함에 따라 아카이브도 동일하게 맞춤. 기존 단일값 방식은
-// 재활성화(온→오프→온)를 반복하면 재활성화 시점의 created_at_key로 덮어써져 과거 활성 구간(과거 실적)이
-// 통계에서 사라지는 문제가 있었음 — periods 배열은 온오프를 몇 번 반복해도 각 활성 구간이 독립적으로
-// 누적 보존됨. 서버 habits 테이블에 periods(jsonb) 컬럼이 추가되었고, 본앱은 더 이상 created_at_key/
-// archived_at을 갱신하지 않음(구버전 폴백 읽기용으로만 남아있음) — 아카이브도 periods를 우선 읽어야
-// 본앱에서 앞으로 발생하는 온오프 변경이 정확히 반영됨.
+// 습관 활성 구간은 periods(jsonb 배열, [{start,end}], end:null=진행중)만 봄 — 본앱과 같은 규칙.
+// 온오프를 여러 번 반복해도 각 활성 구간이 독립적으로 남음. periods가 비어 있으면(구간 이력 도입 전부터 쓰던 습관) 항상 활성.
+// (예전 단일값 칸 created_at_key/archived_at 예비 읽기는 두 값이 periods에 이미 옮겨져 있어 2026-12-07 제거)
 function _habitPeriods(h){
-  if(h.periods&&h.periods.length)return h.periods;
-  // [2026-09-06 폴백 보강] start(created_at_key) 없이 end(archived_at)만 있는 경우도 놓치지 않도록 —
-  // 둘 중 하나라도 있으면 폴백 구간을 만든다(둘 다 없어야만 "구간 정보 없음"으로 처리).
-  if(h.created_at_key||h.archived_at)return [{start:h.created_at_key||null,end:h.archived_at||null}];
-  return [];
+  return (h.periods&&h.periods.length)?h.periods:[];
 }
 function _isHabitCurrentlyOn(h){
   const p=_habitPeriods(h);
-  if(!p.length)return !h.archived_at; // periods/created_at_key 둘 다 없는 아주 오래된 습관은 archived_at만으로 최소 판정
+  if(!p.length)return true;
   const last=p[p.length-1];
   return !!last&&!last.end;
 }
 // [2026-09-06] 본앱과 동일한 "활성 기간만 정확히 표시" 원칙 — periods 배열 중 dk가 포함되는 구간이
 // 하나라도 있으면 활성. 온오프를 여러 번 반복해도 각 구간이 독립적으로 판정되므로 정확함.
-// periods도 created_at_key도 전혀 없는 습관(구간 이력 도입 이전부터 있던 데이터)은 항상 활성으로 간주.
+// periods가 비어 있는 습관(구간 이력 도입 이전부터 있던 데이터)은 항상 활성으로 간주.
 function _isHabitActiveOn(h,dk){
   const periods=_habitPeriods(h);
   if(!periods.length)return true;
@@ -182,6 +173,10 @@ function toDawnAdjustedMin(min,cutoffMin){
   const c=cutoffMin!=null?cutoffMin:DAWN_CUTOFF_MIN;
   return min<c?min+1440:min;
 }
+// 취침시각 → 평균·규칙성 계산용 분값. 정오(12:00) 이전 취침은 전날 밤에 이어진 것으로 보고 +1440 —
+// 본앱 sleepStatsOf(SLEEP_CUTOFF_MIN)와 같은 기준(2026-12-07 통일, 예전엔 22시 기준이라 21시대 취침이 하루 밀렸음).
+const SLEEP_BED_CUTOFF_MIN=12*60;
+function _bedAdjMin(t){return toDawnAdjustedMin(_dawnTimeToMin(t),SLEEP_BED_CUTOFF_MIN);}
 function toSortKey(t){
   if(!t)return 9999;
   const min=_dawnTimeToMin(t);
@@ -199,7 +194,7 @@ function weekMonthKey(baseDate){
   return monthKeyOf(thu);
 }
 const DOW=['일','월','화','수','목','금','토'];
-const DOW_MON_START=['월','화','수','목','금','토','일']; // 월요일 시작 캘린더(사이드바 미니캘린더, 독서달력)용
+const DOW_MON_START=['월','화','수','목','금','토','일']; // 월요일 시작 캘린더(사이드바 미니캘린더, 감상달력)용
 // 따옴표도 바꿈(11/26 3차 점검) — title="…" 같은 속성 안에 넣을 때 " 가 들어간 제목이 속성을 깨뜨리지 않게
 function escapeHtml(s){const d=document.createElement('div');d.textContent=s==null?'':s;return d.innerHTML.replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 // AI 리포트 HTML 정리(본앱 sanitizeAiHtml과 같은 규칙, 11/26 3차 점검) — 허용 태그와 class/style만 남기고 나머지는 글자로.
@@ -226,11 +221,8 @@ function sanitizeAiHtml(html){
 function avgSleepHoursFromRows(sleepRows){
   let sleepMin=0,sleepCnt=0;
   (sleepRows||[]).forEach(s=>{
-    if(s.sleep_time&&s.wake_time){
-      const sv=s.sleep_time.split(':').map(Number),wv=s.wake_time.split(':').map(Number);
-      let m=(wv[0]*60+wv[1])-(sv[0]*60+sv[1]);if(m<0)m+=1440;
-      sleepMin+=m;sleepCnt++;
-    }
+    const m=_sleepDurMinOf(s);
+    if(m!=null){sleepMin+=m;sleepCnt++;}
   });
   return sleepCnt>0?(sleepMin/sleepCnt/60).toFixed(1):'-';
 }
@@ -346,7 +338,7 @@ function _sleepStatsOf(validRows){
   if(!validRows.length)return {avgMin:null,avgScore:null,reg:null,validCount:0};
   const avgMin=Math.round(validRows.reduce((a,r)=>a+_sleepDurMinOf(r),0)/validRows.length);
   const avgScore=_avgSleepScoreOf(validRows);
-  const sleepMinArr=validRows.map(r=>toDawnAdjustedMin(_dawnTimeToMin(r.sleep_time),22*60));
+  const sleepMinArr=validRows.map(r=>_bedAdjMin(r.sleep_time));
   const wakeMinArr=validRows.map(r=>_dawnTimeToMin(r.wake_time));
   const reg=calcSleepRegularity(sleepMinArr,wakeMinArr);
   return {avgMin,avgScore,reg,validCount:validRows.length};
@@ -1575,15 +1567,18 @@ async function loadWeekTab(){
 // ── 몸 · 식사 카드(본앱 웰니스 허브 연동, 2026-12-07) — 주간·월간 탭 공용 ──
 // meal_entries(eating_out·alcohol 표시)와 body_records(측정)만 읽음. 집계 규칙은 본앱과 같음:
 // 외식=외식 표시 끼니 수, 음주=음주 표시가 있는 날 수, 간식=간식 칸이 적힌 날 수, 거른 아침=끼니가 하나라도 적힌 날 중 아침이 빈 날.
+// 본앱 _wlMealCounts(mealFlagCount)와 같은 규칙 — 외식·음주 표시는 메뉴 글자가 비어 있어도 셈(2026-12-07 통일).
 function _mealFlowOf(rows,fromDk,toDk){
   const by={};
   (rows||[]).forEach(r=>{
-    if(!r.menu||r.date_key<fromDk||r.date_key>toDk)return;
-    const o=by[r.date_key]=by[r.date_key]||{out:0,al:false,snack:false,bf:false};
-    if(r.eating_out)o.out++;if(r.alcohol)o.al=true;if(r.slot==='snack')o.snack=true;if(r.slot==='breakfast')o.bf=true;
+    if(r.date_key<fromDk||r.date_key>toDk)return;
+    const o=by[r.date_key]=by[r.date_key]||{out:0,al:false,snack:false,bf:false,has:false};
+    if(r.eating_out)o.out++;if(r.alcohol)o.al=true;
+    if(!r.menu)return;
+    o.has=true;if(r.slot==='snack')o.snack=true;if(r.slot==='breakfast')o.bf=true;
   });
-  const days=Object.values(by);
-  return {out:days.reduce((a,o)=>a+o.out,0),al:days.filter(o=>o.al).length,snack:days.filter(o=>o.snack).length,skip:days.filter(o=>!o.bf).length,days:days.length};
+  const all=Object.values(by),days=all.filter(o=>o.has);
+  return {out:all.reduce((a,o)=>a+o.out,0),al:all.filter(o=>o.al).length,snack:days.filter(o=>o.snack).length,skip:days.filter(o=>!o.bf).length,days:days.length};
 }
 function _bodyMd(dk){return `${+dk.slice(5,7)}/${+dk.slice(8,10)}`;}
 function _bodyChangeText(cur,prev){
@@ -2946,7 +2941,7 @@ function resetFontSize(){
 
 // ══════════════════════════════════════════════════════════
 // Claude API 키 — 본앱과 동일한 방식(브라우저 localStorage에만 저장, 서버 전송 없음).
-// 월간리포트 "이 달의 마디" 분석에만 사용. 태블릿은 이 하나의 용도로만 씀.
+// 2026-12-04 아카이브앱 자체 AI 호출을 멈춰 지금은 키 입력칸만 남음(같은 출처라 본앱과 같은 키를 공유).
 // ══════════════════════════════════════════════════════════
 function getClaudeKey(){return localStorage.getItem('claude_api_key')||'';}
 function saveClaudeApiKey(){
@@ -2970,25 +2965,6 @@ function _loadClaudeKeyStatus(){
   if(!input)return;
   if(getClaudeKey())input.placeholder='저장됨 (••••••••)';
 }
-// 본앱 callClaude와 동일한 방식(브라우저에서 Anthropic API 직접 호출). 태블릿 전용 용도라 timeout/모델만 그대로 이식.
-async function callClaudeFromTablet(systemPrompt,userContent,maxTokens){
-  const key=getClaudeKey();
-  if(!key)return null;
-  try{
-    const controller=new AbortController();
-    const timer=setTimeout(()=>controller.abort(),30000);
-    const res=await fetch('https://api.anthropic.com/v1/messages',{
-      method:'POST',
-      signal:controller.signal,
-      headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-      body:JSON.stringify({model:'claude-haiku-4-5',max_tokens:maxTokens||500,system:systemPrompt,messages:[{role:'user',content:userContent}]})
-    });
-    clearTimeout(timer);
-    if(!res.ok)return null;
-    const data=await res.json();
-    return (data.content&&data.content[0]&&data.content[0].text)||null;
-  }catch(e){return null;}
-}
 
 // ══════════════════════════════════════════════════════════
 // 리포트탭 — 월간종합/주간 리뷰(2026-11-30 주간종합·습관·메모 통합), 월 단위로 모아보기
@@ -3004,9 +2980,7 @@ function _loadReadReports(){
     const raw=localStorage.getItem(REPORT_READ_KEY);
     if(!raw)return{};
     const parsed=JSON.parse(raw);
-    // 구버전(배열) 데이터 마이그레이션 — {cacheKey:'1'}로 변환해 "버전 무관 읽음"으로 유지(과거 읽음은 존중하되, 이후 재발행분부터 새 로직 적용)
-    if(Array.isArray(parsed)){const map={};parsed.forEach(k=>{map[k]='1';});return map;}
-    return parsed&&typeof parsed==='object'?parsed:{};
+    return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{}; // 다른 형식이면 비우고 서버 기록(report_read:)으로 다시 채움
   }catch(e){return{};}
 }
 function _saveReadReports(map){
@@ -4867,7 +4841,7 @@ function renderYrMetricGrid(ctx){
   const avgSleepHtml=sleepStats?`${Math.floor(sleepStats.avgMin/60)}<span class="unit">시간</span> ${sleepStats.avgMin%60}<span class="unit">분</span>`:'-';
   let avgSleepTimeHtml='-',avgWakeTimeHtml='-';
   if(validSleepRows.length){
-    const sleepMins=validSleepRows.map(r=>toDawnAdjustedMin(_dawnTimeToMin(r.sleep_time),22*60)).filter(v=>v!=null);
+    const sleepMins=validSleepRows.map(r=>_bedAdjMin(r.sleep_time)).filter(v=>v!=null);
     const wakeMins=validSleepRows.map(r=>_dawnTimeToMin(r.wake_time)).filter(v=>v!=null);
     if(sleepMins.length)avgSleepTimeHtml=_minToHHMM(sleepMins.reduce((a,b)=>a+b,0)/sleepMins.length);
     if(wakeMins.length)avgWakeTimeHtml=_minToHHMM(wakeMins.reduce((a,b)=>a+b,0)/wakeMins.length);
@@ -5748,7 +5722,7 @@ function renderYrSleepQuarterTime(ctx,validRows){
     const rowsInQ=validRows.filter(r=>r.date_key&&r.date_key>=sDk&&r.date_key<=eDk);
     if(!rowsInQ.length)return `<div class="ysqt-card empty"><div class="ysqt-range">${range}</div><div class="ysqt-empty">기록 없음</div></div>`;
 
-    const sleepMins=rowsInQ.map(r=>toDawnAdjustedMin(_dawnTimeToMin(r.sleep_time),22*60)).filter(v=>v!=null);
+    const sleepMins=rowsInQ.map(r=>_bedAdjMin(r.sleep_time)).filter(v=>v!=null);
     const wakeMins=rowsInQ.map(r=>_dawnTimeToMin(r.wake_time)).filter(v=>v!=null);
     const sleepAvg=sleepMins.length?sleepMins.reduce((a,b)=>a+b,0)/sleepMins.length:null;
     const wakeAvg=wakeMins.length?wakeMins.reduce((a,b)=>a+b,0)/wakeMins.length:null;
@@ -5867,10 +5841,10 @@ function renderYrSleepConditionTrace(ctx,validRows){
   };
   const lowCatAvg=avgByCat(lowPrevSet),restCatAvg=avgByCat(restPrevSet);
 
-  // 요인4: 취침시각 — 전날 밤 취침시각(22시 cutoff 보정). 전날 자체가 sleep row로 존재해야 계산 가능
+  // 요인4: 취침시각 — 전날 밤 취침시각(정오 기준 보정, _bedAdjMin). 전날 자체가 sleep row로 존재해야 계산 가능
   // (연속된 이틀치 sleep 기록이 필요 — 전날에 기록이 없으면 그 날짜는 자연히 제외됨).
   const sleepByDk={};
-  validRows.forEach(r=>{if(r.date_key&&r.sleep_time)sleepByDk[r.date_key]=toDawnAdjustedMin(_dawnTimeToMin(r.sleep_time),22*60);});
+  validRows.forEach(r=>{if(r.date_key&&r.sleep_time)sleepByDk[r.date_key]=_bedAdjMin(r.sleep_time);});
   const avgSleepTimeOf=dateList=>{
     const vals=dateList.map(dk=>sleepByDk[dk]).filter(v=>v!=null);
     return vals.length?vals.reduce((a,b)=>a+b,0)/vals.length:null;
@@ -6148,8 +6122,7 @@ function renderTimelineSleepBanner(sleep){
   if(wEl)wEl.textContent=w||'--:--';
   if(dEl){
     if(s&&w){
-      const sv=_dawnTimeToMin(s),wv=_dawnTimeToMin(w);
-      let m=wv-sv;if(m<0)m+=1440;
+      const m=_sleepDurMinOf({sleep_time:s,wake_time:w});
       dEl.textContent=Math.floor(m/60)+'h'+(m%60?' '+(m%60)+'m':'');
     }else{
       dEl.textContent='';

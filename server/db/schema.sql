@@ -1,6 +1,7 @@
 -- iikoto Supabase(vqvpzrxmtpryzhontlxc) public 스키마 — 2026-11-16 배포 상태에서 추출한 복원용 정의
 -- 순서: 표 → 제약 → 인덱스. 정책은 policies.sql, DB 함수·트리거는 functions.sql, 예약 작업은 cron.sql.
 -- (중복 정의된 UNIQUE 제약(goal_notes, habit_checks, sleep)도 배포본과 같게 그대로 둠)
+-- 자동 백업 기록 표 backup_log는 이 파일이 아니라 functions.sql(자동 백업 묶음)에 표·정책과 함께 정의돼 있음.
 
 create table public.ai_cache (
   cache_key text not null,
