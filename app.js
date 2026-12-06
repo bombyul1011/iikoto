@@ -155,7 +155,7 @@ function autoCloseUnfinishedRhythmBlocks(todayDk,sleepTime){
   if(!sleepTime)return;
   const sleepMin=dawnTimeToAdjustedMin(sleepTime);
   if(sleepMin==null)return;
-  const yesterdayDk=dateKey(new Date(new Date(todayDk+'T00:00:00').getTime()-86400000));
+  const yesterdayDk=dateKey(new Date(parseDk(todayDk).getTime()-86400000));
   [todayDk,yesterdayDk].forEach(dk=>{
     const blocks=getRhythmBlocks(dk);
     if(!blocks.length)return;
@@ -275,7 +275,7 @@ async function syncMealsDownMany(dks){
 const _filledDays=new Set();
 function _dksBetween(from,to){
   const out=[];if(!from||!to||from>to)return out;
-  const d=new Date(from+'T00:00:00'),end=new Date(to+'T00:00:00');
+  const d=parseDk(from),end=parseDk(to);
   while(d<=end&&out.length<800){out.push(dateKey(d));d.setDate(d.getDate()+1);}
   return out;
 }
@@ -444,8 +444,8 @@ function autoCheckHabitFromRhythm(cat,dk,startTime){
 function checkHabitDirect(habitId,dk,timeStr){
   const habits=getHabits();
   if(!habits.some(h=>h.id===habitId&&_isHabitCurrentlyOn(h)))return;
-  const d=new Date(dk+'T00:00:00');
-  const wk=weekKey(d),dow=(d.getDay()+6)%7;
+  const d=parseDk(dk);
+  const wk=weekKey(d),dow=monIdx(d);
   const key=habitId+'-'+dow;
   const checks=getHabitChecks(wk);
   const alreadyChecked=!!checks[key];
@@ -561,7 +561,7 @@ function _countExerciseInMonth(mk){
 // 특정 주(weekKey 형식 'week:YYYY-MM-DD', 월요일 시작)의 exercise 운동 횟수
 function _countExerciseInWeek(wk){
   const wkStart=wk.replace('week:','');
-  const d=new Date(wkStart+'T00:00:00');
+  const d=parseDk(wkStart);
   let count=0;
   for(let i=0;i<7;i++){
     const dd=new Date(d);dd.setDate(d.getDate()+i);
@@ -763,13 +763,13 @@ function computeRhythmBlocksRaw(dk){
 function buildDailyRhythmTrack(dk){
   _rhythmDk=dk;
   const outer=document.createElement('div');
-  const d=new Date(dk+'T00:00:00');
+  const d=parseDk(dk);
   const todayDk=dateKey(getLogicalDate());
   const isToday=dk===todayDk;
   const oldestDk=_rhythmOldestDk();
   const dateRow=document.createElement('div');dateRow.className='rhythm-track-datelabel';
   const navBtn=function(delta,icon,off){return '<button type="button" class="rhythm-day-nav" '+(off?'disabled ':'')+'onclick="openRhythmDay(\''+dateKey(new Date(parseDk(dk).getTime()+delta*86400000))+'\')" aria-label="'+(delta<0?'전날':'다음날')+'"><i class="ti '+icon+'" aria-hidden="true"></i></button>';};
-  dateRow.innerHTML='<span class="rhythm-day-title">'+navBtn(-1,'ti-chevron-left',dk<=oldestDk)+(d.getMonth()+1)+'월 '+d.getDate()+'일 '+_HOME_DAYS[d.getDay()]+'요일'+navBtn(1,'ti-chevron-right',isToday)+'</span><span class="w">'+(isToday?'오늘':'')+'</span>';
+  dateRow.innerHTML='<span class="rhythm-day-title">'+navBtn(-1,'ti-chevron-left',dk<=oldestDk)+(d.getMonth()+1)+'월 '+d.getDate()+'일 '+DAYS[d.getDay()]+'요일'+navBtn(1,'ti-chevron-right',isToday)+'</span><span class="w">'+(isToday?'오늘':'')+'</span>';
   outer.appendChild(dateRow);
   const wrap=document.createElement('div');wrap.className='rhythm-track';
   const TOTAL_H=480; // 320→480으로 확대 — 시트 세로 공간을 넉넉히 써서 짧은 블록끼리 겹쳐 보이는 문제 완화
@@ -902,7 +902,6 @@ function openHomeDetailSheet(title,builderFn){
 // ██ HOME (1/1) ██
 // ══════════════════════════════════════════════════════════
 // ══ HOME ══
-const _HOME_DAYS=['일','월','화','수','목','금','토'];
 
 // localStorage 브리핑 캐시 헬퍼
 function _bcGet(subSec){
@@ -1117,10 +1116,10 @@ function isContentFinished(c){return c.status==='done'||c.status==='stopped';}
 function computeWatchSummary(cat,cid,title,startDate,endDate){
   if(!startDate)return{};
   const spanEnd=endDate||startDate;
-  const spanDays=Math.round((new Date(spanEnd+'T00:00:00')-new Date(startDate+'T00:00:00'))/86400000)+1;
+  const spanDays=Math.round((parseDk(spanEnd)-parseDk(startDate))/86400000)+1;
   let seconds=0;const daySet=new Set();
-  let d=new Date(startDate+'T00:00:00');
-  const end=new Date(spanEnd+'T00:00:00');
+  let d=parseDk(startDate);
+  const end=parseDk(spanEnd);
   while(d<=end){
     const dk=dateKey(d);
     getRhythmBlocks(dk).forEach(b=>{
@@ -1148,7 +1147,7 @@ function computeWatchSummary(cat,cid,title,startDate,endDate){
 }
 function computeWatchSummaryLocal(cat,cid,title,startDate,endDate){
   const spanEnd=endDate||startDate;
-  const spanDays=Math.round((new Date(spanEnd+'T00:00:00')-new Date(startDate+'T00:00:00'))/86400000)+1;
+  const spanDays=Math.round((parseDk(spanEnd)-parseDk(startDate))/86400000)+1;
   let seconds=0;const daySet=new Set();
   _dksBetween(startDate,spanEnd).forEach(dk=>{
     getRhythmBlocks(dk).forEach(b=>{
@@ -1182,7 +1181,7 @@ function _pauseHistoryOnResume(old,newStatus){
 function _excludePauseDays(fields,hist){
   if(!fields||!fields.watchSpanDays||!Array.isArray(hist)||!hist.length)return fields;
   let gap=0;
-  hist.forEach(p=>{if(p&&p.stoppedAt&&p.resumedAt){const d=Math.round((new Date(p.resumedAt+'T00:00:00')-new Date(p.stoppedAt+'T00:00:00'))/86400000)-1;if(d>0)gap+=d;}});
+  hist.forEach(p=>{if(p&&p.stoppedAt&&p.resumedAt){const d=Math.round((parseDk(p.resumedAt)-parseDk(p.stoppedAt))/86400000)-1;if(d>0)gap+=d;}});
   return {...fields,watchSpanDays:Math.max(fields.watchedDaysCount||1,fields.watchSpanDays-gap)};
 }
 function isContentCarryOver(c,mk){
@@ -1277,7 +1276,7 @@ function computeRawStatsForRange(y,mo,lastDay,light){
     if(sl.sleep&&sl.wake){const sv=sl.sleep.split(':').map(Number),wv=sl.wake.split(':').map(Number);let m=(wv[0]*60+wv[1])-(sv[0]*60+sv[1]);if(m<0)m+=1440;sleepMin+=m;sleepCnt++;}
     const date=new Date(y,mo,d);
     if(!light){const wk=weekKey(date);weekSet[wk]=true;}
-    const dow=(date.getDay()+6)%7;
+    const dow=monIdx(date);
     const checks=getHabitChecks(weekKey(date));
     if(!isVac){
       habits.forEach(h=>{
@@ -1596,12 +1595,7 @@ async function loadMonthlyReportContent(){
   const cm=await _getClaudeMonthly(mk);
   let report=null;
   if(!cm){
-    const oldKey='monthly_report_'+mk;
-    report=S.get(oldKey);
-    if(!report){
-      const serverJson=await aiCacheGet(oldKey);
-      if(serverJson){try{report=JSON.parse(serverJson);S.set(oldKey,report);}catch(e){}}
-    }
+    report=await aiCacheGetJson('monthly_report_'+mk);
   }
   // 그 사이에 다른 달로 넘어갔으면 적용하지 않음
   if(`${_reportYear}-${pad(_reportMonth+1)}`!==mk)return;
@@ -1621,15 +1615,7 @@ async function loadMonthlyReportContent(){
 // ── Claude 월간 리포트 요약 카드(2026-12-04) ──
 // 매월 1일 Claude 예약 작업이 리포트 페이지(아티팩트)를 발행하고 ai_cache 'claude_monthly_YYYY-MM'에 요약 JSON을 저장.
 // 앱은 그 한 행만 읽어 그림(API 호출 없음). 긴 해석은 '전체 리포트 열기'로 넘김.
-async function _getClaudeMonthly(mk){
-  const key='claude_monthly_'+mk;
-  const local=S.get(key);
-  if(local&&typeof local==='object')return local;
-  const raw=await aiCacheGet(key);
-  if(!raw)return null;
-  try{const d=JSON.parse(raw);if(d&&typeof d==='object'){S.set(key,d);return d;}}catch(e){}
-  return null;
-}
+function _getClaudeMonthly(mk){return aiCacheGetJson('claude_monthly_'+mk);}
 function _cmrScoreBg(sc){
   if(sc==null)return 'transparent';
   if(sc<75)return 'rgba(var(--pal-rose-rgb),0.5)';
@@ -1678,12 +1664,12 @@ function buildClaudeMonthlyHtml(d){
 // 캐시 키는 예전 그대로라 지난 기록이 새 화면에 그대로 나오고, 아카이브 월간 참고자료도 유지됨.
 // 가장 최근 주(칩 '지난주')만 캐시가 없을 때 생성하고, 그 이전 주는 조회만 함(본앱 최근 4주, 그 이전은 아카이브앱).
 function _reviewLatestSundayDk(){
-  const d=new Date(_thisWeekSundayDk()+'T00:00:00');
+  const d=parseDk(_thisWeekSundayDk());
   d.setDate(d.getDate()-d.getDay()); // 일·월요일은 그 주 일요일 그대로, 그 밖의 요일에 열면 직전 일요일
   return dateKey(d);
 }
 function _reviewWeekSundays(){
-  const base=new Date(_reviewLatestSundayDk()+'T00:00:00');
+  const base=parseDk(_reviewLatestSundayDk());
   const out=[];
   for(let i=0;i<4;i++){const d=new Date(base);d.setDate(base.getDate()-7*i);out.push(dateKey(d));}
   return out; // [지난주, 2주전, 3주전, 4주전]의 일요일 날짜키
@@ -1726,7 +1712,7 @@ async function loadWeeklyReviewFor(dk){
   _wrActiveDk=dk;
   renderWeekReviewChips(dk);
   const content=document.getElementById('weekly-review-content');if(!content)return;
-  const wk=weekKey(new Date(dk+'T00:00:00'));
+  const wk=weekKey(parseDk(dk));
   const isLatest=dk===_reviewLatestSundayDk();
   const stale=()=>_wrActiveDk!==dk;
   const $=id=>stale()?null:document.getElementById(id);
@@ -1740,7 +1726,7 @@ async function loadWeeklyReviewFor(dk){
     </div>
     <div id="wr-old-wrap"></div>`;
   // 기록 요약 — 기기에 없는 날짜(메모·리듬, 지난주 비교분 포함)는 서버에서 채운 뒤 한 번 더 계산(6-1과 같은 방식)
-  const mon=new Date(dk+'T00:00:00');mon.setDate(mon.getDate()-6);
+  const mon=parseDk(dk);mon.setDate(mon.getDate()-6);
   const prevMon=new Date(mon);prevMon.setDate(mon.getDate()-7);
   Promise.all([ensureDaysCached('memos',dateKey(mon),dk),ensureDaysCached('rblocks',dateKey(prevMon),dk)]).then(([a,b])=>{
     const el=$('wr-stats');if((a||b)&&el)el.innerHTML=makeWeeklySummaryCard(dk);
@@ -1796,7 +1782,7 @@ function openWeeklyReviewSheet(){
 function _isWeeklyFallback(html){return !!html&&(html.includes('data-wk-fallback')||html.includes('font-weight:600;color:rgba(80,140,200,0.9);">이번 주 기록 요약'));}
 // 주간 리뷰 '기록 요약' 상자 내용(AI 없음) — sundayDk가 끝나는 주(월~일) 기준. 예전 주간 요약의 계산 로직을 그대로 씀.
 function makeWeeklySummaryCard(sundayDk){
-  const now=new Date(sundayDk+'T00:00:00');
+  const now=parseDk(sundayDk);
   const weekStart=new Date(now);
   weekStart.setDate(now.getDate()-6); // 그 주 일요일의 6일 전 = 월요일
 
@@ -1814,7 +1800,7 @@ function makeWeeklySummaryCard(sundayDk){
     allMemos.push(...getMemos(dk).map(m=>m.text).filter(Boolean));
     const sleepMin=sleepDurMin(getSleep(dk));
     if(sleepMin!=null)allSleep.push(sleepMin);
-    const dow=(d.getDay()+6)%7;
+    const dow=monIdx(d);
     habits.forEach(h=>{
       if(checks[h.id+'-'+dow])habitDoneCounts[h.name]=(habitDoneCounts[h.name]||0)+1;
     });
@@ -1921,7 +1907,7 @@ function buildVacationGreetingPrompt(section,vacationEvent,weather,dataDate,dk,a
   const sectionLabel={dawn:'새벽',morning:'아침',afternoon:'오후',night:'저녁'};
 
   const dataContext=[
-    `오늘은 ${_HOME_DAYS[dataDate.getDay()]}요일이에요.`,
+    `오늘은 ${DAYS[dataDate.getDay()]}요일이에요.`,
     weatherDesc,
     getUserProfileContext(),
     `(참고용, 출력 금지) 현재는 오프 기간(휴가/일시정지) 중이에요. 진행 중인 일정명: "${eventText}", ${dayIndex}일째 (총 ${totalDays}일). 지금 시점: ${sectionLabel[section]}`,
@@ -2020,7 +2006,7 @@ async function _loadHomeGreeting(section){
   }
 
   const wk=weekKey(dataDate);
-  const dow=(dataDate.getDay()+6)%7;
+  const dow=monIdx(dataDate);
   const todos=getTodos(dk);
   const allMemos=getMemos(dk).map(m=>m.text).filter(Boolean);
   const sleep=getSleep(dk);
@@ -2099,7 +2085,7 @@ async function _loadHomeGreeting(section){
     const allPendTodos=realTodos.filter(t=>!t.done).map(t=>t.text);
     const dawnEvents=todos.filter(t=>t.isEvent).slice(0,6).map(t=>(t.eventTime||'종일')+' '+(parseTodoTextParts(t.text).parts[0]||t.text));
     dataContext=[
-      `지금은 새벽 시간대라 ${_HOME_DAYS[dataDate.getDay()]}요일 하루를 마감하는 시점이에요. 이 하루는 아직 "오늘"이며 "어제"라고 부르면 안 돼요(자정이 지났어도 새벽 4시 전까지는 이 논리적 하루가 계속 "오늘"이에요).`,
+      `지금은 새벽 시간대라 ${DAYS[dataDate.getDay()]}요일 하루를 마감하는 시점이에요. 이 하루는 아직 "오늘"이며 "어제"라고 부르면 안 돼요(자정이 지났어도 새벽 4시 전까지는 이 논리적 하루가 계속 "오늘"이에요).`,
       getUserProfileContext(),
       `(참고용, 출력 금지) 지금은 하루를 마감하는 새벽 시간대예요.`,
       allDoneTodos.length?`오늘 완료한 일: ${allDoneTodos.join(', ')}`:'',
@@ -2124,7 +2110,7 @@ ${GREETING_OUTPUT_RULE}
   } else {
     const sectionTodos=section==='morning'?morningTodos:afternoonTodos;
     dataContext=[
-      `오늘은 ${_HOME_DAYS[now.getDay()]}요일이에요.`,
+      `오늘은 ${DAYS[now.getDay()]}요일이에요.`,
       weatherDesc,
       getUserProfileContext(),
       `(참고용, 출력 금지) 현재 시각: ${now.getHours()}시 · 지금 시점: ${subSecLabel[subSec]}`,
@@ -2303,7 +2289,7 @@ function buildBirthdayGreetingPrompt(section,vacationEvent,weather,dataDate,dk,a
   const now=new Date();
   const sectionLabel={dawn:'새벽(자정을 막 넘겨 생일이 시작된 시점)',morning:'아침',afternoon:'오후',night:'저녁'};
   const dataContext=[
-    `오늘은 ${_HOME_DAYS[now.getDay()]}요일이고, ${BIRTHDAY_CALL_NAME}의 생일이에요.`,
+    `오늘은 ${DAYS[now.getDay()]}요일이고, ${BIRTHDAY_CALL_NAME}의 생일이에요.`,
     weatherDesc,
     getUserProfileContext(),
     vacationEvent?`(참고용, 출력 금지) 지금은 "${vacationEvent.text}" 일정 중이에요(${vacationEvent.dayIndex}일째, 총 ${vacationEvent.totalDays}일).`:'',
@@ -2369,7 +2355,7 @@ function updateHomeClock(){
   const hh=now.getHours()%12||12;
   const keep=document.getElementById('home-weather-icon');
   const weatherTxt=keep?keep.textContent:'';
-  timeEl.innerHTML=(getSection()==='morning'?'<i class="ti ti-sun" style="font-size:16px;vertical-align:-3px;margin-right:6px;" aria-hidden="true"></i>':'')+ap+' '+hh+':'+String(now.getMinutes()).padStart(2,'0')+' · '+_HOME_DAYS[now.getDay()]+'요일 <span id="home-weather-icon"></span>';
+  timeEl.innerHTML=(getSection()==='morning'?'<i class="ti ti-sun" style="font-size:16px;vertical-align:-3px;margin-right:6px;" aria-hidden="true"></i>':'')+ap+' '+hh+':'+String(now.getMinutes()).padStart(2,'0')+' · '+DAYS[now.getDay()]+'요일 <span id="home-weather-icon"></span>';
   const fresh=document.getElementById('home-weather-icon');
   if(fresh)fresh.textContent=weatherTxt||(_homeWeatherCache?' '+_homeWeatherCache.icon+' '+_homeWeatherCache.temp+'°':'');
 }
@@ -2571,7 +2557,7 @@ function _topSub(hist,cat){
 function _habitGapDays(habitId,max){
   const d=getLogicalDate();
   for(let i=0;i<max;i++){
-    if(getHabitChecks(weekKey(d))[habitId+'-'+((d.getDay()+6)%7)])return i;
+    if(getHabitChecks(weekKey(d))[habitId+'-'+(monIdx(d))])return i;
     d.setDate(d.getDate()-1);
   }
   return max;
@@ -2922,7 +2908,8 @@ async function togglePushSubscription(){
 }
 const TMDB_KEY='6c78371ce15bb9d262938a66d5ef256e';
 const KAKAO_KEY='33799426c5377181c89616f5b2154bf0';
-const DAYS=['일','월','화','수','목','금','토'];
+const DAYS=['일','월','화','수','목','금','토']; // getDay() 순서(일요일 시작)
+const DAYS_MON=['월','화','수','목','금','토','일']; // 월요일 시작 화면용(monIdx 순서)
 const CATS=['drama','book','movie','music'];
 const CAT_LABELS={drama:'드라마',book:'책',movie:'영화',music:'음악'};
 const CAT_ICON_META={
@@ -3241,7 +3228,7 @@ let _longRunCtx=null;
 function _rhythmBlockStartTs(dk,b){
   const m=dawnTimeToAdjustedMin(b.start);
   if(m==null)return null;
-  return new Date(dk+'T00:00:00').getTime()+m*60000;
+  return parseDk(dk).getTime()+m*60000;
 }
 function checkLongRunningContent(){
   if(_longRunCtx||document.hidden)return;
@@ -3363,13 +3350,20 @@ function overlapToastEnd(){
 }
 function dateKey(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;}
 function monthKey(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}`;}
-function weekKey(d){const m=new Date(d);m.setDate(d.getDate()-((d.getDay()+6)%7));return `week:${dateKey(m)}`;}
+// 주는 월요일 시작 — 요일 번호(월=0…일=6)와 그 주 월요일 0시는 항상 이 두 함수로
+function monIdx(d){return (d.getDay()+6)%7;}
+function mondayOf(d){const m=new Date(d);m.setDate(m.getDate()-monIdx(m));m.setHours(0,0,0,0);return m;}
+function weekKey(d){return `week:${dateKey(mondayOf(d))}`;}
 function getWeekEnd(wkStart){const d=parseDk(wkStart);d.setDate(d.getDate()+7);return dateKey(d);}
 
 let currentDate=new Date();
 
 // ── SUPABASE
-function parseDk(dk){const p=dk.split('-').map(Number);return new Date(p[0],p[1]-1,p[2]);}
+// 'YYYY-MM-DD' → 그날 0시(기기 시간). 날짜 글자를 날짜로 바꿀 땐 항상 이 함수로(값이 없으면 Invalid Date)
+// 'YYYY-MM-DD' → '12/7', fmtMdDow는 '12/7 월'
+function fmtMd(dk){if(!dk)return '';const [,m,d]=String(dk).split('-');return `${+m}/${+d}`;}
+function fmtMdDow(dk){return dk?`${fmtMd(dk)} ${DAYS[parseDk(dk).getDay()]}`:'';}
+function parseDk(dk){if(!dk)return new Date(NaN);const p=String(dk).slice(0,10).split('-').map(Number);return new Date(p[0],p[1]-1,p[2]);}
 const _oldDateSynced={};
 async function ensureDateSynced(dk){
   if(!navigator.onLine)return false;
@@ -3420,6 +3414,15 @@ async function aiCacheGet(cacheKey){
   const rows=await supaFetch(`ai_cache?cache_key=eq.${encodeURIComponent(cacheKey)}&select=content`);
   if(!rows||!rows.length)return null;
   return rows[0].content;
+}
+// JSON으로 저장된 캐시 한 행 — 기기 사본(S)이 있으면 그걸, 없으면 서버에서 받아 기기에도 남김. 없거나 깨졌으면 null
+async function aiCacheGetJson(cacheKey){
+  const local=S.get(cacheKey);
+  if(local&&typeof local==='object')return local;
+  const raw=await aiCacheGet(cacheKey);
+  if(!raw)return null;
+  try{const d=JSON.parse(raw);if(d&&typeof d==='object'){S.set(cacheKey,d);return d;}}catch(e){}
+  return null;
 }
 async function aiCacheSet(cacheKey,content){
   await supaUpsert('ai_cache','cache_key',[{cache_key:cacheKey,content}]);
@@ -3714,13 +3717,13 @@ const RECUR_EVENT_PREVIEW_DAYS=30;
 function _isRuleDueOn(rule,dk){
   if(rule.startDate&&dk<rule.startDate)return false;
   if(rule.endDate&&dk>rule.endDate)return false;
-  const d=new Date(dk+'T00:00:00');
+  const d=parseDk(dk);
   const r=rule.rule||{};
   if(r.type==='daily'){
     const n=r.n||1;
     if(n===1)return true;
     if(!rule.startDate)return true;
-    const start=new Date(rule.startDate+'T00:00:00');
+    const start=parseDk(rule.startDate);
     const daysDiff=Math.round((d-start)/86400000);
     return daysDiff>=0&&daysDiff%n===0;
   }
@@ -3729,7 +3732,7 @@ function _isRuleDueOn(rule,dk){
     if(!(r.days||[]).includes(dow))return false;
     if((r.weekInterval||1)===2){
       if(!rule.startDate)return true;
-      const start=new Date(rule.startDate+'T00:00:00');
+      const start=parseDk(rule.startDate);
       const weeksDiff=Math.floor((d-start)/(7*86400000));
       return weeksDiff%2===0;
     }
@@ -3817,7 +3820,7 @@ function _invalidateVacationCache(){
 // 반환 각 항목에 dayIndex(오늘이 며칠차인지, 1부터 시작)와 totalDays(총 며칠짜리인지)를 덧붙여준다.
 const MULTIDAY_LOOKBACK_DAYS=45; // 연속일정 최대 길이 상한(일) — 이 값보다 긴 일정은 뒷부분이 오프/연속일정으로 인식되지 않음. 날짜별 캐시 덕에 늘려도 부하 작음
 function getActiveMultiDayEvents(dk){
-  const target=new Date(dk+'T00:00:00');
+  const target=parseDk(dk);
   const result=[];
   for(let i=0;i<MULTIDAY_LOOKBACK_DAYS;i++){
     const d=new Date(target);d.setDate(d.getDate()-i);
@@ -3827,8 +3830,8 @@ function getActiveMultiDayEvents(dk){
       if(!t.isEvent||!t.eventEndDate)return; // 연속일정이 아니면 스킵(하루짜리는 여기서 제외)
       if(startDk>dk||t.eventEndDate<dk)return; // 오늘이 범위 밖이면 스킵
       if(startDk===dk&&t.eventEndDate===dk)return; // 시작=종료(=오늘)면 실질적으로 하루짜리이므로 스킵(방어)
-      const startD=new Date(startDk+'T00:00:00');
-      const endD=new Date(t.eventEndDate+'T00:00:00');
+      const startD=parseDk(startDk);
+      const endD=parseDk(t.eventEndDate);
       const totalDays=Math.round((endD-startD)/86400000)+1;
       const dayIndex=Math.round((target-startD)/86400000)+1;
       result.push({...t,_startDk:startDk,dayIndex,totalDays});
@@ -3846,8 +3849,8 @@ function getMultiDayEventsForRange(rangeStart,rangeEnd,todosGetter){
   const seen=new Set();
   const result=[];
   // 범위 시작일 기준으로 최대 MULTIDAY_LOOKBACK_DAYS일 전부터, 범위 마지막날까지 시작일 후보를 훑음
-  const scanFrom=new Date(rangeStart+'T00:00:00');scanFrom.setDate(scanFrom.getDate()-MULTIDAY_LOOKBACK_DAYS);
-  const scanTo=new Date(rangeEnd+'T00:00:00');
+  const scanFrom=parseDk(rangeStart);scanFrom.setDate(scanFrom.getDate()-MULTIDAY_LOOKBACK_DAYS);
+  const scanTo=parseDk(rangeEnd);
   for(let d=new Date(scanFrom);d<=scanTo;d.setDate(d.getDate()+1)){
     const startDk=dateKey(d);
     const todos=getFn(startDk);
@@ -4537,7 +4540,7 @@ async function syncHCDown(wk){
   const rows=await supaFetch(`habit_checks?date_key=gte.${ws}&date_key=lt.${we}`);
   if(!rows||S.get('hc_pending_'+wk))return;
   const checks={};const times={};
-  rows.forEach(r=>{const d=parseDk(r.date_key);const dow=(d.getDay()+6)%7;const key=`${r.habit_name}-${dow}`;checks[key]=true;if(r.checked_time)times[key]=r.checked_time;});
+  rows.forEach(r=>{const d=parseDk(r.date_key);const dow=monIdx(d);const key=`${r.habit_name}-${dow}`;checks[key]=true;if(r.checked_time)times[key]=r.checked_time;});
   S.set(S.key('hc',wk),checks);
   if(Object.keys(times).length)S.set(S.key('hcTime',wk),times);
 }
@@ -4763,7 +4766,7 @@ async function syncAll(){
   const dk=dateKey(currentDate),mk=monthKey(currentDate),now=new Date(),wk=weekKey(now);
   // 이번 주 하루한줄
   const weekOnelines=[];
-  const mon=new Date(now);mon.setDate(now.getDate()-((now.getDay()+6)%7));
+  const mon=mondayOf(now);
   for(let i=0;i<7;i++){const d=new Date(mon);d.setDate(mon.getDate()+i);weekOnelines.push(syncGoalDown(S.key('oneline',dateKey(d))));}
   // pending인 것들 먼저 Up
   const upTasks=[];
@@ -6960,7 +6963,7 @@ function _aflRightItems(dk){
 function _aflAvgDinnerMin(dk){
   const v=[];
   for(let i=1;i<=7;i++){
-    const d=new Date(dk+'T00:00:00');d.setDate(d.getDate()-i);
+    const d=parseDk(dk);d.setDate(d.getDate()-i);
     const t=getMeals(dateKey(d)).dinner_time;
     const m=_dawnTimeToMin(t);
     if(m!=null)v.push(m);
@@ -7219,7 +7222,7 @@ function getEveningPetals(dk){
   const rdBlocks=blocks.filter(b=>b.cat==='enjoy'&&parseEnjoyBlockText(b.text).cat==='book');
   const exMin=sumMin(exBlocks),rdMin=sumMin(rdBlocks);
   const habits=getActiveHabits();
-  const ld=getLogicalDate(),checks=getHabitChecks(weekKey(ld)),dow=(ld.getDay()+6)%7;
+  const ld=getLogicalDate(),checks=getHabitChecks(weekKey(ld)),dow=monIdx(ld);
   const habitDone=habits.filter(h=>checks[h.id+'-'+dow]).length;
   const memoCnt=getMemos(dk).length;
   return [
@@ -7387,8 +7390,8 @@ function _dayDoneEvents(dk){
       add('todo',d.getHours()*60+d.getMinutes(),label);
     }
   });
-  const d0=new Date(dk+'T00:00:00');
-  const wk=weekKey(d0),dow=(d0.getDay()+6)%7;
+  const d0=parseDk(dk);
+  const wk=weekKey(d0),dow=monIdx(d0);
   const checks=getHabitChecks(wk),times=getHabitCheckTimes(wk);
   getHabits().forEach(h=>{
     const key=h.id+'-'+dow;
@@ -7461,7 +7464,7 @@ function _dawnRecapFacts(dk){
   }
   const meals=getMeals(dk),mealCnt=['breakfast','lunch','dinner'].filter(k=>meals[k]||meals[k+'_time']).length;
   out.push('식사 기록 '+mealCnt+'/3끼');
-  const habits=getActiveHabits(),ld=new Date(dk+'T00:00:00'),checks=getHabitChecks(weekKey(ld)),dow=(ld.getDay()+6)%7;
+  const habits=getActiveHabits(),ld=parseDk(dk),checks=getHabitChecks(weekKey(ld)),dow=monIdx(ld);
   if(habits.length)out.push('습관 '+habits.filter(h=>checks[h.id+'-'+dow]).length+'/'+habits.length+'개 체크');
   return out.join(' · ');
 }
@@ -7534,7 +7537,7 @@ function makeDawnPage(){
   rblocks.forEach(b=>{const d=_blockDurMin(b);if(d>0&&RHYTHM_CATS[b.cat]){durByCat[b.cat]=(durByCat[b.cat]||0)+d;totalDur+=d;}});
   const sumTxt=(_greetingFromCache(_greetingCacheKey('dawn'))||{}).text||'';
   let html=`<div class="dw-mast"><div class="dw-mast-l"><span class="dw-day">${ld.getDate()}</span>
-      <div class="dw-mast-t"><div class="dw-month">${ld.getMonth()+1}월 · ${_HOME_DAYS[ld.getDay()]}요일</div><div class="dw-sub">${ld.getFullYear()}년 · 오늘의 한 페이지</div></div></div>
+      <div class="dw-mast-t"><div class="dw-month">${ld.getMonth()+1}월 · ${DAYS[ld.getDay()]}요일</div><div class="dw-sub">${ld.getFullYear()}년 · 오늘의 한 페이지</div></div></div>
       <div class="dw-mast-r"><span id="dw-time">${_homeClockText()}</span><span id="dw-weather">${_homeWeatherCache?_homeWeatherCache.icon+' '+_homeWeatherCache.temp+'°':''}</span></div></div><div class="dw-rule"></div>`;
   // 총평 — 인사카드 + 하루의 모양을 합친 자리. 헤드라인은 고정 후보, 본문은 새벽 인사말(API)이 채운다.
   html+=`<div class="dw-sec dw-sum"><div class="dw-label"><i class="ti ti-sparkles" aria-hidden="true"></i> 오늘의 총평</div><h2 class="dw-head">${escapeHtml(_homeGreetingTitle('dawn',false))}</h2><p class="dw-sum-t" id="dw-summary">${escapeHtml(sumTxt||'잠깐만요...')}</p></div>`;
@@ -7659,7 +7662,7 @@ function makeHabitMiniCheckRow(){
   const habits=getActiveHabits();
   if(!habits.length){wrap.style.display='none';return wrap;}
   const _ld=getLogicalDate();
-  const wk=weekKey(_ld),checks=getHabitChecks(wk),dow=(_ld.getDay()+6)%7;
+  const wk=weekKey(_ld),checks=getHabitChecks(wk),dow=monIdx(_ld);
   habits.forEach(h=>{
     const checked=!!checks[h.id+'-'+dow];
     const hIcon=getHabitIconFor(h);
@@ -8394,7 +8397,7 @@ async function eventSheetEdit(){
   if(_eventSheetDk===dateKey(currentDate)){
     openTodoModal(idx); // 오늘 날짜(=시작일)면 currentDate 전환 불필요, 바로 편집
   }else{
-    openEventEditFromCalendar(new Date(_eventSheetDk+'T00:00:00').getDate(),idx,new Date(_eventSheetDk+'T00:00:00').getFullYear(),new Date(_eventSheetDk+'T00:00:00').getMonth());
+    openEventEditFromCalendar(parseDk(_eventSheetDk).getDate(),idx,parseDk(_eventSheetDk).getFullYear(),parseDk(_eventSheetDk).getMonth());
   }
 }
 async function eventSheetDelete(){
@@ -8458,7 +8461,7 @@ async function recurSheetDeleteAll(){
   saveRecurringItems(items);
   // 로컬 실체화분 제거(화면 즉시 반영용) — fromDk부터 그 규칙의 미리보기 범위까지 순회. 서버 업로드는 안 함(아래서 DELETE로 일괄 처리).
   const scanDays=rule.isEvent?RECUR_EVENT_PREVIEW_DAYS:RECUR_TODO_PREVIEW_DAYS;
-  const base=new Date(fromDk+'T00:00:00');
+  const base=parseDk(fromDk);
   for(let i=0;i<=scanDays;i++){
     const d=new Date(base);d.setDate(base.getDate()+i);
     const dk=dateKey(d);
@@ -8544,7 +8547,7 @@ let _dpYear=0,_dpMonth=0,_dpSelectedDk=null,_dpOnConfirm=null;
 // initialDk: 처음 열렸을 때 선택돼 있을 날짜(YYYY-MM-DD). onConfirm(dk): 확정 시 호출될 콜백.
 // title/confirmLabel: 호출 상황에 맞는 문구(예: 투두는 "날짜 변경"/"이동", 콘텐츠는 "시작일 선택"/"확인").
 function openDatePickerModal(initialDk,onConfirm,title,confirmLabel){
-  const base=initialDk?new Date(initialDk+'T00:00:00'):new Date();
+  const base=initialDk?parseDk(initialDk):new Date();
   _dpYear=base.getFullYear();_dpMonth=base.getMonth();
   _dpSelectedDk=initialDk||dateKey(base);
   _dpOnConfirm=onConfirm;
@@ -8566,7 +8569,7 @@ function renderDatePickerModal(){
     <div class="nav-arr" onclick="dpShiftMonth(1)"><i class="ti ti-chevron-right" style="font-size:10px;color:var(--tm);" aria-hidden="true"></i></div>
   </div>
   <div class="cal-grid">`;
-  ['월','화','수','목','금','토','일'].forEach(d=>h+=`<div class="cal-day-name">${d}</div>`);
+  DAYS_MON.forEach(d=>h+=`<div class="cal-day-name">${d}</div>`);
   const firstDayRaw=new Date(y,mo,1).getDay();
   const firstDay=(firstDayRaw+6)%7;
   for(let i=0;i<firstDay;i++)h+=`<div class="cal-day other-month"><div class="cal-num"></div></div>`;
@@ -8703,7 +8706,7 @@ function renderMemos(){
       wrap.appendChild(ph);wrap.appendChild(img);
       img.addEventListener('click',e=>{
         e.stopPropagation();
-        const meta=`${currentDate.getMonth()+1}월 ${currentDate.getDate()}일 ${_HOME_DAYS[currentDate.getDay()]}요일 · ${m.time||''}`;
+        const meta=`${currentDate.getMonth()+1}월 ${currentDate.getDate()}일 ${DAYS[currentDate.getDay()]}요일 · ${m.time||''}`;
         _photoArchiveIdx=-1; // 모아보기 목록과 무관한 단일 사진 진입 — 스와이프 넘기기 비활성(범위 밖 인덱스)
         openPhotoViewer(thumbSrc,m.text||'',meta);
       });
@@ -8896,8 +8899,8 @@ function openPhotoArchiveItem(i){
   // 그리드 모달(z-index 9999)을 닫지 않고 그대로 둔 채 뷰어(z-index 10001)를 그 위에 연다 —
   // 뷰어를 닫으면(closePhotoViewer) 자연스럽게 그리드로 돌아가도록 하기 위함.
   _photoArchiveIdx=i;
-  const d=new Date(r.dk+'T00:00:00');
-  const meta=`${d.getMonth()+1}월 ${d.getDate()}일 ${_HOME_DAYS[d.getDay()]}요일 · ${r.time||''}`;
+  const d=parseDk(r.dk);
+  const meta=`${d.getMonth()+1}월 ${d.getDate()}일 ${DAYS[d.getDay()]}요일 · ${r.time||''}`;
   openPhotoViewer(r.src,r.text,meta);
 }
 
@@ -8967,7 +8970,7 @@ async function buildChallengeReviewHtml(wk){
   for(let i=0;i<7;i++){
     const d=new Date(weekStart);d.setDate(weekStart.getDate()+i);
     const dk=dateKey(d);
-    const dayName=_HOME_DAYS[d.getDay()]+'요일';
+    const dayName=DAYS[d.getDay()]+'요일';
     const dayTexts=getMemos(dk).map(m=>m.text).filter(Boolean);
     evenSample(dayTexts,8).forEach(t=>allMemosWithDay.push(`${dayName}: ${t}`));
     if(getDailyOneLine(dk).trim())onelineCount++;
@@ -10330,8 +10333,8 @@ function syncContentToReadingBook(cid,poster,author,unit,totalPages){
 // startDate~endDate(또는 없으면 created 기준 앞뒤 여유) 범위만 순회 — 콘텐츠가 걸쳐있을 수 있는 날짜만 확인해 불필요한 전체 스캔 방지.
 function deleteRhythmBlocksByContentCid(cid,startDate,endDate){
   if(!cid)return;
-  let start=startDate?new Date(startDate+'T00:00:00'):new Date();
-  let end=endDate?new Date(endDate+'T00:00:00'):new Date();
+  let start=startDate?parseDk(startDate):new Date();
+  let end=endDate?parseDk(endDate):new Date();
   // 시작/종료일 정보가 아예 없는 경우(음악 등 즉시등록형) 대비 하루 여유를 둠
   start.setDate(start.getDate()-1);
   end.setDate(end.getDate()+1);
@@ -10726,7 +10729,7 @@ function renderHabitMonthly(){
     const dots=document.createElement('div');dots.className='hm-dots';
     let checked_cnt=0,activeDayCnt=0;
     for(let d=1;d<=dim;d++){
-      const date=new Date(y,mo,d);const dk=dateKey(date);const wk=weekKey(date);const dow=(date.getDay()+6)%7;
+      const date=new Date(y,mo,d);const dk=dateKey(date);const wk=weekKey(date);const dow=monIdx(date);
       const isHabitActive=_isHabitActiveOn(h,dk); // 습관 자체의 활성 기간(시작 전/archive 이후 여부) — 오프와 별개 개념
       const isVac=isVacationDate(dk);
       const isActive=isHabitActive&&!isVac; // 통계 분모(퍼센트)용 — 습관 비활성이거나 오프 기간이면 제외
@@ -10841,7 +10844,7 @@ async function syncMonthRange(y,mo){
   if(hcRows){
     const byWeek={};const timesByWeek={};
     hcRows.forEach(r=>{
-      const d=parseDk(r.date_key);const wk=weekKey(d);const dow=(d.getDay()+6)%7;
+      const d=parseDk(r.date_key);const wk=weekKey(d);const dow=monIdx(d);
       const key=`${r.habit_name}-${dow}`;
       (byWeek[wk]=byWeek[wk]||{})[key]=true;
       if(r.checked_time)(timesByWeek[wk]=timesByWeek[wk]||{})[key]=r.checked_time;
@@ -10941,7 +10944,7 @@ function renderCalendar(){
       <div class="nav-arr" onclick="calShiftMonth(1)"><i class="ti ti-chevron-right" style="font-size:10px;color:var(--tm);" aria-hidden="true"></i></div>
     </div>
     <div class="cal-grid cal-day-name-row">`;
-  ['월','화','수','목','금','토','일'].forEach(d=>h+=`<div class="cal-day-name">${d}</div>`);
+  DAYS_MON.forEach(d=>h+=`<div class="cal-day-name">${d}</div>`);
   h+=`</div>
     <div class="cal-grid cal-grid-body">`;
   // ── 주 단위로 "날짜 행" + "그 주의 bar 행(연속일정 있을 때만, 항상 배지보다 위)"을 순서대로 그림 ──
@@ -11176,7 +11179,7 @@ function renderMonthlyStatBar(){
     const sl=getSleep(dk);
     if(sl.sleep&&sl.wake){const sv=sl.sleep.split(':').map(Number),wv=sl.wake.split(':').map(Number);let m=(wv[0]*60+wv[1])-(sv[0]*60+sv[1]);if(m<0)m+=1440;sleepMin+=m;sleepCnt++;}
     if(d>habitLastDay)continue;
-    const date=new Date(y,mo,d);const wk=weekKey(date);const dow=(date.getDay()+6)%7;
+    const date=new Date(y,mo,d);const wk=weekKey(date);const dow=monIdx(date);
     const checks=getHabitChecks(wk);
     habits.forEach(h=>{
       if(!_isHabitActiveOn(h,dk)||isVacationDate(dk))return; // 오프 기간은 습관 달성률 분모에서 제외
@@ -11223,7 +11226,7 @@ function renderWeeklyStatBar(){
     if(sl.sleep&&sl.wake){const sv=sl.sleep.split(':').map(Number),wv=sl.wake.split(':').map(Number);let m=(wv[0]*60+wv[1])-(sv[0]*60+sv[1]);if(m<0)m+=1440;sleepMin+=m;sleepCnt++;}
     // 습관 달성률(%)만 "오늘까지"로 분모를 제한 — 아직 오지 않은 날을 미달성으로 세지 않기 위함(월간탭과 동일한 원칙).
     if(d>today)continue;
-    const dow=(d.getDay()+6)%7;
+    const dow=monIdx(d);
     const checks=getHabitChecks(wk);
     habits.forEach(h=>{
       if(!_isHabitActiveOn(h,dk)||isVacationDate(dk))return; // 오프 기간은 습관 달성률 분모에서 제외
@@ -11337,7 +11340,7 @@ function _onelineDraftContext(dk){
   return lines.join('\n');
 }
 function _onelineStyleExamples(dk){
-  const out=[];const d=new Date(dk+'T00:00:00');
+  const out=[];const d=parseDk(dk);
   for(let i=1;i<=180&&out.length<30;i++){
     d.setDate(d.getDate()-1);
     const t=(getDailyOneLine(dateKey(d))||'').trim();
@@ -11347,8 +11350,7 @@ function _onelineStyleExamples(dk){
 }
 // 그날의 '달력상 위치' — 사용자는 "월요 시작", "12월 첫날", "8월도 끝자락", "한주의 끝"처럼 날짜 맥락을 자주 씀
 function _onelineDayNote(dk){
-  const d=new Date(dk+'T00:00:00');
-  const dows=['일','월','화','수','목','금','토'];
+  const d=parseDk(dk);
   const m=d.getMonth()+1,day=d.getDate();
   const last=new Date(d.getFullYear(),m,0).getDate();
   const notes=[];
@@ -11357,7 +11359,7 @@ function _onelineDayNote(dk){
   if(d.getDay()===1)notes.push('한 주의 시작(월요일)');
   if(d.getDay()===0)notes.push('한 주의 끝(일요일)');
   if(d.getDay()===5)notes.push('주말 앞(금요일)');
-  return `${d.getFullYear()}년 ${m}월 ${day}일 ${dows[d.getDay()]}요일`+(notes.length?` — ${notes.join(', ')}`:'');
+  return `${d.getFullYear()}년 ${m}월 ${day}일 ${DAYS[d.getDay()]}요일`+(notes.length?` — ${notes.join(', ')}`:'');
 }
 // 말투 지침 — 2026-06~11 하루 한 줄 약 140개를 분석해 정리(2026-12-01). 첫 버전 초안이 비유가 낯설고 말투가 달라서 구체화함.
 const ONELINE_DRAFT_SYSTEM=`너는 사용자가 하루를 마치며 남기는 '하루 한 줄'의 초안을 세 개 써주는 도우미야. 사용자의 말투를 그대로 따라 써야 해.
@@ -11498,7 +11500,7 @@ function renderDailyHabitCheck(){
   const el=document.getElementById('daily-habit-box');if(!el)return;
   const habits=getActiveHabits();
   if(!habits.length){el.innerHTML='<div style="font-size:var(--dow-label-size);color:var(--tm);text-align:center;padding:6px 0;width:100%;">습관을 추가해보세요</div>';return;}
-  const wk=weekKey(currentDate),dow=(currentDate.getDay()+6)%7;
+  const wk=weekKey(currentDate),dow=monIdx(currentDate);
   const checks=getHabitChecks(wk);
   el.innerHTML='';
   habits.forEach(function(h){
@@ -11649,7 +11651,7 @@ function buildRhythmFormEl(showOngoingList){
         '<div class="rhythm-timebox"><span class="rhythm-timebox-l">끝(선택)</span><span class="rhythm-timebox-v" onclick="openRhythmTimeModal(\'end\')">'+(_rhythmFormEnd||'--:--')+'</span><span class="rhythm-timebox-now" onclick="setRhythmNow(\'end\')"><i class="ti ti-clock-hour-4 ico-sz-11" aria-hidden="true"></i></span></div>'+
       '</div>'+
       contentPickerHtml+
-      '<input type="text" id="rhythm-text-inp" class="rhythm-memo-inp" placeholder="한 줄 메모 (선택)" value="'+(_rhythmFormText||'').replace(/"/g,'&quot;')+'" oninput="_rhythmFormText=this.value;if(_rhythmFormCid)_rhythmFormCid=null;document.querySelectorAll(\'.rhythm-content-chip.sel\').forEach(function(el){if(el.textContent!==this.value)el.classList.remove(\'sel\');}.bind(this))">'+
+      '<input type="text" id="rhythm-text-inp" class="rhythm-memo-inp" placeholder="한 줄 메모 (선택)" value="'+escapeAttr(_rhythmFormText||'')+'" oninput="_rhythmFormText=this.value;if(_rhythmFormCid)_rhythmFormCid=null;document.querySelectorAll(\'.rhythm-content-chip.sel\').forEach(function(el){if(el.textContent!==this.value)el.classList.remove(\'sel\');}.bind(this))">'+
       '<div style="display:flex;gap:8px;">'+
         '<button class="rhythm-save-btn" style="background:none;border:1.5px solid var(--card-b);color:var(--tm);flex:0 0 80px;" onclick="toggleRhythmAddForm()">취소</button>'+
         '<button class="rhythm-save-btn" style="flex:1;" onclick="saveRhythmBlock()">'+(_rhythmEditIdx!=null?'수정 완료':'트랙에 추가')+'</button>'+
@@ -11665,14 +11667,13 @@ function buildRhythmFormEl(showOngoingList){
 // - 주간탭에 들어올 때(switchToTab)는 항상 오늘로 리셋 → 현재 주(오늘탭 진입 때와 같은 규칙).
 // - 상단 네비게이터(shiftDay)나 주간 목표 카드의 ‹ › 로 날짜를 옮기면 해당 주로 전환(updateDateUI가 주간탭도 갱신).
 // - 이동 범위: 과거는 제한 없음, 미래는 다음 주까지(다음 주 주간 목표를 미리 적어둘 수 있음).
-function _monOf(d){const m=new Date(d);m.setDate(m.getDate()-((m.getDay()+6)%7));m.setHours(0,0,0,0);return m;}
 function getWeeklyBase(){return new Date(currentDate);}
-function getWeeklyMon(){return _monOf(currentDate);}
-function weeklyWeekOffset(){return Math.round((getWeeklyMon()-_monOf(new Date()))/604800000);} // 0=이번주, -1=지난주, 1=다음주
+function getWeeklyMon(){return mondayOf(currentDate);}
+function weeklyWeekOffset(){return Math.round((getWeeklyMon()-mondayOf(new Date()))/604800000);} // 0=이번주, -1=지난주, 1=다음주
 function shiftWeek(n){
   const d=new Date(currentDate);d.setDate(d.getDate()+7*n);
-  const maxMon=_monOf(new Date());maxMon.setDate(maxMon.getDate()+7);
-  if(_monOf(d)>maxMon)return;
+  const maxMon=mondayOf(new Date());maxMon.setDate(maxMon.getDate()+7);
+  if(mondayOf(d)>maxMon)return;
   currentDate=d;updateDateUI();
 }
 function goThisWeek(){currentDate=new Date();updateDateUI();}
@@ -11724,10 +11725,9 @@ function renderWeeklyHabitBox(){
   const now=new Date();
   const wk=weekKey(getWeeklyBase());
   const mon=getWeeklyMon();
-  const todayDow=weeklyWeekOffset()===0?(now.getDay()+6)%7:-1; // 다른 주에는 "오늘" 강조 없음
+  const todayDow=weeklyWeekOffset()===0?monIdx(now):-1; // 다른 주에는 "오늘" 강조 없음
   const checks=getHabitChecks(wk);
-  const dayLabels=['월','화','수','목','금','토','일'];
-  let html='<div class="hw-daylabels">'+dayLabels.map(d=>'<span>'+d+'</span>').join('')+'</div>';
+  let html='<div class="hw-daylabels">'+DAYS_MON.map(d=>'<span>'+d+'</span>').join('')+'</div>';
   habits.forEach(function(h){
     const rgbaBg=getHabitColorSoft(h.color);
     const rgbaBorder=getHabitColorBorder(h.color);
@@ -12020,9 +12020,8 @@ function renderMealLibrary(){
   _libShown=_libTab==='wish'?wish:made;
   const tab=(k,label,n)=>`<span class="lib-tab${_libTab===k?' on':''}" onclick="setLibTab('${k}')">${label} ${n}</span>`;
   const add=_libTab==='wish'?'<div class="wish-add-row"><input id="lib-add-inp" class="meal-inp" type="text" placeholder="위시 메뉴 추가" autocomplete="off" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key===\'Enter\'){event.preventDefault();addLibItem();}"><button class="wish-add-btn" onclick="addLibItem()">+</button></div>':'';
-  const md=dk=>{if(!dk)return '';const [,m,d]=dk.split('-');return `${+m}/${+d}`;};
   const rows=_libShown.map((e,i)=>{
-    const sub=e.status==='made'&&e.last_used?`<div class="lib-sub">마지막 ${md(e.last_used)} · ${e.use_count||0}번</div>`:'';
+    const sub=e.status==='made'&&e.last_used?`<div class="lib-sub">마지막 ${fmtMd(e.last_used)} · ${e.use_count||0}번</div>`:'';
     const open=_libOpen===e.name;
     const detail=open?`<div class="lib-detail"><textarea class="meal-memo" id="lib-recipe-inp" rows="1" placeholder="레시피" oninput="_autoGrowMemo(this)" onblur="saveLibRecipe(${i},this)">${escapeHtml(e.recipe||'')}</textarea></div>`:'';
     return `<div class="wish-item"><div style="flex:1;min-width:0;cursor:pointer;" onclick="toggleLibItem(${i})"><div class="wish-text" style="cursor:pointer;">${escapeHtml(e.name)}</div>${sub}</div>${e.recipe?'<i class="ti ti-notebook lib-ic" aria-hidden="true"></i>':''}<span class="wish-place-btn" onclick="startLibPlacing(${i})">넣기</span><span class="wish-del-btn" onclick="deleteLibItem(${i})">✕</span></div>${detail}`;
@@ -12273,7 +12272,7 @@ function mealFlagCount(dk,field){
 }
 function _mealShootRanges(){
   const now=new Date();
-  const mon=new Date(now);mon.setDate(now.getDate()-((now.getDay()+6)%7));
+  const mon=mondayOf(now);
   const sun=new Date(mon);sun.setDate(mon.getDate()+6);
   const mStart=new Date(now.getFullYear(),now.getMonth(),1),mEnd=new Date(now.getFullYear(),now.getMonth()+1,0);
   return {mon,sun,mStart,mEnd};
@@ -12381,18 +12380,17 @@ function refreshMealTimeGroup(dk,k,tVal){
 function renderWeekMealPlan(){
   cancelLibPlacing();
   const now=new Date();
-  const mon=new Date(now);mon.setDate(now.getDate()-((now.getDay()+6)%7));
+  const mon=mondayOf(now);
   const body=document.getElementById('week-meal-body');
   if(!body)return;
   flushWeekMealInputs(); // 혹시 저장 못 하고 남은 입력 칸이 있으면 다시 그리기 전에 저장
   body.innerHTML='';
-  const DOW=['월','화','수','목','금','토','일'];
   for(let i=0;i<14;i++){
     const d=new Date(mon);d.setDate(mon.getDate()+i);
     const dk=dateKey(d);
     const m=getMeals(dk);
     const block=document.createElement('div');block.className='week-meal-day';block.id='wm-block-'+dk;
-    block.innerHTML=`<div class="week-meal-day-label">${DOW[i%7]} · ${d.getMonth()+1}/${d.getDate()}${i>=7?' · 다음 주':''}</div>`+
+    block.innerHTML=`<div class="week-meal-day-label">${DAYS_MON[i%7]} · ${d.getMonth()+1}/${d.getDate()}${i>=7?' · 다음 주':''}</div>`+
       MEAL_KEYS.map(k=>{
         const tVal=m[k+'_time']||'';
         // PC(비터치)에서는 네이티브 time input이 시(hour) 포커스 시 파란 하이라이트가
@@ -12403,7 +12401,7 @@ function renderWeekMealPlan(){
           ? `<span class="meal-time-inp${tVal?'':' mt-empty'}" id="wm-${dk}-${k}-time" data-value="${tVal}" onclick="openMealTimePicker('${dk}','${k}')">${tVal||'--:--'}</span>${tVal?`<span onclick="clearMealTime('${dk}','${k}')" class="meal-time-clear" title="시간 지우기">✕</span>`:''}`
           : (tVal?`<span class="meal-time-readonly">${tVal}</span>`:'');
         const shoot=!!m[k+'_shoot'],out=!!m[k+'_out'],memo=m[k+'_memo']||'';
-        return `<div class="meal-row"><div class="meal-cat${shoot?' shoot':''}${out?' out':''}" id="wmc-${dk}-${k}" onclick="openMealFlagPop('${dk}','${k}')">${_mealCatHtml(m,k)}</div><input class="meal-inp" style="flex:1 1 0;min-width:0;" id="wm-${dk}-${k}" type="text" placeholder="메뉴 입력" autocomplete="off" value="${(m[k]||'').replace(/"/g,'&quot;')}" oninput="onMealMenuInput('${dk}','${k}')" onblur="saveMealMenu('${dk}','${k}')"><div class="meal-time-group">${timeBlock}</div></div><div class="meal-lib-chip-row" id="wml-${dk}-${k}" data-dk="${dk}" data-k="${k}" style="display:none;"></div><div class="meal-memo-row" id="wmr-${dk}-${k}" style="display:${memo?'block':'none'};"><textarea class="meal-memo" id="wmm-${dk}-${k}" rows="1" placeholder="메모 (레시피 등)" oninput="onMealMemoInput('${dk}','${k}',this)" onblur="saveMealMemo('${dk}','${k}')">${escapeHtml(memo)}</textarea><i class="ti ti-bookmark lib-save-ic" id="wms-${dk}-${k}" style="display:none;" title="보관함에 저장" onmousedown="event.preventDefault()" onclick="saveRecipeToLib('${dk}','${k}')"></i><div class="lib-pick" id="wmp-${dk}-${k}" style="display:none;"></div></div>`;
+        return `<div class="meal-row"><div class="meal-cat${shoot?' shoot':''}${out?' out':''}" id="wmc-${dk}-${k}" onclick="openMealFlagPop('${dk}','${k}')">${_mealCatHtml(m,k)}</div><input class="meal-inp" style="flex:1 1 0;min-width:0;" id="wm-${dk}-${k}" type="text" placeholder="메뉴 입력" autocomplete="off" value="${escapeAttr(m[k]||'')}" oninput="onMealMenuInput('${dk}','${k}')" onblur="saveMealMenu('${dk}','${k}')"><div class="meal-time-group">${timeBlock}</div></div><div class="meal-lib-chip-row" id="wml-${dk}-${k}" data-dk="${dk}" data-k="${k}" style="display:none;"></div><div class="meal-memo-row" id="wmr-${dk}-${k}" style="display:${memo?'block':'none'};"><textarea class="meal-memo" id="wmm-${dk}-${k}" rows="1" placeholder="메모 (레시피 등)" oninput="onMealMemoInput('${dk}','${k}',this)" onblur="saveMealMemo('${dk}','${k}')">${escapeHtml(memo)}</textarea><i class="ti ti-bookmark lib-save-ic" id="wms-${dk}-${k}" style="display:none;" title="보관함에 저장" onmousedown="event.preventDefault()" onclick="saveRecipeToLib('${dk}','${k}')"></i><div class="lib-pick" id="wmp-${dk}-${k}" style="display:none;"></div></div>`;
       }).join('');
     body.appendChild(block);
   }
@@ -12958,9 +12956,10 @@ function _wlOnDown(n){
 }
 let _wlGoal=null;
 async function _wlLoadGoal(){
+  // 목표는 인바디 갱신 때마다 바뀌므로 열 때마다 서버에서 새로 받고, 못 받으면 기기 사본(body_goal)을 씀
   const raw=await aiCacheGet('body_goal');
   if(!raw)return;
-  try{_wlGoal=JSON.parse(raw);S.set('wl_body_goal',_wlGoal);}catch(e){}
+  try{_wlGoal=JSON.parse(raw);S.set('body_goal',_wlGoal);}catch(e){return;}
   if(_wlTab==='body'&&document.getElementById('wellness-ov').classList.contains('on'))renderWlChart();
 }
 
@@ -13020,10 +13019,10 @@ function wlMealView(v){
 }
 
 // ── 공용 ──
-function _wlMd(dk){const [,m,d]=dk.split('-');return `${+m}/${+d}`;}
-function _wlMdDow(dk){return `${_wlMd(dk)} ${DAYS[new Date(dk+'T00:00:00').getDay()]}`;}
+
+
 function _wlWeekDks(offset){
-  const n=new Date(),mon=new Date(n.getFullYear(),n.getMonth(),n.getDate()-((n.getDay()+6)%7)+offset*7);
+  const mon=mondayOf(new Date());mon.setDate(mon.getDate()+offset*7);
   return Array.from({length:7},(_,i)=>dateKey(new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+i)));
 }
 function _wlNum(v){return v==null||v===''||isNaN(+v)?null:+v;}
@@ -13065,13 +13064,13 @@ function _wlRemindHtml(compact){
   if(cur){
     if(compact)return '';
     const i=recs.indexOf(cur),txt=_wlChangeText(cur,recs[i-1]);
-    return `<div class="wl-remind done" onclick="wlTab('body')"><div class="ic"><i class="ti ti-scale"></i></div><div><b>${txt||`${_wlFmt(cur.weight)}kg`}</b><small>${_wlMd(cur.date_key)} 측정</small></div><span class="go">몸 탭</span></div>`;
+    return `<div class="wl-remind done" onclick="wlTab('body')"><div class="ic"><i class="ti ti-scale"></i></div><div><b>${txt||`${_wlFmt(cur.weight)}kg`}</b><small>${fmtMd(cur.date_key)} 측정</small></div><span class="go">몸 탭</span></div>`;
   }
   const last=recs.filter(r=>r.date_key<td).pop();
   const isMon=new Date().getDay()===1;
   if(compact&&!isMon)return '';
-  const days=last?Math.round((new Date(td+'T00:00:00')-new Date(last.date_key+'T00:00:00'))/864e5):null;
-  const sub=last?`지난 측정 ${_wlMd(last.date_key)} · ${days}일 전`:'';
+  const days=last?Math.round((parseDk(td)-parseDk(last.date_key))/864e5):null;
+  const sub=last?`지난 측정 ${fmtMd(last.date_key)} · ${days}일 전`:'';
   const act=compact?"openWellness('body')":"wlTab('body')";
   return `<div class="wl-remind" onclick="${act}"><div class="ic"><i class="ti ti-scale"></i></div><div><b>${isMon?'월요일, 측정하는 날이에요':'이번 주 측정 전이에요'}</b>${sub?`<small>${sub}</small>`:''}</div><span class="go">기록</span></div>`;
 }
@@ -13126,7 +13125,7 @@ function wlPanEditDel(cid){
   _wlPanEdit=null;wlPantryAct(cid,'del');
 }
 function _wlPanEditRow(x){
-  const q=v=>escapeHtml(v||'').replace(/"/g,'&quot;');
+  const q=v=>escapeAttr(v||'');
   return `<div class="wl-it wl-pe"><div class="wl-pe-r"><input class="wl-in" id="wl-pe-name" type="text" autocomplete="off" value="${q(x.name)}"><input class="wl-in wl-pe-qty" id="wl-pe-qty" type="text" autocomplete="off" placeholder="양" value="${q(x.qty)}"></div><div class="wl-pe-r"><div class="wl-zchips" id="wl-pe-zones">${WL_ZONES.map(([z,l])=>`<span data-z="${z}" class="${x.zone===z?'on':''}" onclick="wlPanEditZone('${z}')">${l}</span>`).join('')}</div><span class="wl-mb" onclick="wlPanEditDel('${x.cid}')">삭제</span><span class="wl-mb g" onclick="wlPanEditSave('${x.cid}')">저장</span></div></div>`;
 }
 function wlAddZone(z){_wlAddZone=z;document.querySelectorAll('#wl-add-zones span').forEach(e=>e.classList.toggle('on',e.dataset.z===z));}
@@ -13206,7 +13205,7 @@ function renderWlBody(){
 function renderWlTop(){
   const el=document.getElementById('wl-top');if(!el)return;
   const recs=_wlBodyAsc(),last=recs[recs.length-1],prev=recs[recs.length-2];
-  document.getElementById('wl-top-lab').innerHTML=`최근 측정${last?`<em>${_wlMdDow(last.date_key)}</em>`:''}`;
+  document.getElementById('wl-top-lab').innerHTML=`최근 측정${last?`<em>${fmtMdDow(last.date_key)}</em>`:''}`;
   const cell=(k,l,unit,goodDir)=>{
     const d=last?_wlDiff(last[k],prev&&prev[k]):null;
     return `<div class="wl-stat"><div class="v">${last?_wlFmt(last[k],k):'–'}</div><div class="l">${l} ${unit}</div>${d!=null?`<div class="d${goodDir&&d*goodDir>0?' good':''}">${_wlSigned(d)}</div>`:''}</div>`;
@@ -13218,9 +13217,8 @@ function renderWlForm(){
   const dk=_wlFormDk,recs=_wlBodyAsc(),r=recs.find(x=>x.date_key===dk),prev=recs.filter(x=>x.date_key<dk).pop()||{};
   const thisWeek=_wlWeekDks(0).includes(dk);
   lab.innerHTML=`${r&&!thisWeek?'기록 수정':thisWeek?'이번 주 기록':'새 기록'}<em><input type="date" class="wl-date" id="wl-f-date" value="${dk}" max="${dateKey(new Date())}" onchange="wlFormDate(this.value)"></em>`;
-  const q=v=>String(v).replace(/"/g,'&quot;');
   box.innerHTML=WL_BODY_FIELDS.map(([k,l,u])=>`<div class="wl-fr"><span>${l}</span><input class="wl-in" id="wl-f-${k}" type="text" inputmode="decimal" autocomplete="off" value="${r&&r[k]!=null?_wlFmt(r[k],k):''}" placeholder="${!r&&prev[k]!=null?_wlFmt(prev[k],k):''}"><small>${u}</small></div>`).join('')+
-    `<div class="wl-fr"><span>메모</span><input class="wl-in" id="wl-f-memo" type="text" autocomplete="off" value="${r&&r.memo?q(escapeHtml(r.memo)):''}"><small></small></div>
+    `<div class="wl-fr"><span>메모</span><input class="wl-in" id="wl-f-memo" type="text" autocomplete="off" value="${r&&r.memo?escapeAttr(r.memo):''}"><small></small></div>
     <div class="wl-btns">${r?'<span class="del" onclick="wlDeleteBody()">삭제</span>':'<span onclick="wlClearForm()">비우기</span>'}<span class="save" onclick="wlSaveBody()">${r?'수정':'저장'}</span></div>`;
   document.querySelectorAll('#wl-recs .wl-rec').forEach(e=>e.classList.toggle('sel',e.dataset.dk===dk));
 }
@@ -13235,7 +13233,7 @@ function renderWlRecords(){
     const vals=[['weight','kg'],['fat_pct','%'],['fat_kg','kg'],['muscle','kg'],['waist','cm']].filter(x=>_wlNum(r[x[0]])!=null).map(x=>_wlFmt(r[x[0]],x[0])+x[1]).join(' · ');
     const w=_wlPeriodMeal(r.date_key,prev&&prev.date_key);
     const meta=(w?`<span><i class="ti ti-calendar"></i>${w.from}~</span><span><i class="ti ti-tools-kitchen-2"></i>외식 ${w.out}</span><span><i class="ti ti-glass-full"></i>음주 ${w.al}</span><span><i class="ti ti-sun-low"></i>거른 아침 ${w.skip}</span>`:'')+(r.memo?`<span><i class="ti ti-note"></i>${escapeHtml(r.memo)}</span>`:'');
-    return `<div class="wl-rec${r.date_key===_wlFormDk?' sel':''}" data-dk="${r.date_key}" onclick="wlEditBody('${r.date_key}')"><div class="t"><b>${_wlMdDow(r.date_key)}</b>${ch?`<span class="dl${f>0?' up':''}">${ch}</span>`:''}</div><div class="v">${vals}</div>${meta?`<div class="m">${meta}</div>`:''}</div>`;
+    return `<div class="wl-rec${r.date_key===_wlFormDk?' sel':''}" data-dk="${r.date_key}" onclick="wlEditBody('${r.date_key}')"><div class="t"><b>${fmtMdDow(r.date_key)}</b>${ch?`<span class="dl${f>0?' up':''}">${ch}</span>`:''}</div><div class="v">${vals}</div>${meta?`<div class="m">${meta}</div>`:''}</div>`;
   }).reverse().join('');
   // 한 번에 세 줄만 보이게 — 넷째 줄 시작 위치까지
   const rows=el.querySelectorAll('.wl-rec');
@@ -13244,7 +13242,7 @@ function renderWlRecords(){
 // 직전 측정 다음 날부터 이번 측정일까지의 식사 흐름(첫 기록은 7일) — 서버에서 한 번에 받아 날짜별로 묶음. 기록이 하나도 없는 날은 세지 않음.
 async function _wlLoadBodyMeals(){
   const recs=_wlBodyAsc();if(!recs.length)return;
-  const from=new Date(recs[0].date_key+'T00:00:00');from.setDate(from.getDate()-6);
+  const from=parseDk(recs[0].date_key);from.setDate(from.getDate()-6);
   const rows=await supaFetch(`meal_entries?select=date_key,slot,menu,eating_out,alcohol&date_key=gte.${dateKey(from)}&date_key=lte.${recs[recs.length-1].date_key}&limit=5000`);
   if(!rows)return;
   const by={};
@@ -13254,14 +13252,14 @@ async function _wlLoadBodyMeals(){
 }
 function _wlPeriodMeal(dk,prevDk){
   if(!_wlBodyMeals)return null;
-  const d=new Date(dk+'T00:00:00');
-  if(prevDk){const p=new Date(prevDk+'T00:00:00');p.setDate(p.getDate()+1);d.setTime(p.getTime());}else d.setDate(d.getDate()-6);
+  const d=parseDk(dk);
+  if(prevDk){const p=parseDk(prevDk);p.setDate(p.getDate()+1);d.setTime(p.getTime());}else d.setDate(d.getDate()-6);
   const from=dateKey(d);let out=0,al=0,skip=0,days=0;
   for(;dateKey(d)<=dk;d.setDate(d.getDate()+1)){
     const o=_wlBodyMeals[dateKey(d)];if(!o)continue;
     days++;out+=o.out;if(o.al)al++;if(!o.bf)skip++;
   }
-  return days?{from:_wlMd(from),out,al,skip}:null;
+  return days?{from:fmtMd(from),out,al,skip}:null;
 }
 function wlEditBody(dk){
   _wlFormDk=dk;
@@ -13289,7 +13287,7 @@ function wlSaveBody(){
 }
 function wlDeleteBody(){
   const dk=_wlFormDk;
-  if(!rowGet('body').some(x=>x.date_key===dk)||!confirm(`${_wlMd(dk)} 기록을 삭제할까요?`))return;
+  if(!rowGet('body').some(x=>x.date_key===dk)||!confirm(`${fmtMd(dk)} 기록을 삭제할까요?`))return;
   rowDel('body',dk);
   _wlFormDk=_wlDefaultFormDk();
   showToast('삭제했어요');
@@ -13312,7 +13310,7 @@ function _wlCurve(p){
 }
 function renderWlChart(){
   const box=document.getElementById('wl-chart-svg'),lg=document.getElementById('wl-legend');if(!box)return;
-  const g=_wlGoal||S.get('wl_body_goal')||{};
+  const g=_wlGoal||S.get('body_goal')||{};
   const recs=_wlBodyAsc().slice(-12);
   const PINK='rgb(214,120,160)',GREEN='rgb(95,175,130)',SKY='rgb(95,150,190)';
   const series=_wlChart==='comp'?[{k:'fat_pct',c:PINK,y0:14,y1:58,goal:g.fat_pct!=null?{v:g.fat_pct,t:`${g.label?g.label+' ':''}${g.fat_pct}%`}:null,name:'체지방률'},{k:'muscle',c:GREEN,y0:66,y1:100,goal:null,name:'골격근량'}]
@@ -13344,7 +13342,7 @@ function renderWlChart(){
   });
   if(!drawn){box.innerHTML='<div class="wl-empty">기록이 두 번 쌓이면 그려져요</div>';lg.innerHTML='';return;}
   const ds=[...used].sort();
-  svg+=`<text x="12" y="114" font-size="9" fill="#a3897c">${_wlMd(ds[0])}</text><text x="326" y="114" font-size="9" fill="#a3897c" text-anchor="end">${_wlMd(ds[ds.length-1])}</text>`;
+  svg+=`<text x="12" y="114" font-size="9" fill="#a3897c">${fmtMd(ds[0])}</text><text x="326" y="114" font-size="9" fill="#a3897c" text-anchor="end">${fmtMd(ds[ds.length-1])}</text>`;
   box.innerHTML=`<svg viewBox="0 0 340 118">${svg}</svg>`;
   lg.innerHTML=series.length>1?series.map(s=>`<span><i style="background:${s.c}"></i>${s.name}</span>`).join(''):'';
 }
@@ -13843,8 +13841,8 @@ function countReadingSessionsForBook(book){
     const found=_findContentByCidNearMkInRange(book.cid,_bookScanMonths());
     const item=found?found.list[found.idx]:null;
     if(item&&item.startDate){
-      const start=new Date(item.startDate+'T00:00:00');
-      const daysSinceStart=Math.floor((new Date(dateKey(today)+'T00:00:00')-start)/86400000)+1;
+      const start=parseDk(item.startDate);
+      const daysSinceStart=Math.floor((parseDk(dateKey(today))-start)/86400000)+1;
       if(daysSinceStart>0)maxDays=Math.min(365,daysSinceStart);
     }
   }
@@ -13884,13 +13882,13 @@ function getBookDurationLabel(book){
   const found=_findContentByCidNearMkInRange(book.cid,_bookScanMonths());
   const item=found?found.list[found.idx]:null;
   if(!item||!item.startDate)return null;
-  const start=new Date(item.startDate+'T00:00:00');
+  const start=parseDk(item.startDate);
   if(book.status==='reading'){
-    const days=Math.max(1,Math.floor((new Date(dateKey(new Date())+'T00:00:00')-start)/86400000)+1);
+    const days=Math.max(1,Math.floor((parseDk(dateKey(new Date()))-start)/86400000)+1);
     return `${days}일째 읽는 중`;
   }
   if(book.status==='done'&&item.endDate){
-    const end=new Date(item.endDate+'T00:00:00');
+    const end=parseDk(item.endDate);
     const days=Math.max(1,Math.floor((end-start)/86400000)+1);
     return `${days}일간 읽음`;
   }
@@ -14253,7 +14251,7 @@ function renderWatchCalGrid(){
   const el=document.getElementById('wcal-grid');if(!el)return;
   const y=_wcalDate.getFullYear(),m=_wcalDate.getMonth();
   const first=new Date(y,m,1);
-  const startWeekday=(first.getDay()+6)%7; // 월요일 시작
+  const startWeekday=monIdx(first); // 월요일 시작
   const daysInMonth=new Date(y,m+1,0).getDate();
   let html='';
   for(let i=0;i<startWeekday;i++)html+='<div class="wcal-cell"></div>';
@@ -14279,7 +14277,7 @@ function renderWatchCalWeekRow(){
   const el=document.getElementById('wcal-week-row');if(!el)return;
   if(!_wcalCollapsed){el.innerHTML='';return;}
   const today=new Date();
-  const dow=(today.getDay()+6)%7; // 월요일 시작 기준 요일 인덱스
+  const dow=monIdx(today); // 월요일 시작 기준 요일 인덱스
   const monday=new Date(today);monday.setDate(today.getDate()-dow);
   let html='';
   for(let i=0;i<7;i++){
@@ -15787,7 +15785,7 @@ async function initSync(){
     // 같은 저장 자리를 건드리는 작업끼리는 한 줄(체인) 안에서 예전 순서 그대로 실행하고, 하나가 실패해도 나머지는 계속(allSettled).
     var wk=weekKey(new Date());
     const nowB=new Date();
-    var mon=new Date();mon.setDate(mon.getDate()-((mon.getDay()+6)%7));
+    var mon=mondayOf(new Date());
     const _settle=async(label,jobs)=>{
       (await Promise.allSettled(jobs)).forEach(r=>{if(r.status==='rejected')console.error('initSync '+label,r.reason);});
     };
@@ -15996,7 +15994,7 @@ function _srHl(text,q,cls){
 }
 function _srShortDate(dk){
   const m=/^\d{4}-(\d{2})-(\d{2})$/.exec(dk||'');if(!m)return '';
-  const y=+dk.slice(0,4),dow=['일','월','화','수','목','금','토'][new Date(y,+m[1]-1,+m[2]).getDay()];
+  const y=+dk.slice(0,4),dow=DAYS[new Date(y,+m[1]-1,+m[2]).getDay()];
   return `${m[1]}.${m[2]} (${dow})`;
 }
 function _srMonthLabel(dk){
