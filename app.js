@@ -11935,12 +11935,13 @@ function _rowVal(st,r,c){const v=r[c];return v==null||v===''?(st.def[c]??null):v
 // 만들기·고치기는 이 한 곳으로 — 로컬 반영 + 바뀐 칸만 대기열에 표시
 function rowPut(n,id,patch){
   const st=ROW_STORES[n],list=rowGet(n);
-  let r=list.find(x=>x[st.key]===id);const isNew=!r;
-  if(isNew){r={[st.key]:id};st.cols.forEach(c=>{r[c]=st.def[c]??null;});list.push(r);}
+  let r=list.find(x=>x[st.key]===id);
+  if(!r){r={[st.key]:id};st.cols.forEach(c=>{r[c]=st.def[c]??null;});list.push(r);}
   Object.assign(r,patch);
   S.set(st.ls,list);
   const p=_rowPend(n);
-  p[id]=[...new Set([...(p[id]||[]),...(isNew?st.cols:Object.keys(patch).filter(c=>st.cols.includes(c)))])];
+  // 새 행도 넘겨받은 칸만 올림 — 다른 기기가 먼저 만든 같은 행의 다른 칸을 빈 값으로 덮지 않게(나머지는 서버 기본값)
+  p[id]=[...new Set([...(p[id]||[]),...Object.keys(patch).filter(c=>st.cols.includes(c))])];
   S.set(st.ls+'_pending',p);
   syncRowsUp(n);
 }
@@ -12287,10 +12288,10 @@ async function loadMealShootStat(){
   renderMealShootStat();
   const r=_mealShootRanges();
   const a=dateKey(r.mon<r.mStart?r.mon:r.mStart),b=dateKey(r.sun>r.mEnd?r.sun:r.mEnd);
-  const rows=await supaFetch(`meal_entries?select=date_key,shoot,eating_out&or=(shoot.eq.true,eating_out.eq.true)&date_key=gte.${a}&date_key=lte.${b}`);
+  const rows=await supaFetch(`meal_entries?select=date_key,shoot,eating_out,alcohol&or=(shoot.eq.true,eating_out.eq.true,alcohol.eq.true)&date_key=gte.${a}&date_key=lte.${b}`);
   if(!rows)return;
   _flagServer={};
-  rows.forEach(x=>{const o=_flagServer[x.date_key]=_flagServer[x.date_key]||{shoot:0,out:0};if(x.shoot)o.shoot++;if(x.eating_out)o.out++;});
+  rows.forEach(x=>{const o=_flagServer[x.date_key]=_flagServer[x.date_key]||{shoot:0,out:0,al:0};if(x.shoot)o.shoot++;if(x.eating_out)o.out++;if(x.alcohol)o.al++;});
   renderMealShootStat();
 }
 // 시간 입력창(type=time) 자체엔 지우기 버튼이 없어 한번 넣은 시간을 못 지우던 문제 — 별도 X 버튼으로 지원.
@@ -13005,7 +13006,7 @@ function _wlScrollToToday(){
 // 주간 메뉴판 높이 — 사흘(월~수) 칸이 한 번에 보이게
 function _wlFitMealScroll(){
   const sc=document.getElementById('week-meal-scroll'),b=sc&&sc.querySelectorAll('.week-meal-day');
-  if(b&&b.length>3)sc.style.maxHeight=(b[3].offsetTop-b[0].offsetTop)+'px';
+  if(b&&b.length>3&&sc.offsetParent)sc.style.maxHeight=(b[3].offsetTop-b[0].offsetTop)+'px';
 }
 let _wlMealV='plan';
 function wlMealView(v){
@@ -13177,7 +13178,7 @@ function renderWlPantry(){
   }
   el.innerHTML=seg+add+body;
   // 칸마다 여섯 줄까지 보이고 나머지는 칸 안에서 넘김
-  el.querySelectorAll('.wl-list.zone').forEach(c=>{const r=c.querySelectorAll('.wl-it');c.style.maxHeight=r.length>6?(r[6].offsetTop-1)+'px':'';});
+  if(el.offsetParent)el.querySelectorAll('.wl-list.zone').forEach(c=>{const r=c.querySelectorAll('.wl-it');c.style.maxHeight=r.length>6?(r[6].offsetTop-1)+'px':'';});
 }
 
 // ── 몸 ──
@@ -13237,7 +13238,7 @@ function renderWlRecords(){
   }).reverse().join('');
   // 한 번에 세 줄만 보이게 — 넷째 줄 시작 위치까지
   const rows=el.querySelectorAll('.wl-rec');
-  el.style.maxHeight=rows.length>3?(rows[3].offsetTop-2)+'px':'';
+  if(el.offsetParent)el.style.maxHeight=rows.length>3?(rows[3].offsetTop-2)+'px':''; // 숨겨진 탭에서 그리면 높이가 0으로 재지므로 보일 때만
 }
 // 직전 측정 다음 날부터 이번 측정일까지의 식사 흐름(첫 기록은 7일) — 서버에서 한 번에 받아 날짜별로 묶음. 기록이 하나도 없는 날은 세지 않음.
 async function _wlLoadBodyMeals(){
@@ -13281,6 +13282,7 @@ function wlSaveBody(){
   if(WL_BODY_FIELDS.every(([k])=>patch[k]==null)){showToast('값을 하나 이상 적어 주세요');return;}
   patch.memo=(document.getElementById('wl-f-memo').value||'').trim()||null;
   const existed=rowGet('body').some(x=>x.date_key===dk);
+  if(!existed)Object.keys(patch).forEach(k=>{if(patch[k]==null)delete patch[k];}); // 새 기록은 적은 칸만 — 빈 칸으로 서버 값을 지우지 않게
   rowPut('body',dk,patch);
   showToast(existed?'수정됐어요':'저장됐어요');
   _wlAfterBodyChange();
