@@ -3914,29 +3914,31 @@ function getAvgSleepScore(days){
   const avg=Math.round(vals.reduce((a,b)=>a+b,0)/vals.length);
   return {avg:avg,sampleCount:vals.length};
 }
-// 최근 N일(오늘 제외, 어제부터)의 평균 취침·기상 시각 계산
+// 날짜 목록의 평균 취침·기상 시각과 평균 수면 시간 — 취침·기상이 둘 다 있는 날만. 최근 N일 평균(getAvgSleepWindow)과 웰니스 이번 주가 함께 씀.
 // 취침시각은 밤 11시~새벽까지 넓게 걸쳐 나타나므로, 자정 기준(4시)보다 늦은 12시를 경계로 보정한다.
 // (예: 23시 취침도 01시 취침도 모두 "그날 밤 잠든 것"으로 같은 방향으로 평균에 반영되어야 함)
+function sleepStatsOf(dks){
+  const SLEEP_CUTOFF_MIN=12*60; // 정오 — 이 시각 이전은 전날 밤에 걸친 취침으로 간주
+  const sleepVals=[],wakeVals=[],durVals=[];
+  dks.forEach(dk=>{
+    const sl=getSleep(dk);
+    if(!sl||!sl.sleep||!sl.wake)return;
+    const sMin=dawnTimeToAdjustedMin(sl.sleep,SLEEP_CUTOFF_MIN),wMin=_dawnTimeToMin(sl.wake);
+    if(sMin==null||wMin==null)return;
+    sleepVals.push(sMin);wakeVals.push(wMin);durVals.push(sleepDurMin(sl));
+  });
+  if(!sleepVals.length)return null;
+  const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+  const fmt=m=>{m=(Math.round(m)%1440+1440)%1440;return pad(Math.floor(m/60))+':'+pad(m%60);};
+  const bed=avg(sleepVals),wake=avg(wakeVals);
+  return {bedAdj:bed,sleepMin:(bed%1440+1440)%1440,wakeMin:(wake%1440+1440)%1440,sleepStr:fmt(bed),wakeStr:fmt(wake),durMin:avg(durVals),sampleCount:sleepVals.length};
+}
+// 최근 N일(오늘 제외, 어제부터)의 평균 취침·기상 시각
 function getAvgSleepWindow(days){
   days=days||7;
-  const SLEEP_CUTOFF_MIN=12*60; // 정오 — 이 시각 이전은 전날 밤에 걸친 취침으로 간주
-  let sleepVals=[],wakeVals=[];
-  let d=getLogicalDate();
-  for(let i=1;i<=days;i++){
-    const dd=new Date(d);dd.setDate(dd.getDate()-i);
-    const dk=dateKey(dd);
-    const sl=getSleep(dk);
-    if(!sl||!sl.sleep||!sl.wake)continue;
-    const sMin=dawnTimeToAdjustedMin(sl.sleep,SLEEP_CUTOFF_MIN),wMin=_dawnTimeToMin(sl.wake);
-    if(sMin==null||wMin==null)continue;
-    sleepVals.push(sMin);
-    wakeVals.push(wMin);
-  }
-  if(sleepVals.length===0)return null;
-  const avgSleep=((sleepVals.reduce((a,b)=>a+b,0)/sleepVals.length)%1440+1440)%1440;
-  const avgWake=((wakeVals.reduce((a,b)=>a+b,0)/wakeVals.length)%1440+1440)%1440;
-  const fmt=function(m){const h=Math.floor(m/60),mm=Math.round(m%60);return pad(h)+':'+pad(mm);};
-  return {sleepMin:avgSleep,wakeMin:avgWake,sleepStr:fmt(avgSleep),wakeStr:fmt(avgWake),sampleCount:sleepVals.length};
+  const d=getLogicalDate(),dks=[];
+  for(let i=1;i<=days;i++){const dd=new Date(d);dd.setDate(dd.getDate()-i);dks.push(dateKey(dd));}
+  return sleepStatsOf(dks);
 }
 // 수면 점수(애플워치 등 외부 기록) → 표정 아이콘 매핑
 const SLEEP_SCORE_LEVELS=[
@@ -4855,9 +4857,8 @@ function _collectPendingTargets(){
   for(const t of ['todos','memos','contents','rblocks','hc'])(S.get(t+'_delpending_list')||[]).forEach(e=>{if(e&&e.dk)add(t,e.dk);});
   if((S.get('recurring_items_delpending_list')||[]).length)add('gpend','recurring_items');
   // 메뉴 보관함 — 바뀐 필드·삭제 대기가 남아 있으면 다시 올림(예전엔 앱 시작·보관함 열 때만 재시도)
-  if(Object.keys(S.get('menu_library_pending')||{}).length||(S.get('menu_library_del')||[]).length)add('menulib','all');
-  // 웰니스(측정·식재료) — 올리지 못한 행·삭제가 남아 있으면 다시 올림
-  Object.keys(WL_STORES).forEach(n=>{if(_wlPend(n).length||_wlDels(n).length)add('wl',n);});
+  // 행 단위 작은 표(메뉴 보관함·몸 측정·식재료) — 바뀐 칸·삭제 대기가 남아 있으면 다시 올림
+  Object.keys(ROW_STORES).forEach(n=>{if(rowsPending(n))add('rows',n);});
   // 45일보다 오래된 날짜·달·주의 대기는 자동 재시도에서 뺌 — 아주 오래 묵은 기기 사본이 그사이 다른 기기에서 고친
   // 서버 값을 통째로 덮어쓰지 않도록(날짜 단위 전체 업로드라서, 5-3 '바뀐 것만 올리기' 전까지의 안전장치).
   const cutoff=dateKey(new Date(Date.now()-45*864e5));
@@ -4875,8 +4876,7 @@ async function _retryPendingTarget(type,key){
   else if(type==='wchallenge')await autoSync('wchallenge','wchallenge_'+key);
   else if(type==='quote'){if(!getQuotes().some(q=>q.cid===key))S.set('quote_pending_'+key,false);else await syncQuoteUp(key);}
   else if(type==='gpend')await gpendUpAndClear(key);
-  else if(type==='menulib')await syncMenuLibUp();
-  else if(type==='wl')await syncWlUp(key);
+  else if(type==='rows')await syncRowsUp(key);
 }
 let _retryAllRunning=null;
 async function retryAllPending(skip){
@@ -4901,7 +4901,7 @@ function hasAnyPendingSync(){
   // 함께 확인 — 이 게이트에서 빠지면 syncAll 자체가 안 불려 아래 syncAll 내부 재시도까지 도달 못 함.
   return !!(S.get(S.key('todos_pending',dk))||getDelPendingCids('todos',dk).length||
     S.get(S.key('memos_pending',dk))||getDelPendingCids('memos',dk).length||
-    (S.get(S.key('meals_fields_pending',dk))||[]).length||Object.keys(S.get('menu_library_pending')||{}).length||(S.get('menu_library_del')||[]).length||S.get(S.key('sleep_pending',dk))||
+    (S.get(S.key('meals_fields_pending',dk))||[]).length||S.get(S.key('sleep_pending',dk))||
     S.get(S.key('contents_pending',mk))||getDelPendingCids('contents',mk).length||S.get('wchallenge_pending_'+wk)||
     S.get(S.key('rblocks_pending',dk))||getDelPendingCids('rblocks',dk).length||S.get('hc_pending_'+wk)||
     _collectPendingTargets().length);
@@ -11911,75 +11911,94 @@ function loadMonthly(){
 // ── MODAL / SHEET HELPERS
 function openModal(id){const el=document.getElementById(id);document.body.appendChild(el);el.classList.add('on');}
 function closeModal(id,e){if(!e||e.target===document.getElementById(id)){document.getElementById(id).classList.remove('on');NumPad.close();}}
-// ── 메뉴 보관함: 먹고 싶음(wish) / 해 먹은 것(made) + 레시피 — 표 menu_library(메뉴 이름 하나가 한 줄)
-// 로컬 모양: [{name,status,recipe,use_count,last_used}]. 서버로는 "바뀐 필드만" 올려(menu_library_pending: 이름→필드 목록)
-// 다른 기기가 고친 다른 필드를 덮어쓰지 않음. 삭제는 menu_library_del 대기열.
-const LIB_FIELDS=['status','recipe','use_count','last_used'];
-function getMenuLib(){return S.get('menu_library')||[];}
-function libFind(name){return getMenuLib().find(e=>e.name===name);}
-// 만들기·고치기는 이 한 곳으로 — 로컬 반영 + 바뀐 필드만 서버 대기열에 표시
-function libSet(name,patch){
-  const lib=getMenuLib();let e=lib.find(x=>x.name===name);
-  const isNew=!e;
-  if(isNew){e={name,status:'wish',recipe:'',use_count:0,last_used:''};lib.push(e);}
-  Object.assign(e,patch);
-  S.set('menu_library',lib);
-  const p=S.get('menu_library_pending')||{};
-  p[name]=[...new Set([...(p[name]||[]),...(isNew?LIB_FIELDS:Object.keys(patch))])];
-  S.set('menu_library_pending',p);
-  syncMenuLibUp();
+// ── 행 단위 작은 표 공용 저장(메뉴 보관함·몸 측정·식재료) ──
+// 로컬 사본(배열) + "바뀐 칸만" 올리는 대기열(<ls>_pending: 키→칸 목록) + 삭제 대기열(<ls>_del).
+// 바뀐 칸만 올려서 다른 기기가 고친 다른 칸을 덮어쓰지 않음. 대기열이 남으면 2분 재시도 타이머가 다시 올림.
+// def: 서버 null을 로컬에 둘 기본값(없으면 null). onDown: 내려받은 뒤 화면 갱신.
+const ROW_STORES={
+  menulib:{table:'menu_library',key:'name',ls:'menu_library',order:'updated_at.desc',cols:['status','recipe','use_count','last_used'],
+    def:{status:'wish',recipe:'',use_count:0,last_used:''},
+    onDown(){const p=document.getElementById('meal-library-panel');if(p&&p.style.display!=='none')renderMealLibrary();}},
+  body:{table:'body_records',key:'date_key',ls:'wl_body',order:'date_key.asc',cols:['weight','fat_pct','fat_kg','muscle','waist','memo'],def:{},onDown(){_wlOnDown('body');}},
+  pantry:{table:'pantry_items',key:'cid',ls:'wl_pantry',order:'created_at.asc',cols:['name','qty','zone','status','last_used','last_bought'],def:{},onDown(){_wlOnDown('pantry');}}
+};
+function rowGet(n){return S.get(ROW_STORES[n].ls)||[];}
+function rowFind(n,id){const k=ROW_STORES[n].key;return rowGet(n).find(x=>x[k]===id);}
+function _rowPend(n){
+  const st=ROW_STORES[n],p=S.get(st.ls+'_pending');
+  if(Array.isArray(p)){const o={};p.forEach(id=>{o[id]=[...st.cols];});S.set(st.ls+'_pending',o);return o;} // 예전(행 전체) 대기 표시 변환
+  return p||{};
 }
-function libRemove(name){
-  S.set('menu_library',getMenuLib().filter(e=>e.name!==name));
-  const p=S.get('menu_library_pending')||{};delete p[name];S.set('menu_library_pending',p);
-  S.set('menu_library_del',[...new Set([...(S.get('menu_library_del')||[]),name])]);
-  syncMenuLibUp();
+function _rowDels(n){return S.get(ROW_STORES[n].ls+'_del')||[];}
+function rowsPending(n){return Object.keys(_rowPend(n)).length>0||_rowDels(n).length>0;}
+function _rowVal(st,r,c){const v=r[c];return v==null||v===''?(st.def[c]??null):v;}
+// 만들기·고치기는 이 한 곳으로 — 로컬 반영 + 바뀐 칸만 대기열에 표시
+function rowPut(n,id,patch){
+  const st=ROW_STORES[n],list=rowGet(n);
+  let r=list.find(x=>x[st.key]===id);const isNew=!r;
+  if(isNew){r={[st.key]:id};st.cols.forEach(c=>{r[c]=st.def[c]??null;});list.push(r);}
+  Object.assign(r,patch);
+  S.set(st.ls,list);
+  const p=_rowPend(n);
+  p[id]=[...new Set([...(p[id]||[]),...(isNew?st.cols:Object.keys(patch).filter(c=>st.cols.includes(c)))])];
+  S.set(st.ls+'_pending',p);
+  syncRowsUp(n);
 }
-function _libVal(e,f){return f==='use_count'?(e[f]||0):(e[f]||'');}
-let _libSyncing=false;
-async function syncMenuLibUp(){
-  if(_libSyncing||!navigator.onLine)return;
-  _libSyncing=true;
+function rowDel(n,id){
+  const st=ROW_STORES[n];
+  S.set(st.ls,rowGet(n).filter(x=>x[st.key]!==id));
+  const p=_rowPend(n);delete p[id];S.set(st.ls+'_pending',p);
+  S.set(st.ls+'_del',[...new Set([..._rowDels(n),id])]);
+  syncRowsUp(n);
+}
+const _rowSyncing={},_rowAgain={};
+async function syncRowsUp(n){
+  if(!navigator.onLine)return;
+  if(_rowSyncing[n]){_rowAgain[n]=true;return;} // 올리는 중에 또 고치면 끝난 뒤 한 번 더
+  _rowSyncing[n]=true;_rowAgain[n]=false;
+  const st=ROW_STORES[n];
   try{
-    for(const n of [...(S.get('menu_library_del')||[])]){
-      const ok=await supaFetch(`menu_library?name=eq.${encodeURIComponent(n)}`,'DELETE');
-      if(ok)S.set('menu_library_del',(S.get('menu_library_del')||[]).filter(x=>x!==n));
+    for(const id of _rowDels(n)){
+      const ok=await supaFetch(`${st.table}?${st.key}=eq.${encodeURIComponent(id)}`,'DELETE');
+      if(ok)S.set(st.ls+'_del',_rowDels(n).filter(x=>x!==id));
     }
-    const pend=S.get('menu_library_pending')||{};
-    for(const name of Object.keys(pend)){
-      const e=libFind(name);
-      const cur0=S.get('menu_library_pending')||{};
-      if(!e){delete cur0[name];S.set('menu_library_pending',cur0);continue;}
-      const fields=[...pend[name]];
-      const row={name,updated_at:new Date().toISOString()};
-      fields.forEach(f=>{row[f]=f==='use_count'?(e[f]||0):(e[f]||null);});
-      const ok=await supaUpsert('menu_library','name',[row]);
-      if(!ok)continue;
+    const pend=_rowPend(n);
+    for(const id of Object.keys(pend)){
+      const r=rowFind(n,id);
+      if(!r){const c=_rowPend(n);delete c[id];S.set(st.ls+'_pending',c);continue;}
+      const fields=[...pend[id]],row={[st.key]:id,updated_at:new Date().toISOString()};
+      fields.forEach(c=>{const v=r[c];row[c]=v==null||v===''?null:v;});
+      if(!await supaUpsert(st.table,st.key,[row]))continue;
       // 올리는 사이에 같은 칸을 또 고쳤으면 그 칸의 대기 표시는 유지
-      const cur=S.get('menu_library_pending')||{},now=libFind(name);
-      cur[name]=(cur[name]||[]).filter(f=>!(now&&fields.includes(f)&&_libVal(now,f)===_libVal(e,f)));
-      if(!cur[name].length)delete cur[name];
-      S.set('menu_library_pending',cur);
+      const cur=_rowPend(n),now=rowFind(n,id);
+      cur[id]=(cur[id]||[]).filter(c=>!(now&&fields.includes(c)&&_rowVal(st,now,c)===_rowVal(st,r,c)));
+      if(!cur[id].length)delete cur[id];
+      S.set(st.ls+'_pending',cur);
     }
-  }finally{_libSyncing=false;}
+  }finally{_rowSyncing[n]=false;if(_rowAgain[n])setTimeout(()=>syncRowsUp(n),0);}
 }
-async function syncMenuLibDown(){
-  await syncMenuLibUp();
-  const rows=await supaFetch('menu_library?order=updated_at.desc');
+async function syncRowsDown(n){
+  await syncRowsUp(n);
+  const st=ROW_STORES[n];
+  const rows=await supaFetch(`${st.table}?order=${st.order}`);
   if(!rows)return;
-  const pend=S.get('menu_library_pending')||{},dels=S.get('menu_library_del')||[],local=getMenuLib(),next=[];
+  const pend=_rowPend(n),dels=_rowDels(n),local=rowGet(n),next=[];
   rows.forEach(r=>{
-    if(dels.includes(r.name))return;
-    const o={name:r.name,status:r.status,recipe:r.recipe||'',use_count:r.use_count||0,last_used:r.last_used||''};
-    const l=local.find(x=>x.name===r.name);
-    (pend[r.name]||[]).forEach(f=>{if(l)o[f]=l[f];}); // 아직 못 올린 로컬 수정은 서버값으로 덮지 않음
+    const id=r[st.key];if(dels.includes(id))return;
+    const o={[st.key]:id};st.cols.forEach(c=>{o[c]=_rowVal(st,r,c);});
+    const l=local.find(x=>x[st.key]===id);
+    (pend[id]||[]).forEach(c=>{if(l)o[c]=l[c];}); // 아직 못 올린 로컬 수정은 서버값으로 덮지 않음
     next.push(o);
   });
-  local.forEach(l=>{if(pend[l.name]&&!next.some(n=>n.name===l.name))next.push(l);}); // 아직 못 올린 새 항목
-  S.set('menu_library',next);
-  const panel=document.getElementById('meal-library-panel');
-  if(panel&&panel.style.display!=='none')renderMealLibrary();
+  local.forEach(l=>{if(pend[l[st.key]]&&!next.some(x=>x[st.key]===l[st.key]))next.push(l);}); // 아직 못 올린 새 항목
+  S.set(st.ls,next);
+  if(st.onDown)st.onDown();
 }
+// ── 메뉴 보관함: 먹고 싶음(wish) / 해 먹은 것(made) + 레시피 — 표 menu_library(메뉴 이름 하나가 한 줄, 공용 저장 ROW_STORES.menulib)
+function getMenuLib(){return rowGet('menulib');}
+function libFind(name){return rowFind('menulib',name);}
+function libSet(name,patch){rowPut('menulib',name,patch);}
+function libRemove(name){rowDel('menulib',name);}
 // 메뉴 입력 글자에서 보관함 항목 찾기 — 이름 전체가 같거나, 쉼표로 이어 붙인 조각 중 하나가 같을 때
 function libMatch(menu){
   const t=(menu||'').trim();if(!t)return null;
@@ -12245,24 +12264,24 @@ function saveMealMemo(dk,k){
   patchMealField(dk,k,'memo',val);
   syncRecipeToLib(dk,k,val);
 }
-// 촬영·외식으로 켠 끼니 수 — 이번 주(월~일)·이번 달. 시트에 보이는 14일은 로컬 값, 그 밖의 날은 서버에서 한 번 받아온 값.
+// 그날 표시(촬영·외식·음주)가 켜진 끼니 수 — 식단 탭 위 합계와 웰니스 이번 주가 함께 씀.
+// 기기에 그날 사본이 있으면 그 값, 없으면 서버에서 한 번 받아 둔 값(_flagServer).
 let _flagServer={};
-function _mealFlagCountOf(dk,field,shownFrom,shownTo){
-  if(dk>=shownFrom&&dk<=shownTo){const m=getMeals(dk);return MEAL_KEYS.filter(k=>m[k+'_'+field]).length;}
+function mealFlagCount(dk,field){
+  if(localStorage.getItem(S.key('meals',dk))!=null){const m=getMeals(dk);return MEAL_KEYS.filter(k=>m[k+'_'+field]).length;}
   return (_flagServer[dk]&&_flagServer[dk][field])||0;
 }
 function _mealShootRanges(){
   const now=new Date();
   const mon=new Date(now);mon.setDate(now.getDate()-((now.getDay()+6)%7));
   const sun=new Date(mon);sun.setDate(mon.getDate()+6);
-  const shownTo=new Date(mon);shownTo.setDate(mon.getDate()+13);
   const mStart=new Date(now.getFullYear(),now.getMonth(),1),mEnd=new Date(now.getFullYear(),now.getMonth()+1,0);
-  return {mon,sun,mStart,mEnd,shownFrom:dateKey(mon),shownTo:dateKey(shownTo)};
+  return {mon,sun,mStart,mEnd};
 }
 function renderMealShootStat(){
   const el=document.getElementById('meal-shoot-stat');if(!el)return;
   const r=_mealShootRanges();
-  const sum=(a,b,f)=>{let n=0;for(const d=new Date(a);d<=b;d.setDate(d.getDate()+1))n+=_mealFlagCountOf(dateKey(d),f,r.shownFrom,r.shownTo);return n;};
+  const sum=(a,b,f)=>{let n=0;for(const d=new Date(a);d<=b;d.setDate(d.getDate()+1))n+=mealFlagCount(dateKey(d),f);return n;};
   el.innerHTML=`촬영 주 ${sum(r.mon,r.sun,'shoot')}끼·월 ${sum(r.mStart,r.mEnd,'shoot')}끼 &nbsp;|&nbsp; 외식 주 ${sum(r.mon,r.sun,'out')}끼·월 ${sum(r.mStart,r.mEnd,'out')}끼`;
 }
 async function loadMealShootStat(){
@@ -12932,66 +12951,7 @@ function resetContentWatchSelection(){
 // 표: body_records(측정, 날짜당 1행) · pantry_items(식재료·장보기, cid당 1행) · meal_entries.alcohol(끼니 음주)
 // 몸 탭 목표선: ai_cache 'body_goal' — {label,fat_pct,muscle,weight_lo,weight_hi,waist} (인바디가 갱신될 때 Claude가 고쳐 씀)
 // 식재료 status: stock=재고, out=소진(제자리에 흐리게 남음), buy=장보기 목록. 장보기에서 체크하면 다시 stock, 장보기에서 빼면 완전 삭제.
-// 두 표 모두 행 전체를 올리고(혼자 쓰는 작은 표), 올리기 전 대기 표시(pending)와 삭제 대기(del)를 기기에 남겨 재시도 타이머가 다시 올림.
-const WL_STORES={
-  body:{table:'body_records',key:'date_key',cols:['weight','fat_pct','fat_kg','muscle','waist','memo'],order:'date_key.asc'},
-  pantry:{table:'pantry_items',key:'cid',cols:['name','qty','zone','status','last_used','last_bought'],order:'created_at.asc'}
-};
-function wlGet(n){return S.get('wl_'+n)||[];}
-function _wlPend(n){return S.get('wl_'+n+'_pending')||[];}
-function _wlDels(n){return S.get('wl_'+n+'_del')||[];}
-function wlPut(n,id,patch){
-  const st=WL_STORES[n],list=wlGet(n);
-  let r=list.find(x=>x[st.key]===id);
-  if(!r){r={[st.key]:id};st.cols.forEach(c=>{r[c]=null;});list.push(r);}
-  Object.assign(r,patch);
-  S.set('wl_'+n,list);
-  S.set('wl_'+n+'_pending',[...new Set([..._wlPend(n),id])]);
-  syncWlUp(n);
-}
-function wlDel(n,id){
-  const st=WL_STORES[n];
-  S.set('wl_'+n,wlGet(n).filter(x=>x[st.key]!==id));
-  S.set('wl_'+n+'_pending',_wlPend(n).filter(x=>x!==id));
-  S.set('wl_'+n+'_del',[...new Set([..._wlDels(n),id])]);
-  syncWlUp(n);
-}
-const _wlSyncing={},_wlAgain={};
-async function syncWlUp(n){
-  if(!navigator.onLine)return;
-  if(_wlSyncing[n]){_wlAgain[n]=true;return;} // 올리는 중에 또 고치면 끝난 뒤 한 번 더
-  _wlSyncing[n]=true;_wlAgain[n]=false;
-  const st=WL_STORES[n];
-  try{
-    for(const id of _wlDels(n)){
-      const ok=await supaFetch(`${st.table}?${st.key}=eq.${encodeURIComponent(id)}`,'DELETE');
-      if(ok)S.set('wl_'+n+'_del',_wlDels(n).filter(x=>x!==id));
-    }
-    for(const id of _wlPend(n)){
-      const r=wlGet(n).find(x=>x[st.key]===id);
-      if(!r){S.set('wl_'+n+'_pending',_wlPend(n).filter(x=>x!==id));continue;}
-      const row={[st.key]:id,updated_at:new Date().toISOString()};
-      st.cols.forEach(c=>{row[c]=r[c]==null||r[c]===''?null:r[c];});
-      const sent=JSON.stringify(r);
-      if(!await supaUpsert(st.table,st.key,[row]))continue;
-      // 올리는 사이에 또 고쳤으면 대기 표시 유지
-      const now=wlGet(n).find(x=>x[st.key]===id);
-      if(!now||JSON.stringify(now)===sent)S.set('wl_'+n+'_pending',_wlPend(n).filter(x=>x!==id));
-    }
-  }finally{_wlSyncing[n]=false;if(_wlAgain[n])setTimeout(()=>syncWlUp(n),0);}
-}
-async function syncWlDown(n){
-  await syncWlUp(n);
-  const st=WL_STORES[n];
-  const rows=await supaFetch(`${st.table}?order=${st.order}`);
-  if(!rows)return;
-  const pend=_wlPend(n),dels=_wlDels(n),local=wlGet(n);
-  const next=rows.filter(r=>!dels.includes(r[st.key])).map(r=>{
-    if(pend.includes(r[st.key])){const l=local.find(x=>x[st.key]===r[st.key]);if(l)return l;} // 아직 못 올린 로컬 수정 우선
-    const o={[st.key]:r[st.key]};st.cols.forEach(c=>{o[c]=r[c]==null?null:r[c];});return o;
-  });
-  local.forEach(l=>{if(pend.includes(l[st.key])&&!next.some(x=>x[st.key]===l[st.key]))next.push(l);}); // 아직 못 올린 새 항목
-  S.set('wl_'+n,next);
+function _wlOnDown(n){
   const ov=document.getElementById('wellness-ov');
   // 입력 중인 칸이 있으면 다시 그리지 않음(적던 값이 지워지지 않게)
   if(ov.classList.contains('on')&&(_wlTab==='week'||_wlTab===n)&&!(document.activeElement&&ov.contains(document.activeElement)&&document.activeElement.tagName==='INPUT'))wlRender();
@@ -13012,7 +12972,7 @@ function openWellness(tab){
   document.getElementById('wellness-ov').classList.add('on');
   _wlFormDk=null;
   wlTab(tab||'week');
-  syncWlDown('body');syncWlDown('pantry');_wlLoadGoal();
+  syncRowsDown('body');syncRowsDown('pantry');_wlLoadGoal();
 }
 // 고정 위치 칩 팝업은 화면을 굴리면 닫음
 document.getElementById('wellness-ov').addEventListener('scroll',()=>{if(document.getElementById('meal-flag-pop'))closeMealFlagPop();},{passive:true});
@@ -13055,7 +13015,7 @@ function wlMealView(v){
   document.querySelectorAll('#wl-meal-seg span').forEach(e=>e.classList.toggle('on',e.dataset.v===v));
   document.getElementById('wl-meal-plan').style.display=v==='plan'?'':'none';
   const lib=document.getElementById('meal-library-panel');
-  if(v==='lib'&&lib.style.display==='none'){renderMealLibrary();syncMenuLibDown();}
+  if(v==='lib'&&lib.style.display==='none'){renderMealLibrary();syncRowsDown('menulib');}
   lib.style.display=v==='lib'?'':'none';
 }
 
@@ -13071,7 +13031,7 @@ function _wlFmt(v,k){v=_wlNum(v);if(v==null)return '–';return k==='waist'&&Num
 function _wlDiff(a,b){a=_wlNum(a);b=_wlNum(b);if(a==null||b==null)return null;return Math.round((a-b)*10)/10;}
 function _wlSigned(d){return d==null?'':(d>0?'+':d<0?'−':'±')+Math.abs(d);}
 function _wlStat(v,unit,label,sub,good){return `<div class="wl-stat"><div class="v">${v}${unit?`<small>${unit}</small>`:''}</div><div class="l">${label}</div>${sub!=null?`<div class="d${good?' good':''}">${sub}</div>`:''}</div>`;}
-function _wlBodyAsc(){return wlGet('body').slice().sort((a,b)=>a.date_key<b.date_key?-1:1);}
+function _wlBodyAsc(){return rowGet('body').slice().sort((a,b)=>a.date_key<b.date_key?-1:1);}
 // 체지방률·골격근 변화 한 줄 — 0.1 미만 변화는 생략
 function _wlChangeText(cur,prev){
   if(!prev)return '';
@@ -13085,23 +13045,16 @@ function _wlChangeText(cur,prev){
 function _wlMealCounts(dks){
   const td=dateKey(new Date());let out=0,al=0,snack=0;
   dks.filter(dk=>dk<=td).forEach(dk=>{
-    const m=getMeals(dk);
-    MEAL_KEYS.forEach(k=>{if(m[k+'_out'])out++;});
-    if(MEAL_KEYS.some(k=>m[k+'_al']))al++;
-    if(m.snack)snack++;
+    out+=mealFlagCount(dk,'out');
+    if(mealFlagCount(dk,'al'))al++;
+    if(getMeals(dk).snack)snack++;
   });
   return {out,al,snack};
 }
+// 쉼과 움직임 — 평균 수면·취침은 sleepStatsOf, 운동 횟수는 주간 운동 집계(_countExerciseInWeek)를 그대로 씀
 function _wlRestCounts(dks){
-  const td=dateKey(new Date()),dur=[],bed=[];let ex=0;
-  dks.filter(dk=>dk<=td).forEach(dk=>{
-    const sl=getSleep(dk),d=sleepDurMin(sl);
-    if(d!=null&&d>0){dur.push(d);const b=dawnTimeToAdjustedMin(sl.sleep,720);if(b!=null)bed.push(b);}
-    ex+=getRhythmBlocks(dk).filter(b=>b.cat==='exercise'&&b.end).length;
-  });
-  const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
-  const h=avg(dur),b=avg(bed);
-  return {sleepH:h==null?null:Math.round(h/6)/10,bedMin:b==null?null:b,bedStr:b==null?null:(()=>{const m=Math.round(b)%1440;return pad(Math.floor(m/60))+':'+pad(m%60);})(),ex};
+  const td=dateKey(new Date()),st=sleepStatsOf(dks.filter(dk=>dk<=td));
+  return {sleepH:st?Math.round(st.durMin/6)/10:null,bedMin:st?st.bedAdj:null,bedStr:st?st.sleepStr:null,ex:_countExerciseInWeek('week:'+dks[0])};
 }
 function _wlMealTags(m,k){
   return (m[k+'_shoot']?'<span class="wl-tg sh"><i class="ti ti-camera"></i></span>':'')+(m[k+'_out']?'<span class="wl-tg out"><i class="ti ti-tools-kitchen-2"></i></span>':'')+(m[k+'_al']?'<span class="wl-tg al"><i class="ti ti-glass-full"></i></span>':'');
@@ -13134,7 +13087,7 @@ function renderWlWeek(){
   const menuRows=MEAL_KEYS.map(k=>`<div class="wl-ml"><em>${MEAL_LABELS[k]}</em><span${m[k]?'':' class="empty"'}>${m[k]?escapeHtml(m[k]):'—'}${m[k]&&m[k+'_time']?`<span class="wl-t">${m[k+'_time']}</span>`:''}${m[k]?_wlMealTags(m,k):''}</span></div>`).join('');
   const a=_wlMealCounts(_wlWeekDks(0)),b=_wlMealCounts(_wlWeekDks(-1));
   const r=_wlRestCounts(_wlWeekDks(0)),p=_wlRestCounts(_wlWeekDks(-1));
-  const pan=wlGet('pantry'),cnt=s=>pan.filter(x=>x.status===s).length;
+  const pan=rowGet('pantry'),cnt=s=>pan.filter(x=>x.status===s).length;
   el.innerHTML=`<div class="slabel">오늘 메뉴</div>
     <div class="card wl-menu">${menuRows}</div>
     ${_wlRemindHtml(false)}
@@ -13164,11 +13117,11 @@ function wlPanEditZone(z){document.querySelectorAll('#wl-pe-zones span').forEach
 function wlPanEditSave(cid){
   const name=(document.getElementById('wl-pe-name').value||'').trim();if(!name){showToast('이름을 적어 주세요');return;}
   const z=document.querySelector('#wl-pe-zones span.on');
-  wlPut('pantry',cid,{name,qty:(document.getElementById('wl-pe-qty').value||'').trim()||null,zone:z?z.dataset.z:'fridge'});
+  rowPut('pantry',cid,{name,qty:(document.getElementById('wl-pe-qty').value||'').trim()||null,zone:z?z.dataset.z:'fridge'});
   _wlPanEdit=null;renderWlPantry();
 }
 function wlPanEditDel(cid){
-  const x=wlGet('pantry').find(i=>i.cid===cid);
+  const x=rowGet('pantry').find(i=>i.cid===cid);
   if(!x||!confirm(`'${x.name}'을(를) 목록에서 지울까요?`))return;
   _wlPanEdit=null;wlPantryAct(cid,'del');
 }
@@ -13188,22 +13141,22 @@ function wlAddPantry(){
   const inp=document.getElementById('wl-pan-inp');if(!inp)return;
   const {name,qty}=_wlParseItem(inp.value);if(!name)return;
   const buy=_wlPantryV==='buy';
-  wlPut('pantry','p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),{name,qty:qty||null,zone:_wlAddZone,status:buy?'buy':'stock',last_bought:buy?null:dateKey(new Date())});
+  rowPut('pantry','p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),{name,qty:qty||null,zone:_wlAddZone,status:buy?'buy':'stock',last_bought:buy?null:dateKey(new Date())});
   inp.value='';
   renderWlPantry();
   const n=document.getElementById('wl-pan-inp');if(n)n.focus();
 }
 function wlPantryAct(cid,act){
   const td=dateKey(new Date());
-  if(act==='out')wlPut('pantry',cid,{status:'out',last_used:td});
-  else if(act==='refill'||act==='bought')wlPut('pantry',cid,{status:'stock',last_bought:td});
-  else if(act==='buy')wlPut('pantry',cid,{status:'buy'});
-  else if(act==='del')wlDel('pantry',cid);
+  if(act==='out')rowPut('pantry',cid,{status:'out',last_used:td});
+  else if(act==='refill'||act==='bought')rowPut('pantry',cid,{status:'stock',last_bought:td});
+  else if(act==='buy')rowPut('pantry',cid,{status:'buy'});
+  else if(act==='del')rowDel('pantry',cid);
   renderWlPantry();
 }
 function renderWlPantry(){
   const el=document.getElementById('wl-p-pantry');if(!el)return;
-  const items=wlGet('pantry'),buys=items.filter(x=>x.status==='buy');
+  const items=rowGet('pantry'),buys=items.filter(x=>x.status==='buy');
   const seg=`<div class="wl-seg"><span class="${_wlPantryV==='stock'?'on':''}" onclick="wlPantryView('stock')">재고</span><span class="${_wlPantryV==='buy'?'on':''}" onclick="wlPantryView('buy')">장보기${buys.length?` <b>${buys.length}</b>`:''}</span></div>`;
   const zoneChips=`<div class="wl-zchips" id="wl-add-zones">${WL_ZONES.map(([z,l])=>`<span data-z="${z}" class="${_wlAddZone===z?'on':''}" onclick="wlAddZone('${z}')">${l}</span>`).join('')}</div>`;
   const add=`<div class="wl-addrow">${zoneChips}<input class="wl-in" id="wl-pan-inp" type="text" autocomplete="off" placeholder="${_wlPantryV==='buy'?'살 것 추가':'재료 추가 (예: 두부 1모)'}" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();wlAddPantry();}"><span class="wl-plus" onclick="wlAddPantry()"><i class="ti ti-plus"></i></span></div>`;
@@ -13329,15 +13282,15 @@ function wlSaveBody(){
   }
   if(WL_BODY_FIELDS.every(([k])=>patch[k]==null)){showToast('값을 하나 이상 적어 주세요');return;}
   patch.memo=(document.getElementById('wl-f-memo').value||'').trim()||null;
-  const existed=wlGet('body').some(x=>x.date_key===dk);
-  wlPut('body',dk,patch);
+  const existed=rowGet('body').some(x=>x.date_key===dk);
+  rowPut('body',dk,patch);
   showToast(existed?'수정됐어요':'저장됐어요');
   _wlAfterBodyChange();
 }
 function wlDeleteBody(){
   const dk=_wlFormDk;
-  if(!wlGet('body').some(x=>x.date_key===dk)||!confirm(`${_wlMd(dk)} 기록을 삭제할까요?`))return;
-  wlDel('body',dk);
+  if(!rowGet('body').some(x=>x.date_key===dk)||!confirm(`${_wlMd(dk)} 기록을 삭제할까요?`))return;
+  rowDel('body',dk);
   _wlFormDk=_wlDefaultFormDk();
   showToast('삭제했어요');
   _wlAfterBodyChange();
@@ -15842,7 +15795,7 @@ async function initSync(){
       // 주간 목표 — 올릴 게 있으면 Up, 없으면 Down
       S.get('wchallenge_pending_'+wk)?autoSync('wchallenge','wchallenge_'+wk):syncWChallengeDown(wk),
       // 습관 / 습관체크 — 항상 동기화 (이전엔 syncAll에만 있어서 PC 사파리 등 새 탭에서 누락되던 버그)
-      syncHabitsDown(),syncHabitGoalsDown(),syncMenuLibDown(),syncWlDown('body'),syncWlDown('pantry'),syncGoalDown('reading_dates'),
+      syncHabitsDown(),syncHabitGoalsDown(),syncRowsDown('menulib'),syncRowsDown('body'),syncRowsDown('pantry'),syncGoalDown('reading_dates'),
       syncGoalDown(S.key('mgoal',monthKey(nowB))),
       // 콘텐츠(책 포함) 최근 6개월 — 이번 달 포함(예전엔 이번 달을 한 번 더 받던 중복이 있었음). 내부에서 pending이면 병합 후 자동 Up
       ...[0,1,2,3,4,5].map(i=>syncContentsDown(monthKey(new Date(nowB.getFullYear(),nowB.getMonth()-i,1)))),
