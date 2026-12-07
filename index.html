@@ -159,6 +159,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .top-menu-item{display:none;}
 .topbar-right.menu-open .hub-icon-btn,.topbar-right.menu-open .reading-icon-btn,.topbar-right.menu-open .wl-icon-btn{display:none;}
 .topbar-right.menu-open .top-menu-item{display:flex;animation:topMenuIn .22s ease-out;}
+.topbar-right.menu-open{justify-content:flex-end;gap:calc((100% - 104px) / 3);} /* 펼친 3개는 오른쪽 정렬 — 간격은 평소 4개 퍼짐(아이콘 26px×4)과 같게 */
 .icon-btn.menu-on{background:var(--pal-pink-bg);border-color:transparent;}
 @keyframes topMenuIn{from{opacity:0;transform:translateX(-6px);}to{opacity:1;transform:none;}}
 
