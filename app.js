@@ -13176,21 +13176,21 @@ function renderWlRecords(){
     const prev=recs[i-1],ch=_wlChangeText(r,prev),f=_wlDiff(r.fat_pct,prev&&prev.fat_pct);
     const vals=[['weight','kg'],['fat_pct','%'],['fat_kg','kg'],['muscle','kg'],['waist','in']].filter(x=>_wlNum(r[x[0]])!=null).map(x=>_wlFmt(r[x[0]],x[0])+x[1]).join(' · ');
     const w=_wlPeriodMeal(r.date_key,prev&&prev.date_key);
-    const meta=(w?`<span><i class="ti ti-calendar"></i>${w.from}~</span><span><i class="ti ti-tools-kitchen-2"></i>외식 ${w.out}</span><span><i class="ti ti-glass-full"></i>음주 ${w.al}</span><span><i class="ti ti-sun-low"></i>거른 아침 ${w.skip}</span>`:'')+(r.memo?`<span><i class="ti ti-note"></i>${escapeHtml(r.memo)}</span>`:'');
+    const meta=(w?`<span><i class="ti ti-calendar"></i>${w.from}~</span><span><i class="ti ti-tools-kitchen-2"></i>외식 ${w.out}</span><span><i class="ti ti-glass-full"></i>음주 ${w.al}</span>`:'')+(r.memo?`<span><i class="ti ti-note"></i>${escapeHtml(r.memo)}</span>`:'');
     return `<div class="wl-rec${r.date_key===_wlFormDk?' sel':''}" data-dk="${r.date_key}" onclick="wlEditBody('${r.date_key}')"><div class="t"><b>${fmtMdDow(r.date_key)}</b>${ch?`<span class="dl${f>0?' up':''}">${ch}</span>`:''}</div><div class="v">${vals}</div>${meta?`<div class="m">${meta}</div>`:''}</div>`;
   }).reverse().join('');
   // 한 번에 세 줄만 보이게 — 넷째 줄 시작 위치까지
   const rows=el.querySelectorAll('.wl-rec');
   if(el.offsetParent)el.style.maxHeight=rows.length>3?(rows[3].offsetTop-2)+'px':''; // 숨겨진 탭에서 그리면 높이가 0으로 재지므로 보일 때만
 }
-// 직전 측정 다음 날부터 이번 측정일까지의 식사 흐름(첫 기록은 7일) — 서버에서 한 번에 받아 날짜별로 묶음. 기록이 하나도 없는 날은 세지 않음.
+// 직전 측정 다음 날부터 이번 측정일까지의 외식·음주(첫 기록은 7일) — 서버에서 한 번에 받아 날짜별로 묶음. 아카이브앱 몸 · 식사와 같은 규칙(표시는 메뉴 글자가 비어 있어도 셈)
 async function _wlLoadBodyMeals(){
   const recs=_wlBodyAsc();if(!recs.length)return;
   const from=parseDk(recs[0].date_key);from.setDate(from.getDate()-6);
-  const rows=await supaFetch(`meal_entries?select=date_key,slot,menu,eating_out,alcohol&date_key=gte.${dateKey(from)}&date_key=lte.${recs[recs.length-1].date_key}&limit=5000`);
+  const rows=await supaFetch(`meal_entries?select=date_key,menu,eating_out,alcohol&date_key=gte.${dateKey(from)}&date_key=lte.${recs[recs.length-1].date_key}&limit=5000`);
   if(!rows)return;
   const by={};
-  rows.forEach(x=>{if(!x.menu)return;const o=by[x.date_key]=by[x.date_key]||{out:0,al:false,bf:false};if(x.eating_out)o.out++;if(x.alcohol)o.al=true;if(x.slot==='breakfast')o.bf=true;});
+  rows.forEach(x=>{if(!x.menu&&!x.eating_out&&!x.alcohol)return;const o=by[x.date_key]=by[x.date_key]||{out:0,al:false};if(x.eating_out)o.out++;if(x.alcohol)o.al=true;});
   _wlBodyMeals=by;
   renderWlRecords();
 }
@@ -13198,12 +13198,12 @@ function _wlPeriodMeal(dk,prevDk){
   if(!_wlBodyMeals)return null;
   const d=parseDk(dk);
   if(prevDk){const p=parseDk(prevDk);p.setDate(p.getDate()+1);d.setTime(p.getTime());}else d.setDate(d.getDate()-6);
-  const from=dateKey(d);let out=0,al=0,skip=0,days=0;
+  const from=dateKey(d);let out=0,al=0,days=0;
   for(;dateKey(d)<=dk;d.setDate(d.getDate()+1)){
     const o=_wlBodyMeals[dateKey(d)];if(!o)continue;
-    days++;out+=o.out;if(o.al)al++;if(!o.bf)skip++;
+    days++;out+=o.out;if(o.al)al++;
   }
-  return days?{from:fmtMd(from),out,al,skip}:null;
+  return days?{from:fmtMd(from),out,al}:null;
 }
 function wlEditBody(dk){
   _wlFormDk=dk;
