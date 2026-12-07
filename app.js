@@ -12982,7 +12982,6 @@ function _wlAutoFatKg(){
 }
 function _wlDiff(a,b){a=_wlNum(a);b=_wlNum(b);if(a==null||b==null)return null;return Math.round((a-b)*10)/10;}
 function _wlSigned(d){return d==null?'':(d>0?'+':d<0?'−':'±')+Math.abs(d);}
-function _wlStat(v,unit,label,sub,good){return `<div class="wl-stat"><div class="v">${v}${unit?`<small>${unit}</small>`:''}</div><div class="l">${label}</div>${sub!=null?`<div class="d${good?' good':''}">${sub}</div>`:''}</div>`;}
 function _wlBodyAsc(){return rowGet('body').slice().sort((a,b)=>a.date_key<b.date_key?-1:1);}
 // 체지방률·골격근 변화 한 줄 — 0.1 미만 변화는 생략
 function _wlChangeText(cur,prev){
@@ -12994,20 +12993,6 @@ function _wlChangeText(cur,prev){
 }
 
 // ── 이번 주 ──
-function _wlMealCounts(dks){
-  const td=dateKey(new Date());let out=0,al=0,snack=0;
-  dks.filter(dk=>dk<=td).forEach(dk=>{
-    out+=mealFlagCount(dk,'out');
-    if(mealFlagCount(dk,'al'))al++;
-    if(getMeals(dk).snack)snack++;
-  });
-  return {out,al,snack};
-}
-// 쉼과 움직임 — 평균 수면·취침은 sleepStatsOf, 운동 횟수는 주간 운동 집계(_countExerciseInWeek)를 그대로 씀
-function _wlRestCounts(dks){
-  const td=dateKey(new Date()),st=sleepStatsOf(dks.filter(dk=>dk<=td));
-  return {sleepH:st?Math.round(st.durMin/6)/10:null,bedMin:st?st.bedAdj:null,bedStr:st?st.sleepStr:null,ex:_countExerciseInWeek('week:'+dks[0])};
-}
 function _wlMealTags(m,k){
   return (m[k+'_shoot']?'<span class="wl-tg sh"><i class="ti ti-camera"></i></span>':'')+(m[k+'_out']?'<span class="wl-tg out"><i class="ti ti-tools-kitchen-2"></i></span>':'')+(m[k+'_al']?'<span class="wl-tg al"><i class="ti ti-glass-full"></i></span>':'');
 }
@@ -13019,13 +13004,13 @@ function _wlRemindHtml(compact){
     const i=recs.indexOf(cur),txt=_wlChangeText(cur,recs[i-1]);
     return `<div class="wl-remind done" onclick="wlTab('body')"><div class="ic"><i class="ti ti-scale"></i></div><div><b>${txt||`${_wlFmt(cur.weight)}kg`}</b><small>${fmtMd(cur.date_key)} 측정</small></div><span class="go">신체 탭</span></div>`;
   }
+  // 측정 전 안내는 월요일 정오 전까지만 — 그 뒤로는 기록이 없어도 조용히 사라짐
+  const now=new Date();if(now.getDay()!==1||now.getHours()>=12)return '';
   const last=recs.filter(r=>r.date_key<td).pop();
-  const isMon=new Date().getDay()===1;
-  if(compact&&!isMon)return '';
   const days=last?Math.round((parseDk(td)-parseDk(last.date_key))/864e5):null;
   const sub=last?`지난 측정 ${fmtMd(last.date_key)} · ${days}일 전`:'';
   const act=compact?"openWellness('body')":"wlTab('body')";
-  return `<div class="wl-remind" onclick="${act}"><div class="ic"><i class="ti ti-scale"></i></div><div><b>${isMon?'월요일, 측정하는 날이에요':'이번 주 측정 전이에요'}</b>${sub?`<small>${sub}</small>`:''}</div><span class="go">기록</span></div>`;
+  return `<div class="wl-remind" onclick="${act}"><div class="ic"><i class="ti ti-scale"></i></div><div><b>월요일, 측정하는 날이에요</b>${sub?`<small>${sub}</small>`:''}</div><span class="go">기록</span></div>`;
 }
 // 홈 아침 — 월요일에 이번 주 측정이 없으면 한 줄
 function makeWellnessRemind(){
@@ -13033,30 +13018,46 @@ function makeWellnessRemind(){
   if(!html)return null;
   const d=document.createElement('div');d.innerHTML=html;return d.firstElementChild;
 }
+// 이번 주 탭 — 오늘·내일 메뉴(내일은 채워져 있으면 접어 두는 한 줄) · 측정 안내 · 최근 7일 표 · 먼저 먹을 재료와 장보기
+let _wlTmrOpen=false;
+function wlTmrToggle(){_wlTmrOpen=!_wlTmrOpen;renderWlWeek();}
+function _wlMenuRows(m){
+  return MEAL_KEYS.map(k=>`<div class="wl-ml"><em>${MEAL_LABELS[k]}</em><span${m[k]?'':' class="empty"'}>${m[k]?escapeHtml(m[k]):'—'}${m[k]&&m[k+'_time']?`<span class="wl-t">${m[k+'_time']}</span>`:''}${m[k]?_wlMealTags(m,k):''}</span></div>`).join('');
+}
+function _wl7Days(){
+  const t=new Date();
+  return Array.from({length:7},(_,i)=>dateKey(new Date(t.getFullYear(),t.getMonth(),t.getDate()-6+i)));
+}
 function renderWlWeek(){
   const el=document.getElementById('wl-p-week');if(!el)return;
-  const td=dateKey(new Date()),m=getMeals(td);
-  const menuRows=MEAL_KEYS.map(k=>`<div class="wl-ml"><em>${MEAL_LABELS[k]}</em><span${m[k]?'':' class="empty"'}>${m[k]?escapeHtml(m[k]):'—'}${m[k]&&m[k+'_time']?`<span class="wl-t">${m[k+'_time']}</span>`:''}${m[k]?_wlMealTags(m,k):''}</span></div>`).join('');
-  const a=_wlMealCounts(_wlWeekDks(0)),b=_wlMealCounts(_wlWeekDks(-1));
-  const r=_wlRestCounts(_wlWeekDks(0)),p=_wlRestCounts(_wlWeekDks(-1));
-  const pan=rowGet('pantry'),cnt=s=>pan.filter(x=>x.status===s).length;
-  el.innerHTML=`<div class="slabel">오늘 메뉴</div>
-    <div class="card wl-menu">${menuRows}</div>
+  const t=new Date(),td=dateKey(t),tm=dateKey(new Date(t.getFullYear(),t.getMonth(),t.getDate()+1));
+  const m=getMeals(td),mt=getMeals(tm),filled=MEAL_KEYS.filter(k=>mt[k]);
+  const tmr=filled.length
+    ?`<div class="wl-tmr" onclick="wlTmrToggle()"><em>내일</em><span class="sum">${filled.map(k=>escapeHtml(mt[k])).join(' · ')}</span><i class="ti ti-chevron-${_wlTmrOpen?'up':'down'}"></i></div>${_wlTmrOpen?`<div class="wl-tmr-rows">${_wlMenuRows(mt)}</div>`:''}`
+    :`<div class="wl-tmr"><em>내일</em><span class="sum empty">아직 비어 있어요</span><span class="wl-go" onclick="wlTab('meal');wlMealView('plan')">메뉴판<i class="ti ti-arrow-right"></i></span></div>`;
+  // 최근 7일 — 날짜별 수면 막대·운동·외식·음주·간식, 아래 합계
+  const dks=_wl7Days(),DOW='일월화수목금토';
+  const sl=dks.map(dk=>{const s=getSleep(dk);return s&&s.sleep&&s.wake?Math.round(sleepDurMin(s)/6)/10:null;});
+  const ex=dks.map(dk=>getRhythmBlocks(dk).some(b=>b.cat==='exercise'&&b.end)),exN=dks.reduce((n,dk)=>n+getRhythmBlocks(dk).filter(b=>b.cat==='exercise'&&b.end).length,0);
+  const out=dks.map(dk=>mealFlagCount(dk,'out')),al=dks.map(dk=>mealFlagCount(dk,'al')>0),sn=dks.map(dk=>!!getMeals(dk).snack);
+  const st=sleepStatsOf(dks);
+  const hdr=`<span></span>`+dks.map(dk=>{const d=parseDk(dk);return `<span class="d${dk===td?' on':''}">${DOW[d.getDay()]}<small>${d.getDate()}</small></span>`;}).join('');
+  const bars=`<span class="lb s"><i class="ti ti-moon"></i>수면</span>`+sl.map(h=>`<span class="bar">${h==null?'<i class="dot"></i>':`<b style="height:${Math.min(30,Math.round(h/8*30))}px" class="${h>=7?'full':''}"></b><small>${h}</small>`}</span>`).join('');
+  const row=(cls,ic,lab,vals)=>`<span class="lb ${cls}"><i class="ti ${ic}"></i>${lab}</span>`+vals.map(v=>`<span class="c">${v?`<i class="mk ${cls} ti ${ic}"></i>`:'<i class="dot"></i>'}</span>`).join('');
+  const grid=`<div class="wl-7d">${hdr}</div><div class="wl-7d r bars">${bars}</div>`+[['ex','ti-barbell','운동',ex],['out','ti-tools-kitchen-2','외식',out],['al','ti-glass-full','음주',al],['sn','ti-cookie','간식',sn]].map(([c,i,l,v])=>`<div class="wl-7d r">${row(c,i,l,v)}</div>`).join('');
+  const tot=(v,u,l)=>`<div><div class="v">${v}${u?`<small>${u}</small>`:''}</div><div class="l">${l}</div></div>`;
+  const tots=`<div class="wl-7tot">${tot(st?Math.round(st.durMin/6)/10:'–',st?'h':'','평균 수면')}${tot(st?st.sleepStr:'–','','평균 취침')}${tot(exN,'회','운동')}${tot(out.reduce((a,b)=>a+b,0),'회','외식')}${tot(al.filter(Boolean).length,'일','음주')}</div>`;
+  // 먼저 먹을 재료(칸 색 칩) + 장보기 한 줄
+  const pan=rowGet('pantry'),prio=_wlPanSorted(pan.filter(x=>x.status==='stock'&&x.prio)),buys=pan.filter(x=>x.status==='buy');
+  const chips=prio.length?`<div class="wl-pchips">${prio.map(x=>`<span class="wl-pchip wl-z-${x.zone}" onclick="wlTab('pantry')"><i class="ti ti-flame"></i>${escapeHtml(x.name)}${x.qty?`<small>${escapeHtml(x.qty)}</small>`:''}</span>`).join('')}</div>`:'<div class="wl-pnone">불꽃 표시한 재료가 없어요</div>';
+  const buy=`<div class="wl-buyln" onclick="wlTab('pantry');wlPantryView('buy')"><i class="ti ti-shopping-cart"></i><span>${buys.length?buys.map(x=>escapeHtml(x.name)).join(' · '):'장보기 목록이 비어 있어요'}</span>${buys.length?`<em>${buys.length}</em>`:''}<i class="ti ti-chevron-right"></i></div>`;
+  el.innerHTML=`<div class="slabel">오늘 · 내일 메뉴</div>
+    <div class="card wl-menu">${_wlMenuRows(m)}${tmr}</div>
     ${_wlRemindHtml(false)}
-    <div class="slabel">이번 주 식사</div>
-    <div class="card"><div class="wl-stats c3">
-      ${_wlStat(a.out,'회','외식',`지난주 ${b.out}`,a.out<b.out)}
-      ${_wlStat(a.al,'일','음주',`지난주 ${b.al}`,a.al<b.al)}
-      ${_wlStat(a.snack,'회','간식',`지난주 ${b.snack}`,false)}
-    </div></div>
-    <div class="slabel">쉼과 움직임</div>
-    <div class="card"><div class="wl-stats c3">
-      ${_wlStat(r.sleepH==null?'–':r.sleepH,r.sleepH==null?'':'h','평균 수면',p.sleepH==null?null:`지난주 ${p.sleepH}`,r.sleepH!=null&&p.sleepH!=null&&r.sleepH>p.sleepH)}
-      ${_wlStat(r.bedStr||'–','','평균 취침',p.bedStr?`지난주 ${p.bedStr}`:null,r.bedMin!=null&&p.bedMin!=null&&r.bedMin<p.bedMin)}
-      ${_wlStat(r.ex,'회','운동',`지난주 ${p.ex}`,r.ex>p.ex)}
-    </div></div>
-    <div class="slabel">식재료</div>
-    <div class="card wl-pan-sum" onclick="wlTab('pantry')"><i class="ti ti-basket"></i><span>재고 <b>${cnt('stock')}</b> · 소진 <b>${cnt('out')}</b> · 장보기 <b>${cnt('buy')}</b></span><i class="ti ti-chevron-right wl-chev"></i></div>`;
+    <div class="slabel">최근 7일<em>${fmtMd(dks[0])} – ${fmtMd(td)}</em></div>
+    <div class="card wl-7card">${grid}${tots}</div>
+    <div class="slabel">먼저 먹을 재료<em>재고 ${pan.filter(x=>x.status==='stock').length}</em></div>
+    <div class="card wl-menu">${chips}${buy}</div>`;
 }
 
 // ── 식재료 ──
@@ -13223,6 +13224,9 @@ function renderWlPantry(){
     body='<div class="slabel">장보기</div>'+(buys.length?`<div class="card wl-list">${buys.map(x=>x.cid===_wlPanEdit?_wlPanEditRow(x):`<div class="wl-chk"><span class="b" onclick="wlPantryAct('${x.cid}','bought')"></span><span class="n" onclick="wlPanEdit('${x.cid}')">${e(x.name)}${x.qty?` <small>${e(x.qty)}</small>`:''}</span><span class="wl-x" onclick="wlPantryAct('${x.cid}','del')"><i class="ti ti-x"></i></span></div>`).join('')}</div>`
       :'<div class="card wl-empty">장보기 목록이 비어 있어요</div>');
   }
+  // 다시 그려도 칸 안 스크롤·화면 스크롤 위치는 그대로(아래쪽 재료를 눌러도 맨 위로 튀지 않게)
+  const ov=document.getElementById('wellness-ov'),ovTop=ov?ov.scrollTop:0,keep={};
+  el.querySelectorAll('.wl-list.zone').forEach(c=>{const z=[...c.classList].find(k=>k.startsWith('wl-z-'));if(z)keep[z]=c.scrollTop;});
   el.innerHTML=seg+add+body;
   // 칸마다 여섯 줄(12개)까지 보이고 나머지는 칸 안에서 넘김 — 넘치면 아래쪽이 흐려짐. 순서 편집 중인 칸은 전부 펼침
   if(el.offsetParent)el.querySelectorAll('.wl-list.zone:not(.ord)').forEach(c=>{
@@ -13230,6 +13234,14 @@ function renderWlPantry(){
     c.style.maxHeight=t.length>12?(t[12].offsetTop-2)+'px':'';
     c.classList.toggle('more',t.length>12);
   });
+  el.querySelectorAll('.wl-list.zone').forEach(c=>{
+    const z=[...c.classList].find(k=>k.startsWith('wl-z-'));if(z&&keep[z])c.scrollTop=keep[z];
+    // 열린 동작 줄·고치기 칸이 칸 아래로 잘리면 보이는 만큼만 내림
+    const bar=c.querySelector('.wl-pbar');
+    if(bar){const over=bar.offsetTop+bar.offsetHeight+8-(c.scrollTop+c.clientHeight);if(over>0)c.scrollTop+=over;}
+    c.classList.toggle('more',c.scrollTop+c.clientHeight<c.scrollHeight-4);
+  });
+  if(ov)ov.scrollTop=ovTop;
 }
 
 // ── 신체 ──

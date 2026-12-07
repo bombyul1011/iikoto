@@ -1396,10 +1396,53 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wl-tg.out{background:rgba(var(--pal-sky-rgb),0.4);color:var(--pal-sky-text);}
 .wl-tg.al{background:rgba(var(--pal-lavender-rgb),0.45);color:var(--pal-lavender-text);}
 .wl-tg.sh{background:rgba(var(--pal-pink-rgb),0.4);color:var(--pal-pink-text);}
-.wl-remind{display:flex;align-items:center;gap:10px;padding:11px 13px;border-radius:14px;background:rgba(var(--pal-mint-rgb),0.18);border:1px solid rgba(var(--pal-mint-rgb),0.5);margin-top:12px;cursor:pointer;color:var(--tp);}
-.wl-remind .ic{width:30px;height:30px;flex-shrink:0;border-radius:9px;background:rgba(255,255,255,0.65);display:flex;align-items:center;justify-content:center;color:var(--pal-mint-text);font-size:16px;}
-.wl-remind b{font-weight:500;font-size:var(--main-text-size);display:block;}.wl-remind small{font-size:var(--dow-label-size);color:var(--ts);}
-.wl-remind .go{margin-left:auto;flex-shrink:0;font-size:var(--dow-label-size);padding:6px 12px;border-radius:10px;background:rgba(150,215,180,0.4);border:1px solid rgba(140,210,170,0.55);color:#3a7858;font-weight:500;}
+.wl-remind{display:flex;align-items:center;gap:10px;padding:10px 13px;border-radius:18px;background:var(--card);border:1px solid var(--card-b);box-shadow:0 2px 20px rgba(0,0,0,0.06);margin-top:7px;cursor:pointer;color:var(--tp);}
+.wl-remind .ic{width:32px;height:32px;flex-shrink:0;border-radius:50%;background:rgba(var(--pal-sky-rgb),0.35);display:flex;align-items:center;justify-content:center;color:var(--pal-sky-text);font-size:16px;}
+.wl-remind b{font-weight:500;font-size:var(--main-text-size);display:block;}.wl-remind small{font-size:var(--xs-label-size);color:var(--ts);}
+.wl-remind .go{margin-left:auto;flex-shrink:0;font-size:var(--dow-label-size);height:28px;display:flex;align-items:center;padding:0 12px;border-radius:9px;background:rgba(var(--pal-sky-rgb),0.3);border:1px solid color-mix(in srgb,var(--pal-sky-border) 64%,transparent);color:var(--pal-sky-text);font-weight:500;}
+/* 이번 주 — 내일 메뉴 접기·최근 7일 표·먼저 먹을 재료 */
+.wl-tmr{display:flex;align-items:center;gap:8px;border-top:1px dashed rgba(var(--divider-rgb),0.4);margin-top:6px;padding-top:9px;cursor:pointer;}
+.wl-tmr em{font-style:normal;font-size:var(--dow-label-size);color:var(--tm);width:30px;flex-shrink:0;}
+.wl-tmr .sum{flex:1;min-width:0;font-size:13px;color:var(--ts);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.wl-tmr .sum.empty{color:var(--tm);}
+.wl-tmr>i{color:var(--ts);font-size:15px;flex-shrink:0;}
+.wl-tmr-rows{padding-top:4px;}
+.wl-go{flex-shrink:0;height:28px;padding:0 10px;display:flex;align-items:center;gap:3px;border-radius:9px;font-size:var(--dow-label-size);font-weight:500;border:1px solid rgba(235,180,20,0.4);background:rgba(var(--pal-yellow-rgb),0.35);color:var(--pal-yellow-text);cursor:pointer;}
+.wl-go i{font-size:12px;}
+.wl-7card{padding:10px 12px;}
+.wl-7d{display:grid;grid-template-columns:40px repeat(7,minmax(0,1fr));align-items:center;column-gap:2px;}
+.wl-7d .d{text-align:center;font-size:var(--xs-label-size);line-height:1.3;color:var(--ts);}
+.wl-7d .d small{display:block;font-size:10px;}
+.wl-7d .d.on{color:var(--tp);font-weight:500;}
+.wl-7d.r{padding:4px 0;border-top:1px dashed rgba(var(--divider-rgb),0.4);}
+.wl-7d:first-child{margin-bottom:6px;}
+.wl-7d.bars{align-items:end;padding:4px 0 6px;}
+.wl-7d .lb{display:flex;align-items:center;gap:3px;font-size:var(--xs-label-size);}
+.wl-7d .lb i{font-size:12px;}
+.wl-7d .bar{display:flex;flex-direction:column;align-items:center;gap:2px;}
+.wl-7d .bar b{width:14px;border-radius:4px;background:rgba(var(--pal-lavender-rgb),0.45);}
+.wl-7d .bar b.full{background:rgba(var(--pal-lavender-rgb),0.8);}
+.wl-7d .bar small{font-size:10px;color:var(--ts);}
+.wl-7d .c{display:flex;justify-content:center;align-items:center;height:22px;}
+.wl-7d .dot{width:4px;height:4px;border-radius:50%;background:rgba(var(--divider-rgb),0.35);}
+.wl-7d .mk{width:22px;height:22px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:12px;}
+.wl-7d .s{color:var(--pal-lavender-text);}
+.wl-7d .ex{color:var(--pal-lime-text);}.wl-7d .mk.ex{background:rgba(var(--pal-lime-rgb),0.3);}
+.wl-7d .out{color:var(--pal-orange-text);}.wl-7d .mk.out{background:rgba(var(--pal-orange-rgb),0.3);}
+.wl-7d .al{color:var(--pal-rose-text);}.wl-7d .mk.al{background:rgba(var(--pal-rose-rgb),0.3);}
+.wl-7d .sn{color:var(--pal-yellow-text);}.wl-7d .mk.sn{background:rgba(var(--pal-yellow-rgb),0.3);}
+.wl-7tot{display:flex;border-top:1px solid rgba(var(--divider-rgb),0.35);margin-top:6px;padding-top:9px;}
+.wl-7tot>div{flex:1;text-align:center;}
+.wl-7tot .v{font-size:16px;font-weight:500;color:var(--tp);}.wl-7tot .v small{font-size:var(--xs-label-size);color:var(--ts);font-weight:400;}
+.wl-7tot .l{font-size:var(--xs-label-size);color:var(--ts);}
+.wl-pchips{display:flex;flex-wrap:wrap;gap:6px;}
+.wl-pchip{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 10px;border-radius:10px;font-size:13px;color:var(--tp);background:rgba(var(--zr),0.22);border:1px solid color-mix(in srgb,var(--zb) 70%,transparent);cursor:pointer;}
+.wl-pchip i{font-size:12px;color:var(--zt);}.wl-pchip small{font-size:var(--xs-label-size);color:var(--ts);}
+.wl-pnone{font-size:13px;color:var(--tm);}
+.wl-buyln{display:flex;align-items:center;gap:8px;border-top:1px dashed rgba(var(--divider-rgb),0.4);margin-top:10px;padding-top:9px;cursor:pointer;}
+.wl-buyln>i{color:var(--ts);font-size:15px;flex-shrink:0;}
+.wl-buyln span{flex:1;min-width:0;font-size:13px;color:var(--tp);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.wl-buyln em{font-style:normal;font-size:var(--dow-label-size);color:var(--ts);}
 .wl-remind.done{background:var(--card);border-color:var(--card-b);}
 .wl-remind.done .go{background:var(--card);border-color:var(--card-b);color:var(--ts);}
 #home-body .wl-remind{margin:0 0 10px;}
@@ -1411,9 +1454,6 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wl-stat .l{font-size:var(--dow-label-size);color:var(--ts);margin-top:2px;}
 .wl-stat .d{font-size:var(--dow-label-size);color:var(--tm);margin-top:1px;}
 .wl-stat .d.good{color:var(--pal-mint-text);}
-.wl-pan-sum{display:flex;align-items:center;gap:10px;font-size:var(--main-text-size);padding:11px 13px;cursor:pointer;color:var(--tp);}
-.wl-pan-sum>i:first-child{color:var(--ts);font-size:16px;}.wl-pan-sum b{font-weight:500;}
-.wl-chev{margin-left:auto;color:var(--tm);}
 .wl-seg{display:flex;gap:6px;margin:12px 0 2px;}
 .wl-seg span{font-size:var(--dow-label-size);padding:6px 13px;border-radius:13px;background:var(--card);border:1px solid var(--card-b);color:var(--tm);font-weight:500;cursor:pointer;}
 .wl-seg span.on{background:rgba(var(--pal-yellow-rgb),0.45);border-color:rgba(235,180,20,0.4);color:var(--pal-yellow-text);}
@@ -3093,7 +3133,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261207l"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261207n"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>
