@@ -11948,25 +11948,27 @@ function libMatch(menu){
   return hits.find(x=>x.recipe)||hits[0]||null;
 }
 function libTokens(menu){return (menu||'').split(/[,+]/).map(x=>x.trim()).filter(Boolean);}
-let _libTab='wish',_libOpen=null,_libPlacing=null,_libShown=[];
-function setLibTab(t){_libTab=t;_libOpen=null;renderMealLibrary();}
+// 보관함 — 먹고 싶은 메뉴(wish, 핑크) · 레시피(made, 라벤더) 두 칸을 위아래로. 항목을 누르면 그 줄이 펼쳐져 레시피·메모와 [삭제]·[해 먹었어요/위시로 되돌리기].
+// _libShown은 두 칸을 이어 붙인 목록(인덱스로 onclick 연결).
+let _libOpen=null,_libPlacing=null,_libShown=[];
 function renderMealLibrary(){
   const p=document.getElementById('meal-library-panel');
   if(!p)return;
   const lib=getMenuLib();
   const wish=lib.filter(e=>e.status==='wish'),made=lib.filter(e=>e.status==='made').sort((a,b)=>(b.last_used||'').localeCompare(a.last_used||''));
-  _libShown=_libTab==='wish'?wish:made;
-  const tab=(k,label,n)=>`<span class="lib-tab${_libTab===k?' on':''}" onclick="setLibTab('${k}')">${label} ${n}</span>`;
-  const add=_libTab==='wish'?'<div class="wish-add-row"><input id="lib-add-inp" class="meal-inp" type="text" placeholder="위시 메뉴 추가" autocomplete="off" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key===\'Enter\'){event.preventDefault();addLibItem();}"><button class="wish-add-btn" onclick="addLibItem()">+</button></div>':'';
-  const rows=_libShown.map((e,i)=>{
-    const sub=e.status==='made'&&e.last_used?`<div class="lib-sub">마지막 ${fmtMd(e.last_used)} · ${e.use_count||0}번</div>`:'';
-    const open=_libOpen===e.name;
-    const detail=open?`<div class="lib-detail"><textarea class="meal-memo" id="lib-recipe-inp" rows="1" placeholder="레시피" oninput="_autoGrowMemo(this)" onblur="saveLibRecipe(${i},this)">${escapeHtml(e.recipe||'')}</textarea></div>`:'';
-    return `<div class="wish-item"><div style="flex:1;min-width:0;cursor:pointer;" onclick="toggleLibItem(${i})"><div class="wish-text" style="cursor:pointer;">${escapeHtml(e.name)}</div>${sub}</div>${e.recipe?'<i class="ti ti-notebook lib-ic" aria-hidden="true"></i>':''}<span class="wish-place-btn" onclick="startLibPlacing(${i})">넣기</span><span class="wish-del-btn" onclick="deleteLibItem(${i})">✕</span></div>${detail}`;
-  }).join('');
-  const empty=_libTab==='wish'?'위시 메뉴를 추가해 보세요.':'메모의 [보관함에 저장] 아이콘으로 레시피를 모아 보세요.';
-  p.innerHTML=`<div class="lib-tabs">${tab('wish','위시',wish.length)}${tab('made','레시피',made.length)}</div><div class="lib-body">${add}`+
-    (rows||`<div style="font-size:var(--dow-label-size);color:var(--tm);text-align:center;padding:8px 0;">${empty}</div>`)+'</div>';
+  _libShown=[...wish,...made];
+  const e=v=>escapeHtml(v||'');
+  const row=(x,i)=>{
+    const open=_libOpen===x.name,isW=x.status==='wish';
+    const sub=!isW&&x.last_used?`<div class="lib-sub">마지막 ${fmtMd(x.last_used)} · ${x.use_count||0}번</div>`:'';
+    const det=open?`<div class="lib-det"><textarea class="wl-in lib-rec" id="lib-recipe-inp" rows="1" placeholder="레시피나 메모" oninput="_autoGrowMemo(this)" onblur="saveLibRecipe(${i},this)">${e(x.recipe)}</textarea><div class="lib-btns"><span class="wl-mb" onclick="deleteLibItem(${i})"><i class="ti ti-trash"></i>삭제</span>${isW?`<span class="wl-mb lv" onclick="moveLibItem(${i},'made')"><i class="ti ti-check"></i>해 먹었어요</span>`:`<span class="wl-mb" onclick="moveLibItem(${i},'wish')">위시로 되돌리기</span>`}</div></div>`:'';
+    return `<div class="lib-row${open?' open':''}"><div class="lib-line"><div class="lib-nm" onclick="toggleLibItem(${i})"><div class="t">${e(x.name)}</div>${sub}</div>${x.recipe?'<i class="ti ti-notebook lib-ic"></i>':''}<span class="lib-put" onclick="startLibPlacing(${i})">넣기<i class="ti ti-arrow-right"></i></span></div>${det}</div>`;
+  };
+  const sec=(cls,ic,label,list,off,empty)=>`<div class="slabel wl-sl lib-${cls}"><span><i class="ti ${ic}"></i>${label}</span><em>${list.length}</em></div>`+
+    (list.length?`<div class="card wl-list lib-card lib-${cls}">${list.map((x,j)=>row(x,off+j)).join('')}</div>`:`<div class="card wl-empty">${empty}</div>`);
+  p.innerHTML=`<div class="wl-addrow"><input class="wl-in" id="lib-add-inp" type="text" placeholder="먹고 싶은 메뉴 추가" autocomplete="off" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();addLibItem();}"><span class="wl-plus" onclick="addLibItem()"><i class="ti ti-plus"></i></span></div>`+
+    sec('w','ti-heart','먹고 싶은 메뉴',wish,0,'먹고 싶은 메뉴를 추가해 보세요')+
+    sec('m','ti-notebook','레시피',made,wish.length,'메모의 보관함 아이콘으로 레시피를 모아 보세요');
   const ta=document.getElementById('lib-recipe-inp');if(ta)_autoGrowMemo(ta);
 }
 function toggleLibItem(i){
@@ -11979,6 +11981,7 @@ function addLibItem(){
   const v=inp.value.trim();if(!v)return;
   if(!libFind(v))libSet(v,{status:'wish'});
   inp.value='';renderMealLibrary();
+  const n=document.getElementById('lib-add-inp');if(n)n.focus();
 }
 function deleteLibItem(i){
   const e=_libShown[i];if(!e)return;
@@ -11986,6 +11989,12 @@ function deleteLibItem(i){
   libRemove(e.name);
   if(_libOpen===e.name)_libOpen=null;
   renderMealLibrary();
+}
+// 먹고 싶은 메뉴 ↔ 레시피 칸 옮기기(펼친 상태는 따라감)
+function moveLibItem(i,status){
+  const e=_libShown[i];if(!e)return;
+  const ta=document.getElementById('lib-recipe-inp');if(ta)saveLibRecipe(i,ta);
+  libSet(e.name,{status});renderMealLibrary();
 }
 function saveLibRecipe(i,el){
   const e=_libShown[i];if(!e)return;
@@ -13065,6 +13074,13 @@ function wlPanSel(cid){
   if(_wlPanOrd)return;
   _wlPanEdit=null;_wlPanSel=_wlPanSel===cid?null:cid;renderWlPantry();
 }
+// 동작 줄·고치기 칸이 열려 있을 때 타일·동작 줄 바깥을 누르면 닫힘(다른 타일을 누르면 그쪽으로 옮겨감)
+document.addEventListener('click',ev=>{
+  if(!_wlPanSel||_wlPanOrd||!ev.target.isConnected)return;
+  const p=document.getElementById('wl-p-pantry');
+  if(!p||!p.offsetParent||ev.target.closest('.wl-tile,.wl-pbar'))return;
+  _wlPanSel=_wlPanEdit=null;renderWlPantry();
+});
 function wlPanEdit(cid){_wlPanSel=cid;_wlPanEdit=cid;renderWlPantry();const n=document.getElementById('wl-pe-name');if(n)n.focus();}
 function wlPanEditZone(z){document.querySelectorAll('#wl-pe-zones span').forEach(e=>e.classList.toggle('on',e.dataset.z===z));}
 function wlPanEditSave(cid){

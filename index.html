@@ -353,24 +353,8 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 #daily-meal-card .cal-detail-row{border-bottom-color:rgba(var(--pal-lime-rgb),0.25);}
 #daily-meal-card .cal-detail-time{color:var(--pal-lime-text);font-weight:600;font-size:var(--dow-label-size);}
 #daily-meal-card .cal-detail-text{font-size:var(--main-text-size);}
-.wish-add-row{display:flex;gap:8px;align-items:center;margin-bottom:8px;}
-.wish-add-row .meal-inp{border-bottom:1px dashed rgba(var(--divider-rgb),0.38);}
-.wish-add-btn{width:28px;height:28px;border-radius:50%;border:none;background:rgba(150,215,180,0.55);color:rgba(50,95,65,0.9);font-size:15px;line-height:1;flex-shrink:0;cursor:pointer;}
-.wish-item{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px dashed rgba(var(--divider-rgb),0.22);}
-.wish-text{flex:1;font-size:var(--main-text-size);color:var(--tp);cursor:pointer;}
-.wish-place-btn{font-size:var(--dow-label-size);color:rgba(85,135,100,0.9);background:rgba(190,230,205,0.28);border-radius:7px;padding:4px 8px;cursor:pointer;flex-shrink:0;white-space:nowrap;}
-.lib-tabs{display:flex;}
-.lib-tab{flex:1;text-align:center;font-size:var(--main-text-size);padding:9px 0;color:var(--tm);background:rgba(var(--pal-mint-rgb),0.18);border-bottom:1px solid var(--pal-mint-border);cursor:pointer;}
-.lib-tab+.lib-tab{border-left:1px solid var(--pal-mint-border);}
-.lib-tab.on{background:var(--pal-mint-bg);color:var(--pal-mint-text);font-weight:600;border-bottom-color:transparent;}
-.lib-body{padding:8px 12px 10px;}
-#meal-library-panel{background:rgba(255,255,255,0.8);border:1px solid var(--pal-mint-border);border-radius:14px;overflow:hidden;}
-.lib-sub{font-size:var(--dow-label-size);color:var(--tm);}
-.lib-ic{font-size:15px;color:var(--pal-mint-text);flex-shrink:0;}
-.lib-detail{margin:2px 0 8px 2px;}
 .lib-chip{display:inline-flex;align-items:center;gap:4px;font-size:var(--dow-label-size);border-radius:999px;padding:4px 10px;background:var(--pal-mint-bg);color:var(--pal-mint-text);border:1px solid var(--pal-mint-border);cursor:pointer;}
 .meal-lib-chip-row{margin:0 0 6px 44px;}
-.wish-del-btn{font-size:var(--dow-label-size);color:var(--tm);cursor:pointer;padding:2px 4px;flex-shrink:0;}
 .meal-inp.lib-target{background:rgba(190,230,205,0.18);border-radius:6px;}
 .month-chips{display:flex;gap:6px;margin-bottom:16px;overflow-x:auto;padding-bottom:2px;}
 .snooze-chip{flex:1;min-width:0;text-align:center;font-size:var(--dow-label-size);color:var(--tp);padding:8px 0;border-radius:12px;background:transparent;border:none;cursor:pointer;font-weight:500;white-space:nowrap;} /* 할일 알림 스누즈 팝업 칩(4개 한 줄) — 키별 팔레트 색(오늘 저녁 칩이 빠져도 색이 밀리지 않게 nth-child 대신 키 클래스) */
@@ -1436,7 +1420,27 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wl-seg b{font-weight:500;}
 #wl-meal-plan{margin-top:12px;}
 #wl-meal-plan .card{padding:12px 12px 2px;}
-#wl-p-meal #meal-library-panel{margin-top:12px;}
+#wl-p-meal #meal-library-panel{margin-top:0;}
+/* 메뉴 보관함 — 먹고 싶은 메뉴(핑크)·레시피(라벤더) 두 칸, 식재료와 같은 카드·버튼 */
+.lib-w{--zr:var(--pal-pink-rgb);--zb:var(--pal-pink-border);--zt:var(--pal-pink-text);}
+.lib-m{--zr:var(--pal-lavender-rgb);--zb:var(--pal-lavender-border);--zt:var(--pal-lavender-text);}
+.wl-sl.lib-w>span,.wl-sl.lib-m>span{color:var(--zt);}
+.lib-card{padding:2px 13px;}
+.lib-row+.lib-row{border-top:1px dashed rgba(var(--divider-rgb),0.4);}
+.lib-row.open{background:rgba(var(--zr),0.12);margin:0 -13px;padding:0 13px;}
+.lib-line{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 0;}
+.lib-nm{flex:1;min-width:0;cursor:pointer;}
+.lib-nm .t{font-size:var(--main-text-size);color:var(--tp);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.lib-sub{font-size:var(--xs-label-size);color:var(--ts);margin-top:1px;}
+.lib-ic{font-size:14px;color:var(--zt);opacity:.8;flex-shrink:0;}
+.lib-put{flex-shrink:0;height:28px;padding:0 10px;display:flex;align-items:center;gap:3px;border-radius:9px;font-size:var(--dow-label-size);font-weight:500;border:1px solid color-mix(in srgb,var(--zb) 70%,transparent);background:rgba(var(--zr),0.22);color:var(--zt);cursor:pointer;}
+.lib-put i{font-size:12px;}
+.lib-det{padding:0 0 10px;display:flex;flex-direction:column;gap:6px;}
+.lib-rec{flex:none;resize:none;overflow:hidden;font-size:13px;line-height:1.55;min-height:38px;}
+.lib-btns{display:flex;gap:6px;}
+.lib-btns .wl-mb{flex:1;height:34px;display:flex;align-items:center;justify-content:center;gap:4px;padding:0;border-radius:10px;font-weight:500;}
+.lib-btns .wl-mb i{font-size:13px;}
+.lib-btns .wl-mb.lv{background:rgba(var(--pal-lavender-rgb),0.25);border-color:color-mix(in srgb,var(--pal-lavender-border) 64%,transparent);color:var(--pal-lavender-text);}
 .meal-al-ic{font-size:var(--dow-label-size);margin-left:2px;color:var(--pal-lavender-text);vertical-align:-1px;}
 .meal-flag-chip.al.on{background:var(--pal-lavender-bg);color:var(--pal-lavender-text);border-color:var(--pal-lavender-border);font-weight:600;}
 .wl-list{padding:4px 13px;}
@@ -3089,7 +3093,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261207i"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261207j"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>
