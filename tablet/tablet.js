@@ -1072,10 +1072,19 @@ const MEAL_KEYS=['breakfast','lunch','snack','dinner'];
 function mealEntriesToRow(rows){
   if(!rows||!rows.length)return null;
   const o={};
-  rows.forEach(r=>{if(!MEAL_KEYS.includes(r.slot))return;o[r.slot]=r.menu||'';o[r.slot+'_time']=r.meal_time||'';});
+  rows.forEach(r=>{if(!MEAL_KEYS.includes(r.slot))return;o[r.slot]=r.menu||'';o[r.slot+'_time']=r.meal_time||'';
+    // 끼니 표시(본앱 meal-flag와 같은 키 이름: _shoot/_out/_al) — 오늘탭 끼니 알약 끝의 작은 표시용
+    o[r.slot+'_shoot']=!!r.shoot;o[r.slot+'_out']=!!r.eating_out;o[r.slot+'_al']=!!r.alcohol;});
   return o;
 }
 const MEAL_LABELS={breakfast:'아침',lunch:'점심',snack:'간식',dinner:'저녁'};
+// 끼니 알약 끝 작은 표시 — 본앱 웰니스 이번 주 탭(.wl-tg)과 같은 모양·색·순서(촬영 → 외식 → 음주)
+function _tlMealFlagTags(f){
+  if(!f)return '';
+  return (f.shoot?'<span class="tl-meal-tg sh"><i class="ti ti-camera" aria-hidden="true"></i></span>':'')
+    +(f.out?'<span class="tl-meal-tg out"><i class="ti ti-tools-kitchen-2" aria-hidden="true"></i></span>':'')
+    +(f.al?'<span class="tl-meal-tg al"><i class="ti ti-glass-full" aria-hidden="true"></i></span>':'');
+}
 
 // habit_checks를 "날짜+습관명" 조합 기준으로 중복 제거해서 세는 통합 헬퍼.
 // 네트워크 재시도나 동시 클릭 등으로 실수로 중복 삽입되면 length 기준 집계는 100%를 넘는 왜곡된 비율을 만들 수 있어
@@ -1264,7 +1273,8 @@ function computeRhythmBlocksRawTablet(sleep,meals,manual,contentsByCid){
     const t=meals[k+'_time'];
     if(!t)return;
     const start=_dawnTimeToMin(t);
-    blocks.push({start,end:Math.min(start+30,1440),color:RHYTHM_MEAL_COLOR,label:meals[k]||MEAL_LABELS[k],icon:RHYTHM_MEAL_ICON,kind:'meal'});
+    blocks.push({start,end:Math.min(start+30,1440),color:RHYTHM_MEAL_COLOR,label:meals[k]||MEAL_LABELS[k],icon:RHYTHM_MEAL_ICON,kind:'meal',
+      flags:{shoot:!!meals[k+'_shoot'],out:!!meals[k+'_out'],al:!!meals[k+'_al']}});
   });
   let latestManualMin=-1;
   manual.forEach(b=>{
@@ -1496,7 +1506,7 @@ async function loadWeekTab(){
   const [goalRows,habits,habitChecks,memos,todos,sleepRows,onelineRows,contents,
     lwMemos,lwTodos,lwSleepRows,lwHabitChecks,rblocksFull,sleepReportRows,
     rblocksLast,readingLogRows,
-    rdaThisWeek,rdaLastWeek,weekPhotoRows,vacationRanges,lwVacationRanges,wkMealRows,bodyRecs]=await Promise.all([
+    rdaThisWeek,rdaLastWeek,weekPhotoRows,vacationRanges,lwVacationRanges]=await Promise.all([
     supaFetch(`goal_notes?note_key=eq.wchallenge_${encodeURIComponent(wk)}`),
     supaFetch(`habits?order=sort_order.asc`),
     supaFetch(`habit_checks?date_key=gte.${startDk}&date_key=lte.${endDk}`),
@@ -1533,10 +1543,7 @@ async function loadWeekTab(){
     supaFetch(`memos?date_key=gte.${startDk}&date_key=lte.${endDk}&photo_url=not.is.null&order=date_key.asc,memo_time.asc`),
     // 오프 기간(습관율 계산에서 제외용) — 이번주/지난주 각각 별도 조회
     fetchVacationRanges(startDk,cmpEndDk),
-    fetchVacationRanges(lastStartDk,lastCmpEndDk),
-    // 몸 · 식사 카드 — 지난주 시작~이번 주 끝 끼니 표시, 측정 전체(작은 표)
-    supaFetch(`meal_entries?date_key=gte.${lastStartDk}&date_key=lte.${endDk}&select=date_key,slot,menu,eating_out,alcohol`),
-    supaFetch(`body_records?order=date_key.asc&select=date_key,weight,fat_pct,fat_kg,muscle`)
+    fetchVacationRanges(lastStartDk,lastCmpEndDk)
   ]);
   // 현재 읽는 책 1권 + 전체 책 목록 — 이제 contents(content_cat='book')에서 직접 파생(2026-08-29, reading_books 제거로 별도 쿼리 불필요)
   const weekBooks=(contents||[]).filter(c=>c.content_cat==='book');
@@ -1548,8 +1555,6 @@ async function loadWeekTab(){
   renderWeekGoals(goalRows&&goalRows[0]);
   renderWeekHabitMatrix(habits||[],habitChecks||[],weekDates);
   renderWeekSleepReport(sleepReportRows||[]);
-  const wb=_bodyInRange(bodyRecs,startDk,endDk);
-  renderWellnessCard('week-wellness','week',_mealFlowOf(wkMealRows,startDk,cmpEndDk),_mealFlowOf(wkMealRows,lastStartDk,lastCmpEndDk),wb.body,wb.bodyPrev,wb.lastBody,isCurrentWeek?'오늘 요일까지 지난주와 비교':'월~일 기준');
   renderWeekDelta({
     memos:memos||[],todos:todos||[],sleepRows:sleepRows||[],habits:habits||[],checks:habitChecks||[],contents:contents||[],
     startDk,endDk:cmpEndDk,cmpDayCount,vacationRanges
@@ -1564,21 +1569,23 @@ async function loadWeekTab(){
   renderWeekReadingActivity(rdaThisWeek||[],rdaLastWeek||[],readingBooksAll||[],contents||[],startDk,cmpEndDk,lastStartDk,lastCmpEndDk);
 }
 
-// ── 몸 · 식사 카드(본앱 웰니스 허브 연동, 2026-12-07) — 주간·월간 탭 공용 ──
-// meal_entries(eating_out·alcohol 표시)와 body_records(측정)만 읽음. 집계 규칙은 본앱과 같음:
-// 외식=외식 표시 끼니 수, 음주=음주 표시가 있는 날 수, 간식=간식 칸이 적힌 날 수, 거른 아침=끼니가 하나라도 적힌 날 중 아침이 빈 날.
-// 본앱 _wlMealCounts(mealFlagCount)와 같은 규칙 — 외식·음주 표시는 메뉴 글자가 비어 있어도 셈(2026-12-07 통일).
-function _mealFlowOf(rows,fromDk,toDk){
+// ── 몸 · 식사(본앱 웰니스 허브 연동, 2026-12-07) — 월간 카드·연간 '몸 · 식사' 서브탭 공용 ──
+// meal_entries(eating_out·alcohol 표시), rhythm_blocks(cat='exercise'), body_records(측정)만 읽음. 집계 규칙은 본앱과 같음:
+// 외식=외식 표시 끼니 수, 음주=음주 표시가 있는 날 수(외식·음주 표시는 메뉴 글자가 비어 있어도 셈),
+// 운동=끝난(end_time 있는) 운동 막대 수 — 본앱 _countExerciseInWeek와 같은 기준. days=메뉴가 하나라도 적힌 날 수.
+// 주간탭엔 두지 않고(2026-12-07 봄이님 결정), '거른 아침'은 본앱처럼 쓰지 않음.
+const WL_EXERCISE_SELECT='rhythm_blocks?cat=eq.exercise&select=date_key,end_time';
+function _wellnessFlowOf(mealRows,exRows,fromDk,toDk,toExclusive){
+  const inR=dk=>dk>=fromDk&&(toExclusive?dk<toDk:dk<=toDk);
   const by={};
-  (rows||[]).forEach(r=>{
-    if(r.date_key<fromDk||r.date_key>toDk)return;
-    const o=by[r.date_key]=by[r.date_key]||{out:0,al:false,snack:false,bf:false,has:false};
-    if(r.eating_out)o.out++;if(r.alcohol)o.al=true;
-    if(!r.menu)return;
-    o.has=true;if(r.slot==='snack')o.snack=true;if(r.slot==='breakfast')o.bf=true;
+  (mealRows||[]).forEach(r=>{
+    if(!inR(r.date_key))return;
+    const o=by[r.date_key]=by[r.date_key]||{out:0,al:false,has:false};
+    if(r.eating_out)o.out++;if(r.alcohol)o.al=true;if(r.menu)o.has=true;
   });
-  const all=Object.values(by),days=all.filter(o=>o.has);
-  return {out:all.reduce((a,o)=>a+o.out,0),al:all.filter(o=>o.al).length,snack:days.filter(o=>o.snack).length,skip:days.filter(o=>!o.bf).length,days:days.length};
+  const all=Object.values(by);
+  const ex=(exRows||[]).filter(b=>inR(b.date_key)&&b.end_time).length;
+  return {out:all.reduce((a,o)=>a+o.out,0),al:all.filter(o=>o.al).length,ex,days:all.filter(o=>o.has).length};
 }
 function _bodyMd(dk){return `${+dk.slice(5,7)}/${+dk.slice(8,10)}`;}
 function _bodyChangeText(cur,prev){
@@ -1588,26 +1595,23 @@ function _bodyChangeText(cur,prev){
   if(f)parts.push('체지방 '+sg(f));if(m)parts.push('근육 '+sg(m));
   return parts.join(' · ');
 }
-// mode: 'week'(외식·음주·간식) | 'month'(외식·음주·거른 아침). cur/prev는 _mealFlowOf 결과, body는 그 기간의 측정(없으면 null)
-function renderWellnessCard(elId,mode,cur,prev,body,bodyPrev,lastBody,foot){
-  const el=document.getElementById(elId);if(!el)return;
-  const prevLbl=mode==='week'?'지난주':'지난달';
+// 월간 '몸 · 식사' 카드 — 외식·음주·운동(지난달 비교) + 그달 마지막 측정. cur/prev는 _wellnessFlowOf 결과
+function renderMonthWellnessCard(cur,prev,body,bodyPrev,lastBody){
+  const el=document.getElementById('month-wellness');if(!el)return;
   const item=(ic,bg,col,label,val,unit,sub)=>`<div class="wsleep2-item">
       <div class="wsleep2-icon-box" style="background:${bg};"><i class="ti ${ic}" style="color:${col};" aria-hidden="true"></i></div>
       <div class="wsleep2-label">${label}</div>
       <div class="wsleep2-val">${val}<span class="unit">${unit}</span></div>
       <div class="wsleep2-sub">${sub}</div></div>`;
-  const third=mode==='week'
-    ?item('ti-cookie','rgba(255,222,170,0.4)','rgba(200,150,60,0.9)','간식',cur.snack,'회',`${prevLbl} ${prev.snack}`)
-    :item('ti-sun-low','rgba(255,222,170,0.4)','rgba(200,150,60,0.9)','거른 아침',cur.skip,'일',`${prevLbl} ${prev.skip}`);
   const bodyItem=body
     ?item('ti-scale','rgba(190,225,205,0.4)','rgba(90,155,120,0.9)',`체지방률 · ${_bodyMd(body.date_key)}`,body.fat_pct!=null?(+body.fat_pct).toFixed(1):'-',body.fat_pct!=null?'%':'',_bodyChangeText(body,bodyPrev)||'변화 없음')
     :item('ti-scale','rgba(190,225,205,0.4)','rgba(90,155,120,0.9)','측정','-','',lastBody?`마지막 ${_bodyMd(lastBody.date_key)}`:'기록 없음');
   el.innerHTML=`<div class="wsleep2-grid">
-    ${item('ti-tools-kitchen-2','rgba(190,220,240,0.35)','rgba(80,130,170,0.9)','외식',cur.out,'끼',`${prevLbl} ${prev.out}`)}
-    ${item('ti-glass-full','rgba(216,190,225,0.4)','rgba(150,100,170,0.9)','음주',cur.al,'일',`${prevLbl} ${prev.al}`)}
-    ${third}${bodyItem}
-  </div><div class="wsleep2-foot">${foot}</div>`;
+    ${item('ti-tools-kitchen-2','rgba(190,220,240,0.35)','rgba(80,130,170,0.9)','외식',cur.out,'끼',`지난달 ${prev.out}`)}
+    ${item('ti-glass-full','rgba(216,190,225,0.4)','rgba(150,100,170,0.9)','음주',cur.al,'일',`지난달 ${prev.al}`)}
+    ${item('ti-run','rgba(255,175,200,0.3)','rgba(178,60,105,0.85)','운동',cur.ex,'회',`지난달 ${prev.ex}`)}
+    ${bodyItem}
+  </div>`;
 }
 // 기간 안 마지막 측정과 그 직전 측정, 기간 끝까지의 마지막 측정
 function _bodyInRange(recs,fromDk,toDk){
@@ -2141,17 +2145,18 @@ async function loadMonthTab(){
   // 감상달력/콘텐츠모아보기/콘텐츠타임라인 세 배너가 공통으로 쓰는 당월·전월 contents,
   // 습관모아보기/월통계바가 공통으로 쓰는 습관목록+체크기록을 각각 한 번만 조회해서 공유
   // — 예전엔 각 함수가 자기 몫만큼 동일한 쿼리를 따로 날려 중복 요청했음.
-  const [goalRows,curContents,prevContents,habitsList,habitChecksMonth,mMealRows,bodyRecs]=await Promise.all([
+  const [goalRows,curContents,prevContents,habitsList,habitChecksMonth,mMealRows,mExRows,bodyRecs]=await Promise.all([
     supaFetch(`goal_notes?note_key=eq.${encodeURIComponent('mgoal:'+mk)}`),
     supaFetch(`contents?month_key=eq.${mk}`),
     supaFetch(`contents?month_key=eq.${prevMk}`),
     supaFetch(`habits?order=sort_order.asc`),
     supaFetch(`habit_checks?date_key=gte.${mk}-01&date_key=lte.${mk}-31`),
-    supaFetch(`meal_entries?date_key=gte.${prevMk}-01&date_key=lte.${mk}-31&select=date_key,slot,menu,eating_out,alcohol`),
-    supaFetch(`body_records?order=date_key.asc&select=date_key,weight,fat_pct,fat_kg,muscle`)
+    supaFetch(`meal_entries?date_key=gte.${prevMk}-01&date_key=lte.${mk}-31&select=date_key,menu,eating_out,alcohol`),
+    supaFetch(`${WL_EXERCISE_SELECT}&date_key=gte.${prevMk}-01&date_key=lte.${mk}-31`),
+    supaFetch(`body_records?order=date_key.asc&select=date_key,fat_pct,muscle`)
   ]);
   const mb=_bodyInRange(bodyRecs,mk+'-01',mk+'-31');
-  renderWellnessCard('month-wellness','month',_mealFlowOf(mMealRows,mk+'-01',mk+'-31'),_mealFlowOf(mMealRows,prevMk+'-01',prevMk+'-31'),mb.body,mb.bodyPrev,mb.lastBody,'달 전체 기준');
+  renderMonthWellnessCard(_wellnessFlowOf(mMealRows,mExRows,mk+'-01',mk+'-31'),_wellnessFlowOf(mMealRows,mExRows,prevMk+'-01',prevMk+'-31'),mb.body,mb.bodyPrev,mb.lastBody);
   const contentsData={cur:curContents||[],prev:prevContents||[]};
   const habitsData={habits:habitsList||[],checks:habitChecksMonth||[]};
   renderMonthGoals(goalRows&&goalRows[0]);
@@ -4582,7 +4587,7 @@ async function loadYearlyTab(){
   const endDk=dateKey(now.getFullYear()===y?now:new Date(y,11,31));
   const elapsedMonths=(now.getFullYear()===y?now.getMonth():11)+1;
 
-  const [todos,memos,onelineRows,sleepRows,habits,habitChecks,rblocks,contents,goalRows,vacationRanges]=await Promise.all([
+  const [todos,memos,onelineRows,sleepRows,habits,habitChecks,rblocks,contents,goalRows,vacationRanges,bodyRecs]=await Promise.all([
     supaFetch(`todos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=done,date_key`),
     supaFetch(`memos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=id,text`),
     // 하루한줄(goal_notes, note_key='oneline:YYYY-MM-DD') — renderWeekKeywords와 동일하게 메모와 합쳐 집계
@@ -4593,7 +4598,9 @@ async function loadYearlyTab(){
     supaFetch(`rhythm_blocks?date_key=gte.${startDk}&date_key=lte.${endDk}`),
     supaFetch(`contents?or=(status.in.(done,stopped),content_cat.eq.music)&order=created.desc&limit=500`),
     supaFetch(`ai_cache?cache_key=like.quarterly_summary_${y}*&select=cache_key,content`),
-    fetchVacationRanges(startDk,endDk)
+    fetchVacationRanges(startDk,endDk),
+    // 몸 · 식사 서브탭 — 측정은 전체(작은 표, 올해 첫 측정 직전 기준점 찾기용)
+    supaFetch(`body_records?order=date_key.asc&select=date_key,weight,fat_pct,fat_kg,muscle`)
   ]);
 
   const ctx={y,elapsedMonths,todos:todos||[],memos:memos||[],onelineRows:onelineRows||[],
@@ -4614,6 +4621,184 @@ async function loadYearlyTab(){
   renderYrContentTab(ctx);
   renderYrRhythmTab(ctx);
   renderYrSleepTab(ctx);
+  renderYrBodyTab(ctx,bodyRecs||[]);
+}
+
+// ══════════════════════════════════════════════════════════
+// 몸 · 식사 (본앱 웰니스 허브 연동, 2026-12-07)
+// 시작 이후 변화 + 측정 추세(체지방률·골격근량)와 월별 외식·음주·운동을 같은 달 축에 겹친 그래프.
+// 측정 구간은 목록으로 늘어놓지 않고(1년이면 50줄 넘음), 그래프의 측정점을 누르면 아래 상세 칸 하나가 그 구간으로 바뀜.
+// 구간 = 직전 측정일 ≤ 날짜 < 이번 측정일. 집계 규칙은 _wellnessFlowOf(월간 카드와 공용).
+// ══════════════════════════════════════════════════════════
+let _yrBodyIv=[];
+async function renderYrBodyTab(ctx,allRecs){
+  const y=ctx.y,el=document.getElementById('yr-body-body'),titleEl=document.getElementById('yr-body-title');
+  const yrEl=document.getElementById('yr-body-year');if(yrEl)yrEl.textContent=y;
+  if(!el)return;
+  const ys=`${y}-01-01`,ye=`${y}-12-31`;
+  const inYear=allRecs.filter(r=>r.date_key>=ys&&r.date_key<=ye);
+  const baseline=[...allRecs].reverse().find(r=>r.date_key<ys)||null; // 작년 마지막 측정 — 있으면 올해 변화의 기준점
+  if(!inYear.length){titleEl.innerHTML='';el.innerHTML='<div class="empty-msg">올해 측정 기록이 없어요</div>';return;}
+  const series=baseline?[baseline,...inYear]:inYear;
+  const fromDk=series[0].date_key;
+  // 식사·운동은 기준점부터(작년 기준점이면 그 구간까지 포함되도록) 별도 조회
+  const [mealRows,exRows]=await Promise.all([
+    supaFetch(`meal_entries?date_key=gte.${fromDk}&date_key=lte.${ye}&select=date_key,menu,eating_out,alcohol`),
+    supaFetch(`${WL_EXERCISE_SELECT}&date_key=gte.${fromDk}&date_key=lte.${ye}`)
+  ]);
+
+  const first=series[0],last=series[series.length-1];
+  const df=k=>(first[k]==null||last[k]==null)?null:Math.round((last[k]-first[k])*10)/10;
+  const f1=v=>v==null?'-':(+v).toFixed(1);
+  const sg=(v,u='')=>v==null?'-':(!v?'±0'+u:(v>0?'+':'−')+Math.abs(v).toFixed(1)+u);
+  const dnCls=v=>!v?'':(v<0?'wl-dn':'wl-up'), muCls=v=>!v?'':(v>0?'wl-good':'wl-bad');
+  const mdOf=r=>(r.date_key<ys?`${r.date_key.slice(2,4)}.`:'')+_bodyMd(r.date_key);
+
+  // 인트로 문장 — 체지방량(없으면 체지방률) 변화 + 근육 변화
+  const dFk=df('fat_kg'),dFp=df('fat_pct'),dMu=df('muscle');
+  const lead=baseline?'올해':'첫 측정 이후';
+  let fatTxt;
+  if(dFk!=null)fatTxt=dFk<0?`<b>체지방 ${Math.abs(dFk).toFixed(1)}kg</b>이 줄고,`:dFk>0?`<b>체지방 ${dFk.toFixed(1)}kg</b>이 늘고,`:'체지방은 그대로이고,';
+  else if(dFp!=null)fatTxt=dFp<0?`<b>체지방률 ${Math.abs(dFp).toFixed(1)}%p</b>가 줄고,`:dFp>0?`<b>체지방률 ${dFp.toFixed(1)}%p</b>가 늘고,`:'체지방은 그대로이고,';
+  const muTxt=dMu==null?'':Math.abs(dMu)<1?'근육은 거의 그대로 지켰어요':dMu>0?`근육은 ${dMu.toFixed(1)}kg 늘었어요`:`근육은 ${Math.abs(dMu).toFixed(1)}kg 줄었어요`;
+  titleEl.innerHTML=(series.length>1&&fatTxt&&muTxt)?`${lead} ${fatTxt}<br>${muTxt}`:'몸의 변화를<br><b>측정 기록</b>으로 모아 봤어요';
+
+  const heroCell=(lbl,k,unit,cls,dUnit)=>{const d=df(k);return `<div>${lbl}<b>${f1(last[k])}<small>${unit}</small></b>${series.length>1?`<span class="${cls(d)}">${sg(d,dUnit)}</span> · ${f1(first[k])}에서`:''}</div>`;};
+  const heroHtml=`<div class="bento-item">
+    <div class="card-lbl" style="margin-bottom:4px;"><i class="ti ti-flag" style="color:rgba(var(--pal-mint-rgb),1);" aria-hidden="true"></i>시작 이후 변화<span class="wl-hero-range">${mdOf(first)} → ${mdOf(last)} · 측정 ${inYear.length}회</span></div>
+    <div class="wl-hero">
+      ${heroCell('체중','weight','kg',dnCls,'')}
+      ${heroCell('체지방률','fat_pct','%',dnCls,'%p')}
+      ${heroCell('체지방량','fat_kg','kg',dnCls,'')}
+      ${heroCell('골격근량','muscle','kg',muCls,'')}
+    </div></div>`;
+
+  // ── 그래프: x축은 올해 첫 데이터가 있는 달 1일 ~ 12/31 ──
+  const now=new Date(),isCurYear=now.getFullYear()===y;
+  const firstDataDk=[inYear[0].date_key,...(mealRows||[]).map(r=>r.date_key),...(exRows||[]).map(r=>r.date_key)].filter(d=>d>=ys).sort()[0];
+  const m0=+firstDataDk.slice(5,7)-1;
+  const W=760,L=40,R=20;
+  const t0=new Date(y,m0,1),tSpan=(new Date(y,11,31)-t0)/864e5;
+  const xOf=dk=>{if(dk<ys)return L;const t=(new Date(dk+'T00:00:00')-t0)/864e5;return L+Math.max(0,t)/tSpan*(W-L-R);};
+  const mStartX=m=>xOf(`${y}-${pad(m+1)}-01`);
+  const mEndX=m=>m<11?mStartX(m+1):xOf(ye);
+  let svg='';
+  // 선택 구간 띠(맨 아래 레이어)
+  svg+='<rect id="wl-band" x="0" y="14" width="0" height="282" rx="6" style="fill:rgba(var(--pal-mint-rgb),0.16);stroke:rgba(var(--pal-mint-rgb),0.6);" stroke-dasharray="3 3"/>';
+  const months=[];for(let m=m0;m<=11;m++)months.push(m);
+  // 흐리게: 2026년 첫 달(앱 시작 반달치, YR_FIRST_LAUNCH_MONTH_IDX)·진행 중인 달
+  const fadeLaunch=m=>y===2026&&m===YR_FIRST_LAUNCH_MONTH_IDX;
+  const fadeCur=m=>isCurYear&&m===now.getMonth();
+  months.forEach(m=>{
+    const x=mStartX(m),x2=mEndX(m);
+    svg+=`<line x1="${x.toFixed(1)}" y1="14" x2="${x.toFixed(1)}" y2="300" stroke="rgba(195,175,168,0.25)" stroke-dasharray="2 4"/>`;
+    svg+=`<text x="${((x+x2)/2).toFixed(1)}" y="322" text-anchor="middle" class="wl-svg-ax">${m+1}월</text>`;
+  });
+  series.forEach(r=>{const x=xOf(r.date_key);svg+=`<line x1="${x.toFixed(1)}" y1="196" x2="${x.toFixed(1)}" y2="204" stroke="rgba(90,155,120,0.6)" stroke-width="1.5"/>`;});
+  // 추세선 — 값 범위에 여유를 둔 자동 축
+  const line=(k,y0,h,color,unit)=>{
+    const pts=series.filter(r=>r[k]!=null);if(!pts.length)return '';
+    const vs=pts.map(r=>+r[k]),mn=Math.min(...vs),mx=Math.max(...vs),padV=Math.max(0.5,(mx-mn)*0.15),lo=mn-padV,hi=mx+padV;
+    const P=pts.map(r=>[xOf(r.date_key),y0+h-(+r[k]-lo)/(hi-lo)*h,+r[k]]);
+    let o=`<path d="M${P.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' L')}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    P.forEach((p,i)=>{
+      o+=`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.6" fill="#fffaf0" stroke="${color}" stroke-width="1.8"/>`;
+      if(i===0||i===P.length-1)o+=`<text x="${(p[0]+(i===0?8:-8)).toFixed(1)}" y="${(p[1]-8).toFixed(1)}" text-anchor="${i===0?'start':'end'}" class="wl-svg-v" fill="${color}">${p[2].toFixed(1)}${unit}</text>`;
+    });
+    return o;
+  };
+  svg+='<text x="0" y="22" class="wl-svg-lg" fill="rgba(178,60,105,0.9)">체지방률</text>';
+  svg+='<text x="0" y="118" class="wl-svg-lg" fill="rgba(40,120,80,0.95)">골격근량</text>';
+  svg+=line('fat_pct',26,70,'rgba(205,95,95,0.85)','%');
+  svg+=line('muscle',120,60,'rgba(70,155,110,0.85)','kg');
+  // 월별 외식·음주·운동 막대
+  svg+='<text x="0" y="222" class="wl-svg-lg" fill="rgba(45,105,140,0.95)">외식·음주·운동</text>';
+  const mFlows=months.map(m=>_wellnessFlowOf(mealRows,exRows,`${y}-${pad(m+1)}-01`,`${y}-${pad(m+1)}-31`));
+  const maxV=Math.max(1,...mFlows.map(f=>Math.max(f.out,f.al,f.ex)));
+  const baseY=296,sc=Math.min(7,66/maxV),bw=11;
+  months.forEach((m,i)=>{
+    const f=mFlows[i],cx=(mStartX(m)+mEndX(m))/2;
+    svg+=`<g opacity="${fadeLaunch(m)||fadeCur(m)?0.45:1}">`;
+    [[f.out,'rgba(170,208,228,0.9)'],[f.al,'rgba(210,175,225,0.95)'],[f.ex,'rgba(255,175,200,0.85)']].forEach(([v,c],j)=>{
+      const bx=cx-18+j*(bw+1.5);
+      svg+=`<rect x="${bx.toFixed(1)}" y="${(baseY-v*sc).toFixed(1)}" width="${bw}" height="${(v*sc).toFixed(1)}" rx="3" fill="${c}"/><text x="${(bx+bw/2).toFixed(1)}" y="${(baseY-v*sc-4).toFixed(1)}" text-anchor="middle" class="wl-svg-n">${v}</text>`;
+    });
+    svg+='</g>';
+  });
+  svg+=`<line x1="${L}" y1="${baseY}" x2="${W-R}" y2="${baseY}" stroke="rgba(195,175,168,0.45)"/>`;
+  // 측정점 터치 영역(이웃 측정점과의 중간까지)
+  const xs=series.map(r=>xOf(r.date_key));
+  xs.forEach((x,i)=>{
+    const lo=i>0?(xs[i-1]+x)/2:x-14,hi=i<xs.length-1?(x+xs[i+1])/2:x+14;
+    svg+=`<rect class="wl-hit" data-i="${i}" x="${lo.toFixed(1)}" y="14" width="${Math.max(hi-lo,1).toFixed(1)}" height="200" fill="transparent"/>`;
+  });
+
+  // 흐리게 표시한 달 안내
+  const fadeParts=[];
+  const launchFirstMeal=(mealRows||[]).find(r=>r.date_key>=ys);
+  months.forEach(m=>{
+    if(fadeLaunch(m))fadeParts.push(`${m+1}월${launchFirstMeal&&+launchFirstMeal.date_key.slice(5,7)===m+1?`(${_bodyMd(launchFirstMeal.date_key)}~)`:''}`);
+    else if(fadeCur(m))fadeParts.push(`${m+1}월(진행 중)`);
+  });
+  const fadeNote=fadeParts.length?`<span class="wl-fade-note">${fadeParts.join('·')}은 흐리게</span>`:'';
+
+  // 구간 데이터
+  _yrBodyIv=series.map((r,i)=>{
+    const d={r,x:xs[i],md:mdOf(r)};
+    if(i>0){
+      const p=series[i-1];
+      const dd=(a,b)=>(a==null||b==null)?null:Math.round((a-b)*10)/10;
+      Object.assign(d,{p,px:xs[i-1],pmd:mdOf(p),span:Math.round((new Date(r.date_key+'T00:00:00')-new Date(p.date_key+'T00:00:00'))/864e5),
+        dw:dd(r.weight,p.weight),dfp:dd(r.fat_pct,p.fat_pct),dfk:dd(r.fat_kg,p.fat_kg),dmu:dd(r.muscle,p.muscle),
+        flow:_wellnessFlowOf(mealRows,exRows,p.date_key,r.date_key,true)});
+    }
+    return d;
+  });
+
+  el.innerHTML=heroHtml+`<div class="bento-item">
+    <div class="card-lbl"><i class="ti ti-chart-line" style="color:rgba(var(--pal-rose-rgb),1);" aria-hidden="true"></i>측정 추세와 생활 흐름</div>
+    <svg viewBox="0 0 ${W} 330" class="wl-svg" xmlns="http://www.w3.org/2000/svg">${svg}</svg>
+    <div class="wl-chart-legend">
+      <span><i class="sw" style="background:rgba(170,208,228,0.9)"></i>외식(끼)</span>
+      <span><i class="sw" style="background:rgba(210,175,225,0.95)"></i>음주(일)</span>
+      <span><i class="sw" style="background:rgba(255,175,200,0.85)"></i>운동(회)</span>
+      <span><i class="sw" style="background:rgba(90,155,120,0.6);width:2px;"></i>측정일</span>
+      ${fadeNote}
+    </div>
+    <div class="wl-iv" id="wl-iv"></div>
+  </div>`;
+  el.querySelectorAll('.wl-hit').forEach(h=>h.addEventListener('click',()=>_yrBodyShowIv(+h.dataset.i)));
+  _yrBodyShowIv(_yrBodyIv.length-1);
+}
+// 구간 상세 칸 — i번째 측정과 그 직전 측정 사이. 첫 측정이면 값만.
+function _yrBodyShowIv(i){
+  const d=_yrBodyIv[i],el=document.getElementById('wl-iv'),band=document.getElementById('wl-band');
+  if(!d||!el||!band)return;
+  const f1=v=>v==null?'-':(+v).toFixed(1);
+  const sg=v=>v==null?'-':(!v?'±0':(v>0?'+':'−')+Math.abs(v).toFixed(1));
+  const cls=(v,goodUp)=>!v?'':((v>0)===goodUp?'wl-good':'wl-bad');
+  const r=d.r;
+  if(!d.p){
+    band.setAttribute('x',d.x-12);band.setAttribute('width',24);
+    el.innerHTML=`<div class="wl-iv-hd"><b>${d.md}</b><span>첫 측정</span></div><div class="wl-iv-g">
+      <div>체중<b>${f1(r.weight)}<small>kg</small></b></div><div>체지방률<b>${f1(r.fat_pct)}<small>%</small></b></div>
+      <div>체지방량<b>${f1(r.fat_kg)}<small>kg</small></b></div><div>골격근량<b>${f1(r.muscle)}<small>kg</small></b></div></div>`;
+    return;
+  }
+  band.setAttribute('x',d.px-6);band.setAttribute('width',Math.max(d.x-d.px+12,12));
+  const f=d.flow;
+  const thin=`<span class="thin">식사 기록 ${f.days}일${f.days<d.span*0.6?' · 기록이 적은 구간':''}</span>`;
+  el.innerHTML=`<div class="wl-iv-hd"><b>${d.pmd} → ${d.md}</b><span>${d.span}일</span><em>지난 측정 대비</em></div>
+    <div class="wl-iv-g">
+      <div>체중<b>${sg(d.dw)}<small>kg</small></b><span>${f1(r.weight)}</span></div>
+      <div>체지방률<b class="${cls(d.dfp,false)}">${sg(d.dfp)}<small>%p</small></b><span>${f1(r.fat_pct)}%</span></div>
+      <div>체지방량<b class="${cls(d.dfk,false)}">${sg(d.dfk)}<small>kg</small></b><span>${f1(r.fat_kg)}</span></div>
+      <div>골격근량<b class="${cls(d.dmu,true)}">${sg(d.dmu)}<small>kg</small></b><span>${f1(r.muscle)}</span></div>
+    </div>
+    <div class="wl-iv-ft"><span class="lb">그 사이</span>
+      <span class="wl-pill out"><i class="ti ti-tools-kitchen-2" aria-hidden="true"></i>외식 ${f.out}끼</span>
+      <span class="wl-pill al"><i class="ti ti-glass-full" aria-hidden="true"></i>음주 ${f.al}일</span>
+      <span class="wl-pill ex"><i class="ti ti-run" aria-hidden="true"></i>운동 ${f.ex}회</span>${thin}</div>`;
 }
 
 // ══════════════════════════════════════════════════════════
@@ -6547,7 +6732,7 @@ function renderTimelineTrack(dk,todos,sleep,meals,rblocks,totalHOverride,content
     const {bk,bi,by,bh,isShort,canTwoLine}=r;
     if(bk.kind==='meal'){
       const iconHtml=bk.icon?`<i class="ti ${bk.icon} tl-meal-pill-icon" aria-hidden="true"></i>`:'';
-      axisHtml+=`<div class="tl-meal-pill" style="top:${by}px;z-index:${20+bi};">${iconHtml}<span class="tl-meal-pill-label">${escapeHtml(bk.label)}</span></div>`;
+      axisHtml+=`<div class="tl-meal-pill" style="top:${by}px;z-index:${20+bi};">${iconHtml}<span class="tl-meal-pill-label">${escapeHtml(bk.label)}</span>${_tlMealFlagTags(bk.flags)}</div>`;
       return;
     }
     const labelFix=labelTopFix[bi];

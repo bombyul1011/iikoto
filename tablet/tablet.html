@@ -491,7 +491,12 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .tl-todo-line{position:absolute;left:7px;width:1px;background:rgba(var(--divider-rgb),0.35);z-index:0;}
 .tl-meal-pill{position:absolute;left:22px;display:inline-flex;align-items:center;gap:4px;background:rgba(255,250,240,0.92);border:1px solid rgba(70,155,110,0.55);border-radius:14px;padding:2px 9px 2px 7px;font-size:var(--fs-sm);font-weight:500;color:rgba(25,100,60,0.95);white-space:nowrap;max-width:calc(100% - 30px);overflow:hidden;text-overflow:ellipsis;line-height:1.3;}
 .tl-meal-pill-icon{font-size:12px;flex-shrink:0;opacity:0.85;}
-.tl-meal-pill-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tl-meal-pill-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+/* 끼니 표시(촬영·외식·음주) — 본앱 .wl-tg와 같은 모양·색 */
+.tl-meal-tg{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:6px;font-size:11px;margin-left:5px;flex-shrink:0;}
+.tl-meal-tg.out{background:rgba(var(--pal-sky-rgb),0.4);color:var(--pal-sky-text);}
+.tl-meal-tg.al{background:rgba(var(--pal-lavender-rgb),0.45);color:var(--pal-lavender-text);}
+.tl-meal-tg.sh{background:rgba(var(--pal-pink-rgb),0.4);color:var(--pal-pink-text);}
 .tl-event-dot-sm{background:rgba(var(--pal-lavender-rgb),1);width:9px;height:9px;}
 .tl-todo-body{min-width:0;}
 .tl-todo-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -1766,6 +1771,45 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
    var(--card)는 alpha 0.45라 뒤 무지개 테두리가 비쳐 보여 오히려 진해 보이므로,
    불투명에 가까운 흰 배경으로 확실히 가림 */
 [data-theme="glass"] .card.p{background:rgba(255,253,248,0.45)!important;border-color:rgba(var(--pal-pink-rgb),0.4)!important;}
+
+/* ══ 연간 '몸 · 식사' 서브탭(2026-12-07) — 시작 이후 변화 + 측정 추세·월별 생활 흐름 그래프 + 측정점 탭 시 구간 상세 ══ */
+.wl-dn,.wl-good{color:#5a9a7a;} .wl-up,.wl-bad{color:#c0788a;}
+.wl-hero{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:6px;}
+.wl-hero div{font-size:var(--fs-xs);color:var(--ts);}
+.wl-hero b{display:block;font-family:'DM Sans',sans-serif;font-size:26px;color:var(--tp);font-weight:700;letter-spacing:-.02em;margin:4px 0 2px;}
+.wl-hero b small{font-size:13px;font-weight:500;color:var(--ts);margin-left:2px;}
+.wl-hero span{font-family:'DM Sans',sans-serif;}
+.wl-hero-range{margin-left:auto;font-size:var(--fs-xs);color:var(--ts);font-weight:400;}
+.wl-svg{width:100%;height:auto;display:block;}
+.wl-svg-ax{font-size:12px;fill:#a3897c;font-family:'DM Sans',sans-serif;}
+.wl-svg-lg{font-size:12.5px;font-weight:600;}
+.wl-svg-v{font-size:12px;font-weight:700;font-family:'DM Sans',sans-serif;}
+.wl-svg-n{font-size:10.5px;fill:#a3897c;font-family:'DM Sans',sans-serif;}
+.wl-hit{cursor:pointer;}
+.wl-hit:hover{fill:rgba(var(--pal-mint-rgb),0.06);}
+.wl-chart-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:var(--fs-xs);color:var(--ts);margin-top:6px;}
+.wl-chart-legend span{display:inline-flex;align-items:center;gap:5px;}
+.wl-chart-legend i.sw{width:10px;height:10px;border-radius:3px;display:inline-block;}
+.wl-chart-legend .wl-fade-note{color:var(--tm);}
+.wl-iv{margin-top:16px;padding:14px 16px;border-radius:14px;background:rgba(var(--pal-mint-rgb),0.10);border:1px solid rgba(var(--pal-mint-rgb),0.45);}
+.wl-iv-hd{display:flex;align-items:baseline;gap:8px;margin-bottom:12px;}
+.wl-iv-hd b{font-family:'DM Sans',sans-serif;font-size:var(--fs-lg);color:var(--tp);}
+.wl-iv-hd span{font-size:var(--fs-xs);color:var(--ts);}
+.wl-iv-hd em{margin-left:auto;font-style:normal;font-size:11.5px;color:var(--ts);}
+.wl-iv-g{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
+.wl-iv-g div{font-size:var(--fs-xs);color:var(--ts);}
+.wl-iv-g b{display:block;font-family:'DM Sans',sans-serif;font-size:18px;font-weight:700;margin:3px 0 1px;}
+.wl-iv-g small{font-size:11px;font-weight:500;margin-left:1px;}
+.wl-iv-g span{font-family:'DM Sans',sans-serif;}
+.wl-iv-ft{margin-top:12px;padding-top:11px;border-top:1px dashed rgba(var(--pal-mint-rgb),0.6);display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:var(--fs-xs);color:var(--ts);}
+.wl-iv-ft .lb{color:var(--tp);font-weight:600;margin-right:4px;}
+.wl-iv-ft .thin{margin-left:auto;color:var(--tm);}
+.wl-pill{display:inline-flex;align-items:center;gap:3px;border-radius:9px;padding:1px 7px;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:600;margin-right:4px;}
+.wl-pill i{font-size:12px;}
+.wl-pill.out{background:rgba(var(--pal-sky-rgb),0.45);color:var(--pal-sky-text);}
+.wl-pill.al{background:rgba(var(--pal-lavender-rgb),0.45);color:var(--pal-lavender-text);}
+.wl-pill.ex{background:rgba(var(--pal-pink-rgb),0.35);color:var(--pal-pink-text);}
+@media(max-width:640px){.wl-hero,.wl-iv-g{grid-template-columns:1fr 1fr;}}
 </style>
 <script>(function(){try{var s=localStorage.getItem('textScale');s=s?JSON.parse(s):0;var base={'-1':{title:15,body:14},'0':{title:16,body:15},'1':{title:17,body:16}}[String(s)]||{title:16,body:15};document.documentElement.style.setProperty('--fs-title',base.title+'px');document.documentElement.style.setProperty('--fs-body',base.body+'px');document.documentElement.style.setProperty('--main-text-size',base.body+'px');document.documentElement.style.setProperty('--dow-label-size',(base.body-1.5)+'px');}catch(e){}})();</script>
 </head>
@@ -1859,7 +1903,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
         <div class="card"><div class="card-lbl"><i class="ti ti-chart-donut" style="color:rgba(var(--pal-mint-rgb),1);" aria-hidden="true"></i>주간 습관 현황</div><div id="week-habit-matrix"></div></div>
       </div>
       <div class="card"><div class="card-lbl"><i class="ti ti-moon-stars" style="color:rgba(var(--pal-sky-rgb),1);" aria-hidden="true"></i>수면 리포트</div><div id="week-sleep-report"></div></div>
-      <div class="card"><div class="card-lbl"><i class="ti ti-plant-2" style="color:rgba(var(--pal-mint-rgb),1);" aria-hidden="true"></i>몸 · 식사</div><div id="week-wellness"></div></div>
       <div class="card"><div class="card-lbl"><i class="ti ti-rainbow" style="color:rgba(var(--pal-orange-rgb),1);" aria-hidden="true"></i>리듬 흐름 비교</div><div id="week-rhythm-flow"></div></div>
       <div class="card"><div class="card-lbl"><i class="ti ti-photo" style="color:rgba(var(--pal-sky-rgb),1);" aria-hidden="true"></i>이번주 사진 기록</div><div id="week-photos"></div></div>
       <div class="grid2" id="week-reading-oneline-row">
@@ -1980,6 +2023,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
           <div class="yr-tab-chip" data-view="content" onclick="switchYrView(this,'content')"><i class="ti ti-stack-2" aria-hidden="true"></i>콘텐츠</div>
           <div class="yr-tab-chip" data-view="rhythm" onclick="switchYrView(this,'rhythm')"><i class="ti ti-rainbow" aria-hidden="true"></i>리듬</div>
           <div class="yr-tab-chip" data-view="sleep" onclick="switchYrView(this,'sleep')"><i class="ti ti-moon-stars" aria-hidden="true"></i>수면</div>
+          <div class="yr-tab-chip" data-view="body" onclick="switchYrView(this,'body')"><i class="ti ti-plant-2" aria-hidden="true"></i>몸 · 식사</div>
         </div>
 
         <!-- 전체요약 -->
@@ -2062,6 +2106,15 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
           <div class="bento-item bento-full" id="yr-sleep-distribution"></div>
           <div id="yr-sleep-condition-flow"></div>
           <div id="yr-sleep-condition-trace"></div>
+        </div>
+
+        <!-- 몸 · 식사 (본앱 웰니스 허브 연동, 2026-12-07) -->
+        <div class="yr-view" id="view-body">
+          <div class="tab-intro">
+            <div class="tab-intro-kicker">BODY &amp; MEAL / <span id="yr-body-year"></span></div>
+            <div class="tab-intro-title" id="yr-body-title"></div>
+          </div>
+          <div id="yr-body-body"></div>
         </div>
 
       </div>
@@ -2147,6 +2200,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   </div>
 </div>
 
-<script src="tablet.js?v=1796380000"></script>
+<script src="tablet.js?v=1796602532"></script>
 </body>
 </html>
