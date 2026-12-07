@@ -391,7 +391,7 @@ create table public.body_records (
   fat_pct numeric(4,1),
   fat_kg numeric(4,1),
   muscle numeric(4,1),
-  waist numeric(4,1),
+  waist numeric(4,1),  -- 허리둘레(인치)
   memo text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

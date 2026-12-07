@@ -12885,7 +12885,7 @@ function resetContentWatchSelection(){
 // ██ 웰니스 허브 — 이번 주 · 식단 · 식재료 · 몸 ██
 // ══════════════════════════════════════════════════════════
 // 표: body_records(측정, 날짜당 1행) · pantry_items(식재료·장보기, cid당 1행) · meal_entries.alcohol(끼니 음주)
-// 몸 탭 목표선: ai_cache 'body_goal' — {label,fat_pct,muscle,weight_lo,weight_hi,waist} (인바디가 갱신될 때 Claude가 고쳐 씀)
+// 몸 탭 목표선: ai_cache 'body_goal' — {label,fat_pct,muscle,weight_lo,weight_hi,waist(인치)} (인바디가 갱신될 때 Claude가 고쳐 씀)
 // 식재료 status: stock=재고, out=소진(제자리에 흐리게 남음), buy=장보기 목록. 장보기에서 체크하면 다시 stock, 장보기에서 빼면 완전 삭제.
 function _wlOnDown(n){
   const ov=document.getElementById('wellness-ov');
@@ -12965,6 +12965,12 @@ function _wlWeekDks(offset){
 }
 function _wlNum(v){return v==null||v===''||isNaN(+v)?null:+v;}
 function _wlFmt(v,k){v=_wlNum(v);if(v==null)return '–';return k==='waist'&&Number.isInteger(v)?String(v):v.toFixed(1);}
+// 체지방량 = 체중 × 체지방률 — 입력 칸에서 체중·체지방률이 바뀌면 체지방량 칸을 다시 채움(직접 고쳐 쓸 수도 있음)
+function _wlAutoFatKg(){
+  const v=k=>+((document.getElementById('wl-f-'+k)||{}).value||'').trim().replace(',','.');
+  const w=v('weight'),p=v('fat_pct'),el=document.getElementById('wl-f-fat_kg');
+  if(el&&w>0&&p>0)el.value=(Math.round(w*p/10)/10).toFixed(1);
+}
 function _wlDiff(a,b){a=_wlNum(a);b=_wlNum(b);if(a==null||b==null)return null;return Math.round((a-b)*10)/10;}
 function _wlSigned(d){return d==null?'':(d>0?'+':d<0?'−':'±')+Math.abs(d);}
 function _wlStat(v,unit,label,sub,good){return `<div class="wl-stat"><div class="v">${v}${unit?`<small>${unit}</small>`:''}</div><div class="l">${label}</div>${sub!=null?`<div class="d${good?' good':''}">${sub}</div>`:''}</div>`;}
@@ -13121,7 +13127,7 @@ function renderWlPantry(){
 // ── 몸 ──
 // 입력 칸은 날짜 하나를 다룸(_wlFormDk). 그 날짜에 기록이 있으면 수정·삭제, 없으면 새 기록 — 빈 칸에는 직전 값이 흐리게 보임(저장되지 않음).
 let _wlFormDk=null,_wlChart='comp',_wlBodyMeals=null;
-const WL_BODY_FIELDS=[['weight','체중','kg'],['fat_pct','체지방률','%'],['fat_kg','체지방량','kg'],['muscle','골격근량','kg'],['waist','허리둘레','cm']];
+const WL_BODY_FIELDS=[['weight','체중','kg'],['fat_pct','체지방률','%'],['fat_kg','체지방량','kg'],['muscle','골격근량','kg'],['waist','허리둘레','in']];
 function _wlDefaultFormDk(){
   const wk=_wlWeekDks(0),cur=_wlBodyAsc().filter(r=>wk.includes(r.date_key)).pop();
   return cur?cur.date_key:dateKey(new Date());
@@ -13155,7 +13161,7 @@ function renderWlForm(){
   const dk=_wlFormDk,recs=_wlBodyAsc(),r=recs.find(x=>x.date_key===dk),prev=recs.filter(x=>x.date_key<dk).pop()||{};
   const thisWeek=_wlWeekDks(0).includes(dk);
   lab.innerHTML=`${r&&!thisWeek?'기록 수정':thisWeek?'이번 주 기록':'새 기록'}<em><input type="date" class="wl-date" id="wl-f-date" value="${dk}" max="${dateKey(new Date())}" onchange="wlFormDate(this.value)"></em>`;
-  box.innerHTML=WL_BODY_FIELDS.map(([k,l,u])=>`<div class="wl-fr"><span>${l}</span><input class="wl-in" id="wl-f-${k}" type="text" inputmode="decimal" autocomplete="off" value="${r&&r[k]!=null?_wlFmt(r[k],k):''}" placeholder="${!r&&prev[k]!=null?_wlFmt(prev[k],k):''}"><small>${u}</small></div>`).join('')+
+  box.innerHTML=WL_BODY_FIELDS.map(([k,l,u])=>`<div class="wl-fr"><span>${l}</span><input class="wl-in" id="wl-f-${k}" type="text" inputmode="decimal" autocomplete="off"${k==='weight'||k==='fat_pct'?' oninput="_wlAutoFatKg()"':''} value="${r&&r[k]!=null?_wlFmt(r[k],k):''}" placeholder="${!r&&prev[k]!=null?_wlFmt(prev[k],k):''}"><small>${u}</small></div>`).join('')+
     `<div class="wl-fr"><span>메모</span><input class="wl-in" id="wl-f-memo" type="text" autocomplete="off" value="${r&&r.memo?escapeAttr(r.memo):''}"><small></small></div>
     <div class="wl-btns">${r?'<span class="del" onclick="wlDeleteBody()">삭제</span>':'<span onclick="wlClearForm()">비우기</span>'}<span class="save" onclick="wlSaveBody()">${r?'수정':'저장'}</span></div>`;
   document.querySelectorAll('#wl-recs .wl-rec').forEach(e=>e.classList.toggle('sel',e.dataset.dk===dk));
@@ -13168,7 +13174,7 @@ function renderWlRecords(){
   if(!recs.length){el.innerHTML='<div class="wl-empty">아직 기록이 없어요</div>';el.style.maxHeight='';return;}
   el.innerHTML=recs.map((r,i)=>{
     const prev=recs[i-1],ch=_wlChangeText(r,prev),f=_wlDiff(r.fat_pct,prev&&prev.fat_pct);
-    const vals=[['weight','kg'],['fat_pct','%'],['fat_kg','kg'],['muscle','kg'],['waist','cm']].filter(x=>_wlNum(r[x[0]])!=null).map(x=>_wlFmt(r[x[0]],x[0])+x[1]).join(' · ');
+    const vals=[['weight','kg'],['fat_pct','%'],['fat_kg','kg'],['muscle','kg'],['waist','in']].filter(x=>_wlNum(r[x[0]])!=null).map(x=>_wlFmt(r[x[0]],x[0])+x[1]).join(' · ');
     const w=_wlPeriodMeal(r.date_key,prev&&prev.date_key);
     const meta=(w?`<span><i class="ti ti-calendar"></i>${w.from}~</span><span><i class="ti ti-tools-kitchen-2"></i>외식 ${w.out}</span><span><i class="ti ti-glass-full"></i>음주 ${w.al}</span><span><i class="ti ti-sun-low"></i>거른 아침 ${w.skip}</span>`:'')+(r.memo?`<span><i class="ti ti-note"></i>${escapeHtml(r.memo)}</span>`:'');
     return `<div class="wl-rec${r.date_key===_wlFormDk?' sel':''}" data-dk="${r.date_key}" onclick="wlEditBody('${r.date_key}')"><div class="t"><b>${fmtMdDow(r.date_key)}</b>${ch?`<span class="dl${f>0?' up':''}">${ch}</span>`:''}</div><div class="v">${vals}</div>${meta?`<div class="m">${meta}</div>`:''}</div>`;
@@ -13208,7 +13214,7 @@ function wlEditBody(dk){
 function _wlAfterBodyChange(){renderWlTop();renderWlChart();renderWlForm();renderWlRecords();}
 function wlSaveBody(){
   const dk=_wlFormDk,patch={};
-  const LIM={weight:[25,150],fat_pct:[3,60],fat_kg:[1,80],muscle:[8,60],waist:[40,150]};
+  const LIM={weight:[25,150],fat_pct:[3,60],fat_kg:[1,80],muscle:[8,60],waist:[15,60]}; // 허리둘레는 인치
   for(const [k,l] of WL_BODY_FIELDS){
     const raw=(document.getElementById('wl-f-'+k).value||'').trim().replace(',','.');
     if(!raw){patch[k]=null;continue;}
@@ -13254,7 +13260,7 @@ function renderWlChart(){
   const PINK='rgb(214,120,160)',GREEN='rgb(95,175,130)',SKY='rgb(95,150,190)';
   const series=_wlChart==='comp'?[{k:'fat_pct',c:PINK,y0:14,y1:58,goal:g.fat_pct!=null?{v:g.fat_pct,t:`${g.label?g.label+' ':''}${g.fat_pct}%`}:null,name:'체지방률'},{k:'muscle',c:GREEN,y0:66,y1:100,goal:null,name:'골격근량'}]
     :_wlChart==='weight'?[{k:'weight',c:SKY,y0:14,y1:100,band:g.weight_lo!=null&&g.weight_hi!=null?[g.weight_lo,g.weight_hi]:null,name:'체중'}]
-    :[{k:'waist',c:SKY,y0:14,y1:100,goal:g.waist!=null?{v:g.waist,t:`${g.label?g.label+' ':''}${g.waist}cm`}:null,name:'허리둘레'}];
+    :[{k:'waist',c:SKY,y0:14,y1:100,goal:g.waist!=null?{v:g.waist,t:`${g.label?g.label+' ':''}${g.waist}in`}:null,name:'허리둘레'}];
   const X0=12,X1=326;
   let svg='',drawn=0;
   [30,62,94].forEach(y=>{svg+=`<line x1="8" x2="332" y1="${y}" y2="${y}" stroke="rgba(195,175,168,.3)" stroke-dasharray="3 3"/>`;});
