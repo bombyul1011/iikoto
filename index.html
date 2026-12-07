@@ -1495,6 +1495,10 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wl-pe-qty{flex:0 0 84px;}
 /* 식재료 2열 타일 · 먼저 먹기(주황) · 탭하면 그 줄 아래 동작 줄 · 순서 편집(끌기) */
 .wl-list.zone{padding:8px;}
+.wl-z-fridge{--zr:var(--pal-pink-rgb);--zb:var(--pal-pink-border);--zt:var(--pal-pink-text);}
+.wl-z-freezer{--zr:var(--pal-lavender-rgb);--zb:var(--pal-lavender-border);--zt:var(--pal-lavender-text);}
+.wl-z-room{--zr:var(--pal-sky-rgb);--zb:var(--pal-sky-border);--zt:var(--pal-sky-text);}
+.wl-sl[class*="wl-z-"]>span{color:var(--zt);}
 .wl-list.zone.more{-webkit-mask-image:linear-gradient(#000 calc(100% - 28px),transparent);mask-image:linear-gradient(#000 calc(100% - 28px),transparent);}
 .wl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
 .wl-tile{display:flex;align-items:center;gap:5px;height:38px;padding:0 10px;border-radius:11px;min-width:0;font-size:var(--main-text-size);color:var(--tp);background:rgba(255,255,255,0.45);border:1px solid rgba(var(--divider-rgb),0.32);cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
@@ -1502,25 +1506,28 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wl-tile .q{margin-left:auto;flex-shrink:0;font-size:var(--xs-label-size);color:var(--ts);}
 .wl-tile .tagx{margin:0 0 0 auto;flex-shrink:0;font-size:var(--xs-label-size);padding:1px 6px;border-radius:7px;background:rgba(var(--divider-rgb),0.25);color:var(--ts);}
 .wl-tile.oos{opacity:.5;}
-.wl-tile.prio{background:rgba(var(--pal-orange-rgb),0.22);border-color:rgba(235,130,50,0.38);}
-.wl-tile .fl{font-size:13px;color:var(--pal-orange-text);flex-shrink:0;}
-.wl-tile.sel{border:1.5px solid rgba(70,155,110,0.6);box-shadow:0 0 0 3px rgba(var(--pal-mint-rgb),0.25);}
+.wl-tile.prio{background:rgba(var(--zr),0.22);border-color:color-mix(in srgb,var(--zb) 70%,transparent);}
+.wl-tile .fl{font-size:13px;color:var(--zt);flex-shrink:0;}
+.wl-tile.sel{border:1.5px solid var(--zb);box-shadow:0 0 0 3px rgba(var(--zr),0.25);}
 .wl-pbar{grid-column:1/-1;display:flex;gap:6px;padding:2px 0;}
 .wl-pbar>.wl-mb{flex:1;height:34px;display:flex;align-items:center;justify-content:center;gap:4px;padding:0;border-radius:10px;font-weight:500;}
 .wl-pbar>.wl-mb i{font-size:13px;}
-.wl-mb.o{background:rgba(var(--pal-orange-rgb),0.22);border-color:rgba(235,130,50,0.38);color:var(--pal-orange-text);}
-.wl-zbtn{flex-shrink:0;display:flex;align-items:center;gap:4px;height:34px;padding:0 10px;border-radius:10px;font-size:var(--dow-label-size);font-weight:500;background:rgba(var(--pal-mint-rgb),0.25);border:1px solid rgba(70,155,110,0.35);color:var(--pal-mint-text);cursor:pointer;-webkit-user-select:none;user-select:none;}
+.wl-mb.o{background:rgba(var(--zr),0.22);border-color:color-mix(in srgb,var(--zb) 70%,transparent);color:var(--zt);}
+.wl-list.zone .wl-mb.g{background:rgba(var(--zr),0.25);border-color:color-mix(in srgb,var(--zb) 64%,transparent);color:var(--zt);}
+.wl-list.zone .wl-zchips span.on{background:rgba(var(--zr),0.25);border-color:color-mix(in srgb,var(--zb) 64%,transparent);color:var(--zt);}
+.wl-zbtn{flex-shrink:0;display:flex;align-items:center;gap:4px;height:34px;padding:0 10px;border-radius:10px;font-size:var(--dow-label-size);font-weight:500;background:rgba(var(--zr),0.25);border:1px solid color-mix(in srgb,var(--zb) 64%,transparent);color:var(--zt);cursor:pointer;-webkit-user-select:none;user-select:none;}
 .wl-zbtn i{font-size:var(--main-text-size);}
 .wl-sortb{display:flex;color:var(--ts);font-size:15px;padding:2px;cursor:pointer;}
-.wl-done{font-size:var(--dow-label-size);font-weight:500;padding:4px 11px;border-radius:9px;border:1px solid rgba(70,155,110,0.35);background:rgba(var(--pal-mint-rgb),0.3);color:var(--pal-mint-text);cursor:pointer;}
-.wl-list.zone.ord{border-color:rgba(70,155,110,0.35);}
+.wl-done{font-size:var(--dow-label-size);font-weight:500;padding:4px 11px;border-radius:9px;border:1px solid color-mix(in srgb,var(--zb) 64%,transparent);background:rgba(var(--zr),0.3);color:var(--zt);cursor:pointer;}
+.wl-list.zone.ord{border-color:color-mix(in srgb,var(--zb) 64%,transparent);}
 .wl-dim{opacity:.55;pointer-events:none;}
 .wl-tile.ord{touch-action:none;cursor:grab;}
 .wl-tile .gr{font-size:14px;color:var(--ts);flex-shrink:0;}
 .wl-tile .fb{margin-left:auto;flex-shrink:0;display:flex;padding:4px;font-size:15px;color:var(--tm);cursor:pointer;}
-.wl-tile .fb.on{color:var(--pal-orange-text);}
+.wl-tile .fb.on{color:var(--zt);}
+.wl-tile .fx{margin-left:-4px;font-size:14px;}
 .wl-tile.drag{position:fixed;z-index:9000;pointer-events:none;margin:0;box-shadow:0 8px 22px rgba(107,82,72,0.22);transform:scale(1.04) rotate(-1.5deg);background:rgba(255,250,240,0.98);}
-.wl-slot{height:38px;border-radius:11px;border:1.5px dashed rgba(70,155,110,0.45);background:rgba(var(--pal-mint-rgb),0.12);}
+.wl-slot{height:38px;border-radius:11px;border:1.5px dashed color-mix(in srgb,var(--zb) 82%,transparent);background:rgba(var(--zr),0.12);}
 .content-hub-body{padding:16px 18px 30px;display:flex;flex-direction:column;gap:18px;}
 .wcal-note-icon{color:var(--tm);opacity:0.65;cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;}
 .wcal-note-icon.has{opacity:1;color:var(--pal-mauvepink);}
@@ -3082,7 +3089,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261207h"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261207i"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>

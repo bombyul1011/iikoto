@@ -13052,7 +13052,8 @@ function renderWlWeek(){
 
 // ── 식재료 ──
 // 칸마다 2열 타일. 재고는 먼저 먹기(prio) → 직접 정한 순서(sort) → 등록순, 소진은 맨 뒤에 흐리게.
-// 타일을 누르면 그 줄 아래에 동작 줄이 열림(수정을 누르면 같은 자리가 고치기 칸으로 바뀜). 칸 제목의 정렬 아이콘 → 그 칸만 순서 편집(끌어서 이동·불꽃으로 먼저 먹기).
+// 타일을 누르면 그 줄 아래에 동작 줄이 열림(수정을 누르면 같은 자리가 고치기 칸으로 바뀜). 칸 제목의 정렬 아이콘 → 그 칸만 순서 편집(끌어서 이동·불꽃으로 먼저 먹기·×로 삭제).
+// 칸 색: 냉장 핑크·냉동 라벤더·상온 하늘(공용 팔레트) — .wl-z-<zone>가 --zr/--zb/--zt를 정하고 먼저 먹기·선택·버튼이 따라감.
 const WL_ZONES=[['fridge','냉장','ti-fridge'],['freezer','냉동','ti-snowflake'],['room','상온','ti-box']];
 let _wlPantryV='stock',_wlAddZone='fridge',_wlPanSel=null,_wlPanEdit=null,_wlPanOrd=null,_wlDrag=null;
 function wlPantryView(v){_wlPantryV=v;_wlPanSel=_wlPanEdit=_wlPanOrd=null;renderWlPantry();}
@@ -13091,7 +13092,7 @@ function _wlPanBar(x){
 // 상단 입력칸 옆 보관 위치 — 누를 때마다 냉장→냉동→상온
 function wlAddZone(){
   const i=WL_ZONES.findIndex(z=>z[0]===_wlAddZone);_wlAddZone=WL_ZONES[(i+1)%WL_ZONES.length][0];
-  const b=document.getElementById('wl-add-zone');if(b)b.innerHTML=_wlZoneBtnHtml();
+  const b=document.getElementById('wl-add-zone');if(b){b.innerHTML=_wlZoneBtnHtml();b.className='wl-zbtn wl-z-'+_wlAddZone;}
 }
 function _wlZoneBtnHtml(){const z=WL_ZONES.find(z=>z[0]===_wlAddZone)||WL_ZONES[0];return `<i class="ti ${z[2]}"></i>${z[1]}`;}
 // "두부 1모" → 이름 두부, 양 1모. 마지막 낱말에 숫자나 양 표현이 있을 때만 양으로 봄
@@ -13120,6 +13121,25 @@ function wlPantryAct(cid,act){
   if(act!=='prio'||!_wlPanOrd)_wlPanSel=null;
   renderWlPantry();
 }
+// 순서 편집 중 × — 확인창 없이 바로 지우고, 4초 동안 되돌리기 토스트(지운 행을 그대로 다시 만듦)
+let _wlUndoTimer=null,_wlUndoRow=null;
+function wlPanQuickDel(cid){
+  const x=rowFind('pantry',cid);if(!x)return;
+  _wlUndoRow={...x};rowDel('pantry',cid);renderWlPantry();
+  let t=document.getElementById('wl-undo-toast');
+  if(!t){t=document.createElement('div');t.id='wl-undo-toast';t.className='undo-toast';document.body.appendChild(t);}
+  t.innerHTML=`'${escapeHtml(x.name)}' 지웠어요 <span class="undo-btn" onclick="wlPanUndo()">되돌리기</span>`;
+  t.classList.add('on');clearTimeout(_wlUndoTimer);
+  _wlUndoTimer=setTimeout(()=>{t.classList.remove('on');_wlUndoRow=null;},4000);
+}
+function wlPanUndo(){
+  if(!_wlUndoRow)return;
+  const r=_wlUndoRow,st=ROW_STORES.pantry,p={};st.cols.forEach(c=>{p[c]=r[c];});
+  S.set(st.ls+'_del',_rowDels('pantry').filter(x=>x!==r.cid)); // 아직 못 올린 삭제면 대기열에서 빼고, 이미 지워졌으면 다시 만듦
+  rowPut('pantry',r.cid,p);_wlUndoRow=null;
+  clearTimeout(_wlUndoTimer);const t=document.getElementById('wl-undo-toast');if(t)t.classList.remove('on');
+  renderWlPantry();
+}
 function wlPanOrder(z){_wlPanOrd=_wlPanOrd===z?null:z;_wlPanSel=_wlPanEdit=null;renderWlPantry();}
 // 순서 편집 — 타일을 끌면 손가락을 따라 떠다니고, 빈자리(점선)가 놓일 곳을 보여줌. 놓으면 그 칸 재고 전체의 sort를 0부터 다시 매김
 function _wlDragStart(ev,tile){
@@ -13128,7 +13148,8 @@ function _wlDragStart(ev,tile){
   const r=tile.getBoundingClientRect(),slot=document.createElement('div');
   slot.className='wl-slot';tile.after(slot);
   Object.assign(tile.style,{width:r.width+'px',left:r.left+'px',top:r.top+'px'});
-  tile.classList.add('drag');document.body.appendChild(tile); // 카드에 blur가 걸린 테마에서도 손가락 위치 그대로 뜨게 body로 옮겨 띄움
+  const zc=[...tile.closest('.wl-list').classList].find(c=>c.startsWith('wl-z-'));
+  tile.classList.add('drag',zc);document.body.appendChild(tile); // 카드에 blur가 걸린 테마에서도 손가락 위치 그대로 뜨게 body로 옮겨 띄움
   _wlDrag={tile,slot,dx:ev.clientX-r.left,dy:ev.clientY-r.top,grid:slot.parentNode,id:ev.pointerId};
   document.addEventListener('pointermove',_wlDragMove,{passive:false});
   document.addEventListener('pointerup',_wlDragEnd);document.addEventListener('pointercancel',_wlDragEnd);
@@ -13146,7 +13167,7 @@ function _wlDragEnd(ev){
   const d=_wlDrag;if(!d||ev.pointerId!==d.id)return;
   document.removeEventListener('pointermove',_wlDragMove);
   document.removeEventListener('pointerup',_wlDragEnd);document.removeEventListener('pointercancel',_wlDragEnd);
-  d.slot.replaceWith(d.tile);d.tile.classList.remove('drag');d.tile.removeAttribute('style');
+  d.slot.replaceWith(d.tile);d.tile.className=d.tile.className.replace(/\s*(drag|wl-z-\w+)/g,'');d.tile.removeAttribute('style');
   _wlDrag=null;
   const ids=[...d.grid.querySelectorAll('.wl-tile.ord')].map(e=>e.dataset.cid);
   ids.forEach((cid,i)=>{const x=rowFind('pantry',cid);if(x&&x.sort!==i)rowPut('pantry',cid,{sort:i});});
@@ -13156,7 +13177,7 @@ function renderWlPantry(){
   const el=document.getElementById('wl-p-pantry');if(!el)return;
   const items=rowGet('pantry'),buys=items.filter(x=>x.status==='buy');
   const seg=`<div class="wl-seg"><span class="${_wlPantryV==='stock'?'on':''}" onclick="wlPantryView('stock')">재고</span><span class="${_wlPantryV==='buy'?'on':''}" onclick="wlPantryView('buy')">장보기${buys.length?` <b>${buys.length}</b>`:''}</span></div>`;
-  const add=`<div class="wl-addrow"><span class="wl-zbtn" id="wl-add-zone" role="button" aria-label="보관 위치 바꾸기" onclick="wlAddZone()">${_wlZoneBtnHtml()}</span><input class="wl-in" id="wl-pan-inp" type="text" autocomplete="off" placeholder="${_wlPantryV==='buy'?'살 것 추가':'재료 추가 (예: 두부 1모)'}" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();wlAddPantry();}"><span class="wl-plus" onclick="wlAddPantry()"><i class="ti ti-plus"></i></span></div>`;
+  const add=`<div class="wl-addrow"><span class="wl-zbtn wl-z-${_wlAddZone}" id="wl-add-zone" role="button" aria-label="보관 위치 바꾸기" onclick="wlAddZone()">${_wlZoneBtnHtml()}</span><input class="wl-in" id="wl-pan-inp" type="text" autocomplete="off" placeholder="${_wlPantryV==='buy'?'살 것 추가':'재료 추가 (예: 두부 1모)'}" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();wlAddPantry();}"><span class="wl-plus" onclick="wlAddPantry()"><i class="ti ti-plus"></i></span></div>`;
   const e=v=>escapeHtml(v||'');
   let body='';
   if(_wlPantryV==='stock'){
@@ -13168,14 +13189,14 @@ function renderWlPantry(){
       const btn=ord?`<span class="wl-done" onclick="wlPanOrder('${z}')">완료</span>`:(stock.length>1?`<span class="wl-sortb" role="button" aria-label="순서 바꾸기" onclick="wlPanOrder('${z}')"><i class="ti ti-arrows-sort"></i></span>`:'');
       let tiles;
       if(ord){
-        tiles=stock.map(x=>`<div class="wl-tile ord${x.prio?' prio':''}" data-cid="${x.cid}" onpointerdown="_wlDragStart(event,this)"><i class="ti ti-grip-vertical gr"></i><span class="nm">${e(x.name)}</span><span class="fb${x.prio?' on':''}" role="button" aria-label="먼저 먹기" onclick="wlPantryAct('${x.cid}','prio')"><i class="ti ti-flame"></i></span></div>`);
+        tiles=stock.map(x=>`<div class="wl-tile ord${x.prio?' prio':''}" data-cid="${x.cid}" onpointerdown="_wlDragStart(event,this)"><i class="ti ti-grip-vertical gr"></i><span class="nm">${e(x.name)}</span><span class="fb${x.prio?' on':''}" role="button" aria-label="먼저 먹기" onclick="wlPantryAct('${x.cid}','prio')"><i class="ti ti-flame"></i></span><span class="fb fx" role="button" aria-label="삭제" onclick="wlPanQuickDel('${x.cid}')"><i class="ti ti-x"></i></span></div>`);
       } else {
         const all=[...stock,...out];
         tiles=all.map(x=>`<div class="wl-tile${x.prio?' prio':''}${x.status==='out'?' oos':''}${x.cid===_wlPanSel?' sel':''}" onclick="wlPanSel('${x.cid}')">${x.prio?'<i class="ti ti-flame fl"></i>':''}<span class="nm">${e(x.name)}</span>${x.status==='out'?'<span class="tagx">소진</span>':x.qty?`<span class="q">${e(x.qty)}</span>`:''}</div>`);
         const si=all.findIndex(x=>x.cid===_wlPanSel);
         if(si>=0)tiles.splice(Math.min(si|1,all.length-1)+1,0,_wlPanBar(all[si]));
       }
-      body+=`<div class="slabel wl-sl"><span><i class="ti ${ic}"></i>${l}</span><em>${stock.length}${btn}</em></div><div class="card wl-list zone${ord?' ord':''}${_wlPanOrd&&!ord?' wl-dim':''}" onscroll="this.classList.toggle('more',this.scrollTop+this.clientHeight<this.scrollHeight-4)"><div class="wl-grid">${tiles.join('')}</div></div>`;
+      body+=`<div class="slabel wl-sl wl-z-${z}"><span><i class="ti ${ic}"></i>${l}</span><em>${stock.length}${btn}</em></div><div class="card wl-list zone wl-z-${z}${ord?' ord':''}${_wlPanOrd&&!ord?' wl-dim':''}" onscroll="this.classList.toggle('more',this.scrollTop+this.clientHeight<this.scrollHeight-4)"><div class="wl-grid">${tiles.join('')}</div></div>`;
     });
     if(!body)body='<div class="card wl-empty">아직 등록한 재료가 없어요</div>';
   } else {
