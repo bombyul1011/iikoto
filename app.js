@@ -13075,7 +13075,8 @@ function wlPanSel(cid){
   _wlPanEdit=null;_wlPanSel=_wlPanSel===cid?null:cid;renderWlPantry();
 }
 // 동작 줄·고치기 칸이 열려 있을 때 타일·동작 줄 바깥을 누르면 닫힘(다른 타일을 누르면 그쪽으로 옮겨감)
-document.addEventListener('click',ev=>{
+// iOS는 클릭 처리가 없는 빈 곳을 누르면 document까지 click이 오지 않아서, 웰니스 화면 자체에 붙임
+document.getElementById('wellness-ov').addEventListener('click',ev=>{
   if(!_wlPanSel||_wlPanOrd||!ev.target.isConnected)return;
   const p=document.getElementById('wl-p-pantry');
   if(!p||!p.offsetParent||ev.target.closest('.wl-tile,.wl-pbar'))return;
