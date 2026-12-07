@@ -13076,11 +13076,14 @@ function wlPanSel(cid){
 }
 // 동작 줄·고치기 칸이 열려 있을 때 타일·동작 줄 바깥을 누르면 닫힘(다른 타일을 누르면 그쪽으로 옮겨감)
 // iOS는 클릭 처리가 없는 빈 곳을 누르면 document까지 click이 오지 않아서, 웰니스 화면 자체에 붙임
+// 순서 편집 중이면 편집 중인 칸 바깥(칸 제목 줄·다른 칸·빈 곳)을 누르면 편집이 끝남([완료]와 같음)
 document.getElementById('wellness-ov').addEventListener('click',ev=>{
-  if(!_wlPanSel||_wlPanOrd||!ev.target.isConnected)return;
+  if((!_wlPanSel&&!_wlPanOrd)||_wlDrag||!ev.target.isConnected)return;
   const p=document.getElementById('wl-p-pantry');
-  if(!p||!p.offsetParent||ev.target.closest('.wl-tile,.wl-pbar'))return;
-  _wlPanSel=_wlPanEdit=null;renderWlPantry();
+  if(!p||!p.offsetParent)return;
+  if(_wlPanOrd){if(ev.target.closest('.wl-list.ord'))return;_wlPanOrd=null;}
+  else{if(ev.target.closest('.wl-tile,.wl-pbar'))return;_wlPanSel=_wlPanEdit=null;}
+  renderWlPantry();
 });
 function wlPanEdit(cid){_wlPanSel=cid;_wlPanEdit=cid;renderWlPantry();const n=document.getElementById('wl-pe-name');if(n)n.focus();}
 function wlPanEditZone(z){document.querySelectorAll('#wl-pe-zones span').forEach(e=>e.classList.toggle('on',e.dataset.z===z));}
