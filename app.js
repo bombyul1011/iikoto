@@ -11857,7 +11857,7 @@ const ROW_STORES={
     def:{status:'wish',recipe:'',use_count:0,last_used:''},
     onDown(){const p=document.getElementById('meal-library-panel');if(p&&p.style.display!=='none')renderMealLibrary();}},
   body:{table:'body_records',key:'date_key',ls:'wl_body',order:'date_key.asc',cols:['weight','fat_pct','fat_kg','muscle','waist','memo'],def:{},onDown(){_wlOnDown('body');}},
-  pantry:{table:'pantry_items',key:'cid',ls:'wl_pantry',order:'created_at.asc',cols:['name','qty','zone','status','last_used','last_bought'],def:{},onDown(){_wlOnDown('pantry');}}
+  pantry:{table:'pantry_items',key:'cid',ls:'wl_pantry',order:'created_at.asc',cols:['name','qty','zone','status','last_used','last_bought','prio','sort'],def:{},onDown(){_wlOnDown('pantry');}}
 };
 function rowGet(n){return S.get(ROW_STORES[n].ls)||[];}
 function rowFind(n,id){const k=ROW_STORES[n].key;return rowGet(n).find(x=>x[k]===id);}
@@ -12882,7 +12882,7 @@ function resetContentWatchSelection(){
 }
 
 // ══════════════════════════════════════════════════════════
-// ██ 웰니스 허브 — 이번 주 · 식단 · 식재료 · 몸 ██
+// ██ 웰니스 허브 — 이번 주 · 식단 · 식재료 · 신체 ██
 // ══════════════════════════════════════════════════════════
 // 표: body_records(측정, 날짜당 1행) · pantry_items(식재료·장보기, cid당 1행) · meal_entries.alcohol(끼니 음주)
 // 몸 탭 목표선: ai_cache 'body_goal' — {label,fat_pct,muscle,weight_lo,weight_hi,waist(인치)} (인바디가 갱신될 때 Claude가 고쳐 씀)
@@ -12890,7 +12890,7 @@ function resetContentWatchSelection(){
 function _wlOnDown(n){
   const ov=document.getElementById('wellness-ov');
   // 입력 중인 칸이 있으면 다시 그리지 않음(적던 값이 지워지지 않게)
-  if(ov.classList.contains('on')&&(_wlTab==='week'||_wlTab===n)&&!(document.activeElement&&ov.contains(document.activeElement)&&document.activeElement.tagName==='INPUT'))wlRender();
+  if(ov.classList.contains('on')&&(_wlTab==='week'||_wlTab===n)&&!_wlDrag&&!(document.activeElement&&ov.contains(document.activeElement)&&document.activeElement.tagName==='INPUT'))wlRender();
 }
 let _wlGoal=null;
 async function _wlLoadGoal(){
@@ -13008,7 +13008,7 @@ function _wlRemindHtml(compact){
   if(cur){
     if(compact)return '';
     const i=recs.indexOf(cur),txt=_wlChangeText(cur,recs[i-1]);
-    return `<div class="wl-remind done" onclick="wlTab('body')"><div class="ic"><i class="ti ti-scale"></i></div><div><b>${txt||`${_wlFmt(cur.weight)}kg`}</b><small>${fmtMd(cur.date_key)} 측정</small></div><span class="go">몸 탭</span></div>`;
+    return `<div class="wl-remind done" onclick="wlTab('body')"><div class="ic"><i class="ti ti-scale"></i></div><div><b>${txt||`${_wlFmt(cur.weight)}kg`}</b><small>${fmtMd(cur.date_key)} 측정</small></div><span class="go">신체 탭</span></div>`;
   }
   const last=recs.filter(r=>r.date_key<td).pop();
   const isMon=new Date().getDay()===1;
@@ -13051,28 +13051,49 @@ function renderWlWeek(){
 }
 
 // ── 식재료 ──
+// 칸마다 2열 타일. 재고는 먼저 먹기(prio) → 직접 정한 순서(sort) → 등록순, 소진은 맨 뒤에 흐리게.
+// 타일을 누르면 그 줄 아래에 동작 줄이 열림(수정을 누르면 같은 자리가 고치기 칸으로 바뀜). 칸 제목의 정렬 아이콘 → 그 칸만 순서 편집(끌어서 이동·불꽃으로 먼저 먹기).
 const WL_ZONES=[['fridge','냉장','ti-fridge'],['freezer','냉동','ti-snowflake'],['room','상온','ti-box']];
-let _wlPantryV='stock',_wlAddZone='fridge',_wlPanEdit=null;
-function wlPantryView(v){_wlPantryV=v;_wlPanEdit=null;renderWlPantry();}
-// 재료 이름을 누르면 그 줄이 고치기 칸으로 열림(이름·양·보관 위치, 삭제)
-function wlPanEdit(cid){_wlPanEdit=_wlPanEdit===cid?null:cid;renderWlPantry();const n=document.getElementById('wl-pe-name');if(n)n.focus();}
+let _wlPantryV='stock',_wlAddZone='fridge',_wlPanSel=null,_wlPanEdit=null,_wlPanOrd=null,_wlDrag=null;
+function wlPantryView(v){_wlPantryV=v;_wlPanSel=_wlPanEdit=_wlPanOrd=null;renderWlPantry();}
+function _wlPanSorted(list){
+  const idx=new Map(list.map((x,i)=>[x.cid,i]));
+  return [...list].sort((a,b)=>(b.prio?1:0)-(a.prio?1:0)||(a.sort??1e9)-(b.sort??1e9)||idx.get(a.cid)-idx.get(b.cid));
+}
+function wlPanSel(cid){
+  if(_wlPanOrd)return;
+  _wlPanEdit=null;_wlPanSel=_wlPanSel===cid?null:cid;renderWlPantry();
+}
+function wlPanEdit(cid){_wlPanSel=cid;_wlPanEdit=cid;renderWlPantry();const n=document.getElementById('wl-pe-name');if(n)n.focus();}
 function wlPanEditZone(z){document.querySelectorAll('#wl-pe-zones span').forEach(e=>e.classList.toggle('on',e.dataset.z===z));}
 function wlPanEditSave(cid){
   const name=(document.getElementById('wl-pe-name').value||'').trim();if(!name){showToast('이름을 적어 주세요');return;}
-  const z=document.querySelector('#wl-pe-zones span.on');
-  rowPut('pantry',cid,{name,qty:(document.getElementById('wl-pe-qty').value||'').trim()||null,zone:z?z.dataset.z:'fridge'});
-  _wlPanEdit=null;renderWlPantry();
+  const z=document.querySelector('#wl-pe-zones span.on'),x=rowFind('pantry',cid),nz=z?z.dataset.z:'fridge';
+  // 다른 칸으로 옮기면 그 칸의 순서는 새로 정함(맨 뒤)
+  rowPut('pantry',cid,Object.assign({name,qty:(document.getElementById('wl-pe-qty').value||'').trim()||null,zone:nz},x&&x.zone!==nz?{sort:null}:{}));
+  _wlPanEdit=_wlPanSel=null;renderWlPantry();
 }
 function wlPanEditDel(cid){
-  const x=rowGet('pantry').find(i=>i.cid===cid);
+  const x=rowFind('pantry',cid);
   if(!x||!confirm(`'${x.name}'을(를) 목록에서 지울까요?`))return;
-  _wlPanEdit=null;wlPantryAct(cid,'del');
+  _wlPanEdit=_wlPanSel=null;wlPantryAct(cid,'del');
 }
 function _wlPanEditRow(x){
   const q=v=>escapeAttr(v||'');
-  return `<div class="wl-it wl-pe"><div class="wl-pe-r"><input class="wl-in" id="wl-pe-name" type="text" autocomplete="off" value="${q(x.name)}"><input class="wl-in wl-pe-qty" id="wl-pe-qty" type="text" autocomplete="off" placeholder="양" value="${q(x.qty)}"></div><div class="wl-pe-r"><div class="wl-zchips" id="wl-pe-zones">${WL_ZONES.map(([z,l])=>`<span data-z="${z}" class="${x.zone===z?'on':''}" onclick="wlPanEditZone('${z}')">${l}</span>`).join('')}</div><span class="wl-mb" onclick="wlPanEditDel('${x.cid}')">삭제</span><span class="wl-mb g" onclick="wlPanEditSave('${x.cid}')">저장</span></div></div>`;
+  return `<div class="wl-pbar wl-pe"><div class="wl-pe-r"><input class="wl-in" id="wl-pe-name" type="text" autocomplete="off" value="${q(x.name)}"><input class="wl-in wl-pe-qty" id="wl-pe-qty" type="text" autocomplete="off" placeholder="양" value="${q(x.qty)}"></div><div class="wl-pe-r"><div class="wl-zchips" id="wl-pe-zones">${WL_ZONES.map(([z,l])=>`<span data-z="${z}" class="${x.zone===z?'on':''}" onclick="wlPanEditZone('${z}')">${l}</span>`).join('')}</div><span class="wl-mb" onclick="wlPanEditDel('${x.cid}')">삭제</span><span class="wl-mb g" onclick="wlPanEditSave('${x.cid}')">저장</span></div></div>`;
 }
-function wlAddZone(z){_wlAddZone=z;document.querySelectorAll('#wl-add-zones span').forEach(e=>e.classList.toggle('on',e.dataset.z===z));}
+function _wlPanBar(x){
+  if(x.cid===_wlPanEdit)return _wlPanEditRow(x);
+  const b=(t,act,cls,ic)=>`<span class="wl-mb${cls?' '+cls:''}" onclick="wlPantryAct('${x.cid}','${act}')">${ic?`<i class="ti ${ic}"></i>`:''}${t}</span>`;
+  const ed=`<span class="wl-mb" onclick="wlPanEdit('${x.cid}')"><i class="ti ti-pencil"></i>수정</span>`;
+  return `<div class="wl-pbar">${x.status==='out'?b('장보기 담기','buy','','ti-shopping-cart')+b('다시 채움','refill','g'):(x.prio?b('먼저 먹기 해제','prio','o','ti-flame'):b('먼저 먹기','prio','','ti-flame'))+b('소진','out')}${ed}</div>`;
+}
+// 상단 입력칸 옆 보관 위치 — 누를 때마다 냉장→냉동→상온
+function wlAddZone(){
+  const i=WL_ZONES.findIndex(z=>z[0]===_wlAddZone);_wlAddZone=WL_ZONES[(i+1)%WL_ZONES.length][0];
+  const b=document.getElementById('wl-add-zone');if(b)b.innerHTML=_wlZoneBtnHtml();
+}
+function _wlZoneBtnHtml(){const z=WL_ZONES.find(z=>z[0]===_wlAddZone)||WL_ZONES[0];return `<i class="ti ${z[2]}"></i>${z[1]}`;}
 // "두부 1모" → 이름 두부, 양 1모. 마지막 낱말에 숫자나 양 표현이 있을 때만 양으로 봄
 function _wlParseItem(t){
   t=(t||'').trim().replace(/\s+/g,' ');
@@ -13090,29 +13111,71 @@ function wlAddPantry(){
   const n=document.getElementById('wl-pan-inp');if(n)n.focus();
 }
 function wlPantryAct(cid,act){
-  const td=dateKey(new Date());
-  if(act==='out')rowPut('pantry',cid,{status:'out',last_used:td});
+  const td=dateKey(new Date()),x=rowFind('pantry',cid);
+  if(act==='out')rowPut('pantry',cid,{status:'out',last_used:td,prio:false});
   else if(act==='refill'||act==='bought')rowPut('pantry',cid,{status:'stock',last_bought:td});
-  else if(act==='buy')rowPut('pantry',cid,{status:'buy'});
+  else if(act==='buy')rowPut('pantry',cid,{status:'buy',prio:false});
+  else if(act==='prio')rowPut('pantry',cid,{prio:!(x&&x.prio)});
   else if(act==='del')rowDel('pantry',cid);
+  if(act!=='prio'||!_wlPanOrd)_wlPanSel=null;
+  renderWlPantry();
+}
+function wlPanOrder(z){_wlPanOrd=_wlPanOrd===z?null:z;_wlPanSel=_wlPanEdit=null;renderWlPantry();}
+// 순서 편집 — 타일을 끌면 손가락을 따라 떠다니고, 빈자리(점선)가 놓일 곳을 보여줌. 놓으면 그 칸 재고 전체의 sort를 0부터 다시 매김
+function _wlDragStart(ev,tile){
+  if(_wlDrag||ev.target.closest('.fb'))return;
+  ev.preventDefault();
+  const r=tile.getBoundingClientRect(),slot=document.createElement('div');
+  slot.className='wl-slot';tile.after(slot);
+  Object.assign(tile.style,{width:r.width+'px',left:r.left+'px',top:r.top+'px'});
+  tile.classList.add('drag');document.body.appendChild(tile); // 카드에 blur가 걸린 테마에서도 손가락 위치 그대로 뜨게 body로 옮겨 띄움
+  _wlDrag={tile,slot,dx:ev.clientX-r.left,dy:ev.clientY-r.top,grid:slot.parentNode,id:ev.pointerId};
+  document.addEventListener('pointermove',_wlDragMove,{passive:false});
+  document.addEventListener('pointerup',_wlDragEnd);document.addEventListener('pointercancel',_wlDragEnd);
+}
+function _wlDragMove(ev){
+  const d=_wlDrag;if(!d||ev.pointerId!==d.id)return;
+  ev.preventDefault();
+  d.tile.style.left=(ev.clientX-d.dx)+'px';d.tile.style.top=(ev.clientY-d.dy)+'px';
+  const t=document.elementFromPoint(ev.clientX,ev.clientY),o=t&&t.closest('.wl-tile.ord');
+  if(!o||o===d.tile||o.parentNode!==d.grid)return;
+  const kids=[...d.grid.children];
+  if(kids.indexOf(d.slot)<kids.indexOf(o))o.after(d.slot);else o.before(d.slot);
+}
+function _wlDragEnd(ev){
+  const d=_wlDrag;if(!d||ev.pointerId!==d.id)return;
+  document.removeEventListener('pointermove',_wlDragMove);
+  document.removeEventListener('pointerup',_wlDragEnd);document.removeEventListener('pointercancel',_wlDragEnd);
+  d.slot.replaceWith(d.tile);d.tile.classList.remove('drag');d.tile.removeAttribute('style');
+  _wlDrag=null;
+  const ids=[...d.grid.querySelectorAll('.wl-tile.ord')].map(e=>e.dataset.cid);
+  ids.forEach((cid,i)=>{const x=rowFind('pantry',cid);if(x&&x.sort!==i)rowPut('pantry',cid,{sort:i});});
   renderWlPantry();
 }
 function renderWlPantry(){
   const el=document.getElementById('wl-p-pantry');if(!el)return;
   const items=rowGet('pantry'),buys=items.filter(x=>x.status==='buy');
   const seg=`<div class="wl-seg"><span class="${_wlPantryV==='stock'?'on':''}" onclick="wlPantryView('stock')">재고</span><span class="${_wlPantryV==='buy'?'on':''}" onclick="wlPantryView('buy')">장보기${buys.length?` <b>${buys.length}</b>`:''}</span></div>`;
-  const zoneChips=`<div class="wl-zchips" id="wl-add-zones">${WL_ZONES.map(([z,l])=>`<span data-z="${z}" class="${_wlAddZone===z?'on':''}" onclick="wlAddZone('${z}')">${l}</span>`).join('')}</div>`;
-  const add=`<div class="wl-addrow">${zoneChips}<input class="wl-in" id="wl-pan-inp" type="text" autocomplete="off" placeholder="${_wlPantryV==='buy'?'살 것 추가':'재료 추가 (예: 두부 1모)'}" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();wlAddPantry();}"><span class="wl-plus" onclick="wlAddPantry()"><i class="ti ti-plus"></i></span></div>`;
+  const add=`<div class="wl-addrow"><span class="wl-zbtn" id="wl-add-zone" role="button" aria-label="보관 위치 바꾸기" onclick="wlAddZone()">${_wlZoneBtnHtml()}</span><input class="wl-in" id="wl-pan-inp" type="text" autocomplete="off" placeholder="${_wlPantryV==='buy'?'살 것 추가':'재료 추가 (예: 두부 1모)'}" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();wlAddPantry();}"><span class="wl-plus" onclick="wlAddPantry()"><i class="ti ti-plus"></i></span></div>`;
   const e=v=>escapeHtml(v||'');
   let body='';
   if(_wlPantryV==='stock'){
     WL_ZONES.forEach(([z,l,ic])=>{
       const inZ=items.filter(x=>x.zone===z&&x.status!=='buy');
-      const stock=inZ.filter(x=>x.status==='stock'),out=inZ.filter(x=>x.status==='out');
+      const stock=_wlPanSorted(inZ.filter(x=>x.status==='stock')),out=inZ.filter(x=>x.status==='out');
       if(!inZ.length)return;
-      body+=`<div class="slabel wl-sl"><span><i class="ti ${ic}"></i>${l}</span><em>${stock.length}</em></div><div class="card wl-list zone">`+
-        stock.map(x=>x.cid===_wlPanEdit?_wlPanEditRow(x):`<div class="wl-it"><span class="nm" onclick="wlPanEdit('${x.cid}')">${e(x.name)}</span><span class="q">${e(x.qty)}</span><span class="wl-mb" onclick="wlPantryAct('${x.cid}','out')">소진</span></div>`).join('')+
-        out.map(x=>x.cid===_wlPanEdit?_wlPanEditRow(x):`<div class="wl-it oos"><span class="nm" onclick="wlPanEdit('${x.cid}')">${e(x.name)}</span><span class="tagx">소진</span><span class="wl-mb" onclick="wlPantryAct('${x.cid}','buy')">장보기 담기</span><span class="wl-mb g" onclick="wlPantryAct('${x.cid}','refill')">다시 채움</span></div>`).join('')+'</div>';
+      const ord=_wlPanOrd===z;
+      const btn=ord?`<span class="wl-done" onclick="wlPanOrder('${z}')">완료</span>`:(stock.length>1?`<span class="wl-sortb" role="button" aria-label="순서 바꾸기" onclick="wlPanOrder('${z}')"><i class="ti ti-arrows-sort"></i></span>`:'');
+      let tiles;
+      if(ord){
+        tiles=stock.map(x=>`<div class="wl-tile ord${x.prio?' prio':''}" data-cid="${x.cid}" onpointerdown="_wlDragStart(event,this)"><i class="ti ti-grip-vertical gr"></i><span class="nm">${e(x.name)}</span><span class="fb${x.prio?' on':''}" role="button" aria-label="먼저 먹기" onclick="wlPantryAct('${x.cid}','prio')"><i class="ti ti-flame"></i></span></div>`);
+      } else {
+        const all=[...stock,...out];
+        tiles=all.map(x=>`<div class="wl-tile${x.prio?' prio':''}${x.status==='out'?' oos':''}${x.cid===_wlPanSel?' sel':''}" onclick="wlPanSel('${x.cid}')">${x.prio?'<i class="ti ti-flame fl"></i>':''}<span class="nm">${e(x.name)}</span>${x.status==='out'?'<span class="tagx">소진</span>':x.qty?`<span class="q">${e(x.qty)}</span>`:''}</div>`);
+        const si=all.findIndex(x=>x.cid===_wlPanSel);
+        if(si>=0)tiles.splice(Math.min(si|1,all.length-1)+1,0,_wlPanBar(all[si]));
+      }
+      body+=`<div class="slabel wl-sl"><span><i class="ti ${ic}"></i>${l}</span><em>${stock.length}${btn}</em></div><div class="card wl-list zone${ord?' ord':''}${_wlPanOrd&&!ord?' wl-dim':''}" onscroll="this.classList.toggle('more',this.scrollTop+this.clientHeight<this.scrollHeight-4)"><div class="wl-grid">${tiles.join('')}</div></div>`;
     });
     if(!body)body='<div class="card wl-empty">아직 등록한 재료가 없어요</div>';
   } else {
@@ -13120,11 +13183,15 @@ function renderWlPantry(){
       :'<div class="card wl-empty">장보기 목록이 비어 있어요</div>');
   }
   el.innerHTML=seg+add+body;
-  // 칸마다 여섯 줄까지 보이고 나머지는 칸 안에서 넘김
-  if(el.offsetParent)el.querySelectorAll('.wl-list.zone').forEach(c=>{const r=c.querySelectorAll('.wl-it');c.style.maxHeight=r.length>6?(r[6].offsetTop-1)+'px':'';});
+  // 칸마다 여섯 줄(12개)까지 보이고 나머지는 칸 안에서 넘김 — 넘치면 아래쪽이 흐려짐. 순서 편집 중인 칸은 전부 펼침
+  if(el.offsetParent)el.querySelectorAll('.wl-list.zone:not(.ord)').forEach(c=>{
+    const t=c.querySelectorAll('.wl-tile');
+    c.style.maxHeight=t.length>12?(t[12].offsetTop-2)+'px':'';
+    c.classList.toggle('more',t.length>12);
+  });
 }
 
-// ── 몸 ──
+// ── 신체 ──
 // 입력 칸은 날짜 하나를 다룸(_wlFormDk). 그 날짜에 기록이 있으면 수정·삭제, 없으면 새 기록 — 빈 칸에는 직전 값이 흐리게 보임(저장되지 않음).
 let _wlFormDk=null,_wlChart='comp',_wlBodyMeals=null;
 const WL_BODY_FIELDS=[['weight','체중','kg'],['fat_pct','체지방률','%'],['fat_kg','체지방량','kg'],['muscle','골격근량','kg'],['waist','허리둘레','in']];
