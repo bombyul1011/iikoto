@@ -2,6 +2,19 @@
 // iikoto 아카이브앱 — 기록을 모아 보는 읽기 전용 대시보드(iPad·PC 가로 우선, 세로·모바일 화면도 지원)
 // - 기록 입력 기능 없음(설정의 앱 키 입력만). iikoto 본 Supabase 프로젝트를 그대로 읽기만 함.
 // - 유지보수: 주요 기능 변경 시 수동으로 반영(자동 동기화 없음)
+//
+// 파일 순서(목차) — 찾을 땐 아래 구역 이름으로 검색
+//   1. 서버 조회(supaFetch·supaFetchAll·앱 키) · 날짜 유틸 · 습관/수면/콘텐츠 공용 계산
+//   2. 사이드바 · 탭 전환 · 플로팅 메뉴 · 미니 캘린더 · 인사배너
+//   3. 오늘탭 공용 유틸(정렬·사진 뷰어·메모 검색·콘텐츠 로그·리듬 합성)
+//   4. 주간탭
+//   5. 몸 · 식사 공용(월간 카드·연간 서브탭)
+//   6. 월간탭(콘텐츠 타임라인·아카이브·감상 달력)
+//   7. 설정탭 · 리포트탭(월간종합·주간 리뷰) · 초기화
+//   8. 월간리포트 전체 페이지
+//   9. 스와이프 이동 · 코멘트 모아보기
+//  10. 연간탭(한눈에·습관·리듬·수면·콘텐츠·기록·몸·식사)
+//  11. 오늘탭(타임라인)
 // ══════════════════════════════════════════════════════════
 
 const SUPA_URL='https://vqvpzrxmtpryzhontlxc.supabase.co';
@@ -42,16 +55,51 @@ async function _loadAppKeyStatus(){
 async function supaFetch(path){
   try{
     const res=await fetch(SUPA_URL+'/rest/v1/'+path,{headers:supaHeaders()});
-    if(!res.ok)return null;
+    if(!res.ok){_noteFetchFail();return null;}
     return await res.json();
-  }catch(e){return null;}
+  }catch(e){_noteFetchFail();return null;}
+}
+// 조회 실패 알림 — 실패한 조회는 null이 되고 화면에선 빈 값(0·기록 없음)처럼 보이므로, '기록이 없는 것'과
+// 구분되도록 상단에 작은 알림을 띄움. [다시 불러오기]는 지금 보던 화면만 다시 조회.
+let _fetchFailTimer=null;
+function _noteFetchFail(){
+  clearTimeout(_fetchFailTimer);
+  _fetchFailTimer=setTimeout(()=>{ // 한 화면의 여러 조회가 한꺼번에 실패해도 알림은 하나만
+    let el=document.getElementById('fetch-fail');
+    if(!el){
+      el=document.createElement('div');el.id='fetch-fail';el.className='fetch-fail';
+      el.innerHTML='<i class="ti ti-cloud-off" aria-hidden="true"></i><span>일부 기록을 불러오지 못했어요</span><b onclick="retryFetchFail()">다시 불러오기</b><i class="ti ti-x close" onclick="this.parentElement.remove()" aria-hidden="true"></i>';
+      document.body.appendChild(el);
+    }
+  },150);
+}
+function retryFetchFail(){
+  const el=document.getElementById('fetch-fail');if(el)el.remove();
+  if(_currentTab==='today')loadTimelineTab();
+  else if(_currentTab==='monthly-report')loadMonthlyReportPage();
+  else switchTab(_currentTab);
+}
+// 서버는 한 번에 최대 SUPA_PAGE줄까지만 보냄(Supabase 기본 상한) — 1년치처럼 넘을 수 있는 조회는 이걸로 끝까지 나눠 받음.
+// 줄 순서가 페이지마다 흔들리지 않게 정렬 끝에 id를 붙임(정렬이 없으면 id 순). 중간에 실패하면 null(=조회 실패).
+const SUPA_PAGE=1000;
+async function supaFetchAll(path){
+  let p=path;
+  if(/[?&]order=/.test(p))p=p.replace(/([?&]order=[^&]*)/,(m)=>/(^|[=,])id\./.test(m)?m:m+',id.asc');
+  else p+=(p.includes('?')?'&':'?')+'order=id.asc';
+  const out=[];
+  for(let off=0;;off+=SUPA_PAGE){
+    const rows=await supaFetch(`${p}&limit=${SUPA_PAGE}&offset=${off}`);
+    if(rows==null)return null;
+    out.push(...rows);
+    if(rows.length<SUPA_PAGE)return out;
+  }
 }
 
 // ── 날짜 유틸 (iikoto와 동일 규칙) ──
 function pad(n){return String(n).padStart(2,'0');}
 // 연속일정(오프 포함) 시작일을 거슬러 찾는 최대 일수 — 본앱 app.js의 MULTIDAY_LOOKBACK_DAYS와 같은 값으로 유지(이보다 긴 일정의 뒷부분은 인식되지 않음).
 const MULTIDAY_LOOKBACK_DAYS=45;
-// [2026-09-25] 오프 기간(is_vacation=true인 연속일정) — 본앱 isVacationDate와 동일 개념을 읽기 전용 구조에 맞게 이식.
+// 오프 기간(is_vacation=true인 연속일정) — 본앱 isVacationDate와 동일 개념을 읽기 전용 구조에 맞게 이식.
 // 본앱은 로컬 캐시를 순회하지만, 아카이브는 서버 쿼리 기반이라 "그 탭이 보는 날짜 범위" 하나로 한 번만 조회해
 // 결과 배열(vacationRanges)을 각 통계 함수가 인자로 받아 판정하는 방식으로 통일(_isHabitActiveOn과 동일 패턴).
 // startDk~endDk 범위와 겹치는 연속일정만 가져오면 되므로, 시작일이 (endDk 이전)이고 종료일이 (startDk 이후)인 것만 필터.
@@ -67,7 +115,7 @@ async function fetchVacationRanges(startDk,endDk){
 function _isVacationOn(dk,vacationRanges){
   return (vacationRanges||[]).some(v=>dk>=v.start&&dk<=v.end);
 }
-// [2026-09-06] 본앱이 습관 카탈로그 체계로 개편되며(운동/독서/일기/정리/케어/아침기상/영양제, 고유 id 부여),
+// 본앱이 습관 카탈로그 체계로 개편되며(운동/독서/일기/정리/케어/아침기상/영양제, 고유 id 부여),
 // habit_checks.habit_name 컬럼의 실제 저장값이 한글 이름("운동")에서 카탈로그 id("exercise")로 전면 교체됨.
 // habits 테이블의 name 컬럼 자체는 그대로 한글이라, "habits.name === habit_checks.habit_name"로 비교하던
 // 기존 방식은 더 이상 매칭되지 않음(항상 false) — 반드시 이 헬퍼로 h.habit_id 우선, 없으면 h.name으로 비교.
@@ -93,18 +141,18 @@ function _isHabitCurrentlyOn(h){
   const last=p[p.length-1];
   return !!last&&!last.end;
 }
-// [2026-09-06] 본앱과 동일한 "활성 기간만 정확히 표시" 원칙 — periods 배열 중 dk가 포함되는 구간이
+// 본앱과 동일한 "활성 기간만 정확히 표시" 원칙 — periods 배열 중 dk가 포함되는 구간이
 // 하나라도 있으면 활성. 온오프를 여러 번 반복해도 각 구간이 독립적으로 판정되므로 정확함.
 // periods가 비어 있는 습관(구간 이력 도입 이전부터 있던 데이터)은 항상 활성으로 간주.
 function _isHabitActiveOn(h,dk){
   const periods=_habitPeriods(h);
   if(!periods.length)return true;
-  // [2026-09-06 경계 수정] 본앱과 동일 — end는 "비활성화 당일"이 저장되므로 그 날부터는 비활성(dk<p.end).
+  // 본앱과 동일 — end는 "비활성화 당일"이 저장되므로 그 날부터는 비활성(dk<p.end).
   return periods.some(p=>(!p.start||dk>=p.start)&&(!p.end||dk<p.end));
 }
-// [2026-09-06] 습관 달성률 분모 계산 — "습관 개수 × 기간 일수" 대신, 그 기간 동안 각 습관이
+// 습관 달성률 분모 계산 — "습관 개수 × 기간 일수" 대신, 그 기간 동안 각 습관이
 // 실제로 활성이었던 일수만 합산. 월 중간에 습관을 켜거나 archive해도 달성률이 왜곡되지 않음.
-// [2026-09-25] vacationRanges(선택): 넘기면 오프 기간에 해당하는 날짜를 분모에서 제외(본앱 isVacationDate와 동일 원칙).
+// vacationRanges(선택): 넘기면 오프 기간에 해당하는 날짜를 분모에서 제외(본앱 isVacationDate와 동일 원칙).
 // 넘기지 않으면(undefined) 기존과 완전히 동일하게 동작 — 오프 대응이 필요 없는 호출부는 그대로 둬도 안전함.
 function _activeHabitDayCount(habits,startDk,endDk,vacationRanges){
   let total=0;
@@ -119,14 +167,14 @@ function _activeHabitDayCount(habits,startDk,endDk,vacationRanges){
 }
 // 습관 목록에서 "특정 날짜(dk) 기준으로 활성"인 것만 걸러냄 — 현재 시점 기준과 달리
 // 아직 시작 전(미래 예정)이거나 그 날짜 이후 archive된 습관까지 날짜별로 정확히 구분함.
-// 오늘탭 습관배너(renderTimelineHabitBanner)와 사이드바 오늘진행률(renderSideProgress)이 공유(2026-09-06).
+// 오늘탭 습관배너(renderTimelineHabitBanner)와 사이드바 오늘진행률(renderSideProgress)이 공유.
 function _getHabitsActiveOnDate(habits,dk){
   return (habits||[]).filter(h=>_isHabitActiveOn(h,dk));
 }
 // 습관 목록에서 "기간(startDk~endDk) 안에 하루라도 활성이었던" 것만 걸러냄 — 주간/월간 카드처럼
 // "그 기간을 보고 있을 때 표시할 행/카드 목록"을 정할 때 사용. 현재 시점(archive 여부) 대신 그 기간
 // 자체의 실제 상태를 기준으로 하므로, 과거/미래 기간으로 이동해도 그 시점 기준 정확한 습관만 표시됨
-// (renderWeekHabitMatrix, renderMonthHabits가 공유, 2026-09-06).
+// (renderWeekHabitMatrix, renderMonthHabits가 공유).
 function _getHabitsActiveInRange(habits,startDk,endDk){
   return (habits||[]).filter(h=>{
     for(let d=new Date(startDk+'T00:00:00'),end=new Date(endDk+'T00:00:00');d<=end;d.setDate(d.getDate()+1)){
@@ -147,7 +195,7 @@ function renderStarDisplayHtml(stars,sizeClass){
   return [1,2,3,4,5].map(n=>`<i class="ti ${_starIconClass(stars,n)}${cls}" aria-hidden="true"></i>`).join('');
 }
 function dateKey(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;}
-// 일정 카테고리 — 본앱 EVENT_CATS와 동일(라벨/아이콘/색), 오늘탭 일정 목록 아이콘 표시용(2026-09-25).
+// 일정 카테고리 — 본앱 EVENT_CATS와 동일(라벨/아이콘/색), 오늘탭 일정 목록 아이콘 표시용.
 const EVENT_CATS={
   schedule:{label:'약속',textColor:'var(--ev-schedule-text)',bg:'var(--ev-schedule-bg)',icon:'ti-confetti'},
   personal:{label:'개인',textColor:'var(--ev-personal-text)',bg:'var(--ev-personal-bg)',icon:'ti-plant'},
@@ -174,9 +222,11 @@ function toDawnAdjustedMin(min,cutoffMin){
   return min<c?min+1440:min;
 }
 // 취침시각 → 평균·규칙성 계산용 분값. 정오(12:00) 이전 취침은 전날 밤에 이어진 것으로 보고 +1440 —
-// 본앱 sleepStatsOf(SLEEP_CUTOFF_MIN)와 같은 기준(2026-12-07 통일, 예전엔 22시 기준이라 21시대 취침이 하루 밀렸음).
+// 본앱 sleepStatsOf(SLEEP_CUTOFF_MIN)와 같은 기준(예전엔 22시 기준이라 21시대 취침이 하루 밀렸음).
 const SLEEP_BED_CUTOFF_MIN=12*60;
 function _bedAdjMin(t){return toDawnAdjustedMin(_dawnTimeToMin(t),SLEEP_BED_CUTOFF_MIN);}
+// 분 → 'HH:MM' — 반올림·음수·1440 넘는 값(자정 넘김 보정값)까지 정규화해서 평균값 표시 등에 안전하게 사용
+function _minToHHMM(min){const m=Math.round(((min%1440)+1440)%1440);return pad(Math.floor(m/60))+':'+pad(m%60);}
 function toSortKey(t){
   if(!t)return 9999;
   const min=_dawnTimeToMin(t);
@@ -185,6 +235,8 @@ function toSortKey(t){
 }
 function weekKeyOf(d){const m=new Date(d);m.setDate(d.getDate()-((d.getDay()+6)%7));return dateKey(m);}
 function monthKeyOf(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}`;}
+// 달 단위 이동 — 그 달 1일로 맞춘 뒤 이동해 말일 넘침(1/31 +1달 → 3/3)을 막음. 달만 쓰는 화면(미니캘린더·감상 달력·리포트 월)용
+function shiftMonthStart(d,delta){return new Date(d.getFullYear(),d.getMonth()+delta,1);}
 // 주(월~일)의 소속 월 — 본앱(iikoto)과 동일하게 ISO 8601 방식: 그 주의 목요일이 속한 달을 그 주의 소속 월로 본다.
 // 8/31~9/6 같은 월 경계 주는 월요일이 8월이어도 목요일(9/3)이 9월이라 9월 소속으로 계산.
 // baseDate로 아무 날짜나 넘겨도 됨(주 안의 어느 요일이든 같은 결과) — 내부에서 그 주의 월요일을 구하고 +3일로 목요일을 잡음.
@@ -227,7 +279,7 @@ function avgSleepHoursFromRows(sleepRows){
   return sleepCnt>0?(sleepMin/sleepCnt/60).toFixed(1):'-';
 }
 
-// 목표 수면시간(2026-08-22 확정, 고정값) — 관련 통계(부족/초과, 달성률 등) 전부 이 상수 기준.
+// 목표 수면시간(고정값) — 관련 통계(부족/초과, 달성률 등) 전부 이 상수 기준.
 const SLEEP_GOAL_MIN=7*60+30; // 7시간 30분
 
 // 표준편차(분) 계산 — 취침/기상 규칙성 점수용 공통 유틸
@@ -238,7 +290,7 @@ function _stdDevMin(valuesMin){
   const variance=valid.reduce((a,b)=>a+Math.pow(b-mean,2),0)/valid.length;
   return Math.sqrt(variance);
 }
-// 수면 규칙성 점수(2026-08-22 확정): 취침/기상 각각의 표준편차(분) 평균을 100점 만점으로 환산.
+// 수면 규칙성 점수: 취침/기상 각각의 표준편차(분) 평균을 100점 만점으로 환산.
 // 편차 0분=100점, 계수 1.2 적용(편차 30분≈64점, 60분≈28점, 83분 이상=0점).
 // sleepTimes/wakeTimes는 이미 _dawnTimeToMin(취침은 toDawnAdjustedMin 22시컷 보정)된 분단위 배열이어야 함.
 function calcSleepRegularity(sleepTimesMin,wakeTimesMin){
@@ -265,12 +317,10 @@ function countContentsCompletedInRange(contents,startDk,endDk){
   }).length;
 }
 
-// 주간탭/월간탭 공통 미니 통계바(메모/완료투두/습관%/콘텐츠완결/평균수면) — habitDenominator만 다름(주간:7, 월간:daysInMonth)
-// [2026-09-06] habitDenominator의 의미를 "일수"에서 "활성 습관-일수 총합"(_activeHabitDayCount)으로 변경.
-// 이전엔 habitCount*habitDenominator로 분모를 만들었으나, 이러면 archive/월중 신규습관을 반영 못 함 —
-// 이제 호출부가 이미 정확한 분모를 계산해 넘기므로 여기선 곱셈 없이 그대로 사용.
-// 주간탭/월간탭 공통 미니 통계바(메모/완료투두/습관%/콘텐츠완결/평균수면) — renderWeekDelta와 동일 원칙:
+// 주간탭(지난주 대비)·월간탭(전월 대비) 공통 미니 통계바(메모/완료투두/습관%/콘텐츠완결/평균수면).
+// 호출부가 두 기간을 '오늘 요일·날짜까지'로 같은 길이로 잘라 넘김(진행 중인 주·달이 항상 마이너스로 보이는 왜곡 방지).
 // cur/prev 각각 {memos,todos,sleepRows,contents,habits,checks,startDk,endDk,vacationRanges}를 받아 증감 화살표까지 표시.
+// 습관% 분모는 기간 안 실제 활성 습관-일수 합(_activeHabitDayCount, 오프 날 제외).
 // habits는 cur에만 필요(활성습관 분모 계산용, prev 습관율은 cur.habits 기준으로 prev 기간만 다시 판정).
 // vacationRanges는 각 기간(cur/prev)마다 다를 수 있어 각자 따로 받음(없으면 오프 필터 없이 기존과 동일 동작).
 function renderStatBar(elId,cur,prev){
@@ -332,7 +382,7 @@ function _avgSleepScoreOf(rows){
   return scored.length?Math.round(scored.reduce((a,r)=>a+r.score,0)/scored.length):null;
 }
 // sleep rows 배열 하나에서 평균 수면시간/평균 컨디션/규칙성을 한 번에 계산 — 주간(renderWeekSleepReport)과
-// 월간(renderMrpSleep) 리포트에 거의 동일한 로직이 각각 중복돼 있던 것을 통합(2026-08-22).
+// 월간(renderMrpSleep) 리포트에 거의 동일한 로직이 각각 중복돼 있던 것을 통합.
 // validRows: sleep_time/wake_time이 있는 유효 기록만 걸러서 넘겨야 함(호출부에서 필터링).
 function _sleepStatsOf(validRows){
   if(!validRows.length)return {avgMin:null,avgScore:null,reg:null,validCount:0};
@@ -380,55 +430,11 @@ function toggleSidebar(){
   const collapsed=side.classList.toggle('collapsed');
   btn.classList.toggle('collapsed',collapsed);
   try{localStorage.setItem(SIDEBAR_COLLAPSE_KEY,collapsed?'1':'0');}catch(e){}
-  // 타임라인탭은 사이드바 펼침 여부에 따라 좌우반반/세로스택 레이아웃이 바뀌므로(CSS) 트랙도 재계산.
+  // 오늘탭(타임라인)은 사이드바 펼침 여부에 따라 좌우반반/세로스택 레이아웃이 바뀌므로(CSS) 트랙도 재계산.
   // CSS 트랜지션(.32s)이 끝난 뒤 실제 폭이 안정된 시점에 측정해야 정확함.
-  if(_currentTab==='timeline')setTimeout(loadTimelineTab,340);
+  // (탭 이름이 'timeline'→'today'로 바뀐 뒤 이 조건이 옛 이름으로 남아 재계산이 안 되던 것 수정)
+  if(_currentTab==='today')setTimeout(loadTimelineTab,340);
 }
-// ══════════════════════════════════════════════════════════
-// top-row(감상 달력 / 콘텐츠 모아보기) 높이 동기화
-// ──────────────────────────────────────────────────────────
-// 과거 시도 1(JS로 매번 측정+고정)과 시도 2(CSS grid align-items:stretch에 위임)가
-// 번갈아 재발했던 이유:
-//   - CSS stretch만으로는 "감상 달력 높이에 맞춰 콘텐츠 모아보기를 자르고 스크롤"이 불가능함.
-//     stretch는 두 칸을 "더 큰 쪽" 기준으로 서로 늘릴 뿐, 어느 한쪽에 상한을 주지 못한다.
-//     콘텐츠 모아보기는 항목 수가 달마다 달라 원래도 감상 달력보다 쉽게 길어지므로,
-//     stretch 하에서는 감상 달력이 오히려 콘텐츠 쪽 길이를 따라가며 "무한정 길어짐" 현상으로 보였음.
-//   - 예전 JS 동기화는 사이드바 접기/펼치기 트랜지션(0.32s) 중 한 번만 측정해서 반영이 어긋났음.
-// 이번 구현은 ResizeObserver로 wcal-card의 실제 렌더 높이를 프레임 단위로 계속 관찰하다가
-// 바뀔 때마다 cgrid-card 높이에 그대로 반영한다 — 사이드바 트랜지션 중에도, 폰트 크기 변경으로
-// 주차 행 수가 바뀌어도, 달이 바뀌어 주차 수(4~6주)가 바뀌어도 항상 자동으로 따라간다.
-// 모바일(≤760px)에서는 .top-row가 1열 스택으로 바뀌어 높이를 맞출 필요가 없으므로 개입하지 않는다.
-let _cgridHeightRO=null;
-function syncCgridHeightToWcal(){
-  const wcal=document.querySelector('.wcal-card');
-  const cgrid=document.querySelector('.cgrid-card');
-  if(!wcal||!cgrid)return;
-  const isDesktop=window.matchMedia('(min-width:761px)').matches;
-  if(!isDesktop){
-    cgrid.style.height='';
-    return;
-  }
-  const h=wcal.getBoundingClientRect().height;
-  if(h>0)cgrid.style.height=h+'px';
-}
-function initCgridHeightSync(){
-  const wcal=document.querySelector('.wcal-card');
-  if(!wcal)return;
-  if(_cgridHeightRO)_cgridHeightRO.disconnect();
-  _cgridHeightRO=new ResizeObserver(()=>syncCgridHeightToWcal());
-  _cgridHeightRO.observe(wcal);
-  // ResizeObserver 자체가 wcal-card 폭이 바뀌는 매 프레임마다(aspect-ratio로 셀이 커지고 작아지는
-  // 진행 과정 포함) 콜백을 태우므로 트랜지션 도중에도 이미 실시간으로 계속 따라간다.
-  // transitionend는 트랜지션이 끝난 마지막 프레임까지 오차 없이 딱 맞추기 위한 보정용 안전망일 뿐.
-  const side=document.getElementById('side');
-  if(side){
-    side.addEventListener('transitionend',(e)=>{
-      if(e.propertyName==='width')syncCgridHeightToWcal();
-    });
-  }
-  syncCgridHeightToWcal();
-}
-window.addEventListener('resize',()=>{if(_cgridHeightRO)syncCgridHeightToWcal();});
 
 
 // 라이트/글라스 두 테마만 지원 — 본앱(index.html)의 data-theme 토글을 최소 구성으로 이식.
@@ -483,10 +489,10 @@ function switchTab(tab){
   // 오늘탭으로 돌아올 때는 논리적 오늘 날짜로 재설정(04시 이전엔 자정을 넘겨도 전날 유지)
   if(tab==='today'){_selectedDate=logicalTodayDate();loadTimelineTab();}
   else if(tab==='week'){
-    // 주간탭은 카드 수가 많아 loadWeekTab() 완료(=innerHTML 삽입) 시점에도 사진/책표지 등 <img>가
+    // 주간탭은 카드 수가 많아 loadWeekTab 완료(=innerHTML 삽입) 시점에도 사진/책표지 등 <img>가
     // 아직 로딩 중이라, 그 로드가 끝나며 요소 높이가 늘어나 scrollTop=0 보정 이후에도 스크롤이 다시 밀리는
     // 현상이 있었다(2026-09-06 1차 보정으론 불충분). tab-week 안의 모든 img가 로드/에러로 완전히 끝날
-    // 때까지 기다린 뒤 마지막으로 한 번 더 보정한다(2026-09-07).
+    // 때까지 기다린 뒤 마지막으로 한 번 더 보정한다.
     loadWeekTab().then(()=>{
       const weekEl=document.getElementById('tab-week');
       weekEl.scrollTop=0;
@@ -505,7 +511,7 @@ function switchTab(tab){
       });
     }).catch(()=>{});
   }
-  else if(tab==='month'){loadMonthTab();initCgridHeightSync();}
+  else if(tab==='month'){loadMonthTab();}
   else if(tab==='reports'){resetReportsView();loadReportsTab();}
   else if(tab==='yearly')loadYearlyTab();
   else if(tab==='settings'){_loadClaudeKeyStatus();_loadAppKeyStatus();}
@@ -627,7 +633,7 @@ function closeFloatMenu(){
     if(el&&el.dataset.tab)switchTab(el.dataset.tab);
   });
 
-  // [2026-09-06] PC(마우스+hover 지원 환경) 전용 — 아이패드/터치에선 펼치기 클릭 한 번이 부담 없지만,
+  // PC(마우스+hover 지원 환경) 전용 — 아이패드/터치에선 펼치기 클릭 한 번이 부담 없지만,
   // PC에서는 "펼치기 클릭 → 탭 클릭" 2단계가 번거롭다는 피드백에 따라, 마우스를 올리기만 해도
   // 클릭 없이 자동으로 펼쳐지도록 함. 터치 기기는 hover 개념이 없어 이 로직이 아예 걸리지 않으므로
   // 기존 롱프레스/탭 제스처는 그대로 유지됨(서로 다른 입력 방식이라 충돌하지 않음).
@@ -711,7 +717,7 @@ function toggleSideCalExpand(){
   renderMiniCal();
 }
 function sideCalShift(delta){
-  _sideCalDate.setMonth(_sideCalDate.getMonth()+delta);
+  _sideCalDate=shiftMonthStart(_sideCalDate,delta);
   renderMiniCal();
 }
 // 세로(모바일) 전용 — 상단 스트립엔 요일/주간 한 줄만 보이므로, 월 라벨·월간 그리드를
@@ -741,7 +747,7 @@ function selectDate(dk){
 // ── 사이드바 인사배너 (본앱 홈탭 인사카드 이식) ──
 // 태블릿엔 Claude API 키가 없으므로 생성은 하지 않고, 모바일이 생성해 ai_cache에 저장한 문구를 조회만 함.
 // 본앱 getHomeTimeSlot과 동일한 7분류 → 5개 섹션(morning/day/afternoon/night/dawn) 매핑.
-// day(12-16시, 오후1)는 "해 떠있는 낮"으로 afternoon(16-19시, 오후2, 저물녘)과 톤을 구분(2026-08-22 확정).
+// day(12-16시, 오후1)는 "해 떠있는 낮"으로 afternoon(16-19시, 오후2, 저물녘)과 톤을 구분.
 function getHomeTimeSlot(){
   const h=new Date().getHours();
   if(h<4)return 'dawn';
@@ -962,7 +968,7 @@ async function renderTodayMemos(dk,contents,finalReviews){
       contentNotes.push({memo_time:n.time||'',text:n.text,isContentNote:true,contentTitle:c.title||n.title||'',contentCat:c.content_cat,contentPoster:c.poster||null});
     });
   });
-  // 완결 총평(review) — 본앱 getContentMemoItemsForDate와 동일하게 감상메모와 함께 통합 표시(음악 제외는 조회 시점에 이미 필터링됨, 2026-09-25).
+  // 완결 총평(review) — 본앱 getContentMemoItemsForDate와 동일하게 감상메모와 함께 통합 표시(음악 제외는 조회 시점에 이미 필터링됨).
   (finalReviews||[]).forEach(c=>{
     if(!c.review)return;
     contentNotes.push({memo_time:c.review_saved_time||'',text:c.review,isContentNote:true,contentTitle:c.title||'',contentCat:c.content_cat,contentPoster:c.poster||null});
@@ -1048,8 +1054,8 @@ function _tlMealFlagTags(f){
 
 // habit_checks를 "날짜+습관명" 조합 기준으로 중복 제거해서 세는 통합 헬퍼.
 // 네트워크 재시도나 동시 클릭 등으로 실수로 중복 삽입되면 length 기준 집계는 100%를 넘는 왜곡된 비율을 만들 수 있어
-// 모든 습관 카운트 계산을 이 고유매칭 방식으로 통일함(2026-08-22, 봄이님 결정).
-// [2026-09-25] vacationRanges(선택): 넘기면 오프 기간의 체크는 카운트에서 제외(본앱과 동일 원칙 — 체크 기록 자체는
+// 모든 습관 카운트 계산을 이 고유매칭 방식으로 통일함(봄이님 결정).
+// vacationRanges(선택): 넘기면 오프 기간의 체크는 카운트에서 제외(본앱과 동일 원칙 — 체크 기록 자체는
 // 서버에 그대로 남아있고, 여기서는 통계 집계에서만 뺌). 넘기지 않으면 기존과 동일하게 전부 카운트.
 function _uniqueHabitCheckCount(checks,vacationRanges){
   const filtered=vacationRanges?(checks||[]).filter(c=>!_isVacationOn(c.date_key,vacationRanges)):(checks||[]);
@@ -1083,7 +1089,7 @@ function _contentsByCidMap(contents){
 }
 // rhythm_blocks(cat='enjoy')에서 "dk+cid" 기준 감상 세션(시작~끝 시각, 총분)을 뽑는 공용 헬퍼.
 // 본앱 renderWatchCalDetail의 sessionRanges/totalMin 로직과 동일 규칙 — 콘텐츠 모아보기 상세(_cgridDetailHtml)와
-// 로그 모아보기(_chCollectNoteSource) 양쪽에서 공용으로 사용(2026-09-12, 중복 제거 통합).
+// 로그 모아보기(_chCollectNoteSource) 양쪽에서 공용으로 사용(중복 제거 통합).
 // 반환: {byKey:{'{dk}|{cid}':{ranges:[{start,end}],totalMin}}, noCid:[{dk,cat,title,ranges,totalMin}]}
 // noCid는 content_cid 없이 텍스트로만 남은 구버전 리듬블록(수동추가분 등) — cid 매칭 실패해도 시간은 표시되어야 함.
 // 2026-09-13: 한때 content_cid 없는 블록을 제목으로 역매칭하는 폴백을 넣었었으나, 본앱 등록 구조 수정으로
@@ -1132,7 +1138,7 @@ function _sessionRangesText(sess){
 // cidContents: 조회 대상 cid를 뽑아낼 콘텐츠 배열(화면 필터링된 목록이어도 됨 — 이 목록의 client_id들만 조회).
 // matchContents: cid→콘텐츠 매칭(카테고리 판정 등)에 쓸 원본 배열. 화면 필터링 이전의 전체 목록을 넘길 것 —
 //   필터링된 목록만 넘기면 지난달 등록돼 이번달까지 진행중인 콘텐츠가 매칭 실패하는 문제가 재발함
-//   (2026-09-12, 골드 선셋 사례). 생략 시 cidContents로 폴백.
+//   (골드 선셋 사례). 생략 시 cidContents로 폴백.
 // 반환: {logsByCid:{cid:[content_daily_log row,...]}, sessByDkCid:{'{dk}|{cid}':{ranges,totalMin}}, sessNoCid:[...]}
 async function _loadContentLogsAndSessions(cidContents,rangeMode,startDk,endDk,matchContents){
   const cids=[...new Set((cidContents||[]).map(c=>c.client_id).filter(Boolean))];
@@ -1170,7 +1176,7 @@ async function _loadContentLogsAndSessions(cidContents,rangeMode,startDk,endDk,m
 }
 // rhythm_blocks에서 start_time/end_time을 분 단위로 파싱해 카테고리별로 합산(자정 넘김 자동 보정) — 공통 헬퍼.
 // 기존에 renderWeekRhythmFlow/renderMrpTrajectory/renderMrpMilestones 세 곳에 거의 동일한 로직이 각각
-// 로컬 함수로 중복 정의돼 있던 것을 하나로 통합함(2026-08-22). renderMrpRhythm은 카테고리별 dayCount(일평균 분모)까지
+// 로컬 함수로 중복 정의돼 있던 것을 하나로 통합함. renderMrpRhythm은 카테고리별 dayCount(일평균 분모)까지
 // 추가로 계산하는 별도 요구사항이 있어 이 헬퍼로 흡수하지 않고 그대로 둠.
 // days를 주면 그 날짜(date_key)들만 필터링, 생략하면 전달된 blocks 전체를 사용.
 function _rhythmDurByCat(rblocks,days){
@@ -1189,7 +1195,7 @@ function _rhythmDurByCat(rblocks,days){
 // _rhythmDurByCat + 카테고리별 실제 발생일수(dayCount) — renderMrpRhythm(월간리포트)과 동일 기준.
 // 카테고리 일평균의 분모는 전체 기록일수가 아니라 "그 카테고리가 실제로 기록된 날짜 수"여야 함
 // (외출이 한 달 중 3일만, 총 12시간이면 12시간÷3일이지 12시간÷30일이 아님) — 연간탭 8대 카테고리
-// 밸런스에서 이 기준이 빠져 있던 걸 발견, 여기에 추가(2026-08).
+// 밸런스에서 이 기준이 빠져 있던 걸 발견, 여기에 추가.
 function _rhythmDurByCatWithDays(rblocks,days){
   const d={};let total=0;const daysSeen={};
   (rblocks||[]).forEach(b=>{
@@ -1276,7 +1282,7 @@ function _todayReadingItemHtml(item){
   const meta=WCAL_CAT_META[item.cat]||{icon:'ti-stack-2',color:'rgba(150,150,150,1)',label:''};
   const coverStyle=item.poster?`background-image:url('${item.poster}');`:`background:${meta.color};`;
   const coverIcon=item.poster?'':`<i class="ti ${meta.icon}" style="color:#fff;font-size:16px;" aria-hidden="true"></i>`;
-  // 드라마/독서/영화 모두 "오늘 이만큼 봤어요"를 시간으로 통일 표기(2026-08-27) — 퍼센트 진행률은
+  // 드라마/독서/영화 모두 "오늘 이만큼 봤어요"를 시간으로 통일 표기 — 퍼센트 진행률은
   // 감상달력·콘텐츠 모아보기 등 다른 곳에서 이미 볼 수 있어 여기서는 시간이 더 직관적이라는 판단.
   // durationMin이 없는 경우(리듬 기록도 없고 완결 러닝타임도 없는 영화, 음악 등)는 기존처럼 카테고리 라벨만.
   const subLine=item.durationMin?_fmtDur(item.durationMin):(meta.label||'');
@@ -1315,7 +1321,7 @@ function renderTodayReading(dk,rblocks,contents,manualItems){
   // 영화 — 오늘 실제 감상 기록(리듬 블록)이 있으면 위 루프에서 이미 push됐으므로, 여기서는 리듬 기록이 없는 경우만 추가:
   // 하루짜리(당일 시작~종료) 또는 완결일이 오늘인 경우. status==='watching'만으로는 추가하지 않음 —
   // 시청을 시작해두고 며칠간 이어보지 않아도 status가 계속 watching으로 남아있어, 실제로 오늘 안 본 영화까지
-  // 매일 "오늘의 감상"에 잡혀 콘텐츠가 1개뿐인데도 점 인디케이터가 뜨는 버그가 있었음(2026-09-11 수정).
+  // 매일 "오늘의 감상"에 잡혀 콘텐츠가 1개뿐인데도 점 인디케이터가 뜨는 버그가 있었음.
   (contents||[]).filter(c=>c.content_cat==='movie').forEach(c=>{
     const key='movie|'+(c.title||'');
     if(durMinByKey[key])return; // 이미 오늘 리듬 기록으로 push됨
@@ -1459,7 +1465,7 @@ async function loadWeekTab(){
   const slEndDk=dateKey(slEnd),slStartDk=dateKey(slStart);
 
   // 이번 주 독서 스트릭용 — 연속 일수가 여러 주에 걸쳐 이어질 수 있어 이번 주 범위만으론 부족하지만,
-  // 한 책을 90일씩 읽는 경우는 드물어 30일 롤링 정도면 스트릭 계산에 충분함(2026-08-26 축소 확정).
+  // 한 책을 90일씩 읽는 경우는 드물어 30일 롤링 정도면 스트릭 계산에 충분함.
   const rdStreakStart=new Date();rdStreakStart.setDate(rdStreakStart.getDate()-30);
   const rdStreakStartDk=dateKey(rdStreakStart);
 
@@ -1475,12 +1481,12 @@ async function loadWeekTab(){
     supaFetch(`sleep?date_key=gte.${startDk}&date_key=lte.${endDk}&select=date_key,score,sleep_time,wake_time`),
     supaFetch(`goal_notes?note_key=gte.oneline:${startDk}&note_key=lte.oneline:${endDk}`),
     // 콘텐츠는 이번주/지난주가 항상 동일한 쿼리(status/카테고리 조건만 있고 날짜 범위가 없음)라
-    // renderWeekDelta 안에서 countContentsCompletedInRange(contents,startDk,endDk)로 각자 날짜만
+    // renderStatBar 안에서 countContentsCompletedInRange(contents,startDk,endDk)로 각자 날짜만
     // 다르게 필터링함 — 한 번만 조회해서 cur/prev 양쪽에 같은 배열을 넘기면 됨(구 lwContents 제거).
     // 이번 주 독서 카드(진행중/완독 책 판별)에도 이 같은 배열을 재사용 — 책만 watching 상태도 포함하도록
     // 조건을 넓혀서, 별도 쿼리 없이 여기서 표지/제목/상태를 모두 가져옴. 책 진행률(total_unit/current_unit/unit_label)도
     // contents에 통합됐으므로(2026-08-29 본앱 통합) 더 이상 reading_books 보조 조회가 필요 없음.
-    supaFetch(`contents?or=(status.in.(done,stopped),content_cat.eq.music,and(content_cat.eq.book,status.eq.watching))&order=created.desc&limit=100`),
+    supaFetchAll(`contents?or=(status.in.(done,stopped),content_cat.eq.music,and(content_cat.eq.book,status.eq.watching))&order=created.desc`),
     // 지난주 대비 비교용(오늘 요일까지로 절단된 범위)
     supaFetch(`memos?date_key=gte.${lastStartDk}&date_key=lte.${lastCmpEndDk}&select=id`),
     supaFetch(`todos?date_key=gte.${lastStartDk}&date_key=lte.${lastCmpEndDk}&select=done`),
@@ -1505,7 +1511,7 @@ async function loadWeekTab(){
     fetchVacationRanges(startDk,cmpEndDk),
     fetchVacationRanges(lastStartDk,lastCmpEndDk)
   ]);
-  // 현재 읽는 책 1권 + 전체 책 목록 — 이제 contents(content_cat='book')에서 직접 파생(2026-08-29, reading_books 제거로 별도 쿼리 불필요)
+  // 현재 읽는 책 1권 + 전체 책 목록 — 이제 contents(content_cat='book')에서 직접 파생(reading_books 제거로 별도 쿼리 불필요)
   const weekBooks=(contents||[]).filter(c=>c.content_cat==='book');
   const readingBook=weekBooks.find(c=>c.status==='watching');
   const readingBooksAll=weekBooks;
@@ -1515,7 +1521,7 @@ async function loadWeekTab(){
   renderWeekGoals(goalRows&&goalRows[0]);
   renderWeekHabitMatrix(habits||[],habitChecks||[],weekDates);
   renderWeekSleepReport(sleepReportRows||[]);
-  renderWeekDelta({
+  renderStatBar('week-delta',{
     memos:memos||[],todos:todos||[],sleepRows:sleepRows||[],habits:habits||[],checks:habitChecks||[],contents:contents||[],
     startDk,endDk:cmpEndDk,cmpDayCount,vacationRanges
   },{
@@ -1528,61 +1534,6 @@ async function loadWeekTab(){
   renderWeekReading(contents||[],readingBook,readingLogRows||[],startDk,endDk);
   renderWeekReadingActivity(rdaThisWeek||[],rdaLastWeek||[],readingBooksAll||[],contents||[],startDk,cmpEndDk,lastStartDk,lastCmpEndDk);
 }
-
-// ── 몸 · 식사(본앱 웰니스 허브 연동, 2026-12-07) — 월간 카드·연간 '몸 · 식사' 서브탭 공용 ──
-// meal_entries(eating_out·alcohol 표시), rhythm_blocks(cat='exercise'), body_records(측정)만 읽음. 집계 규칙은 본앱과 같음:
-// 외식=외식 표시 끼니 수, 음주=음주 표시가 있는 날 수(외식·음주 표시는 메뉴 글자가 비어 있어도 셈),
-// 운동=끝난(end_time 있는) 운동 막대 수 — 본앱 _countExerciseInWeek와 같은 기준. days=메뉴가 하나라도 적힌 날 수.
-// 주간탭엔 두지 않고(2026-12-07 봄이님 결정), '거른 아침'은 본앱처럼 쓰지 않음.
-const WL_EXERCISE_SELECT='rhythm_blocks?cat=eq.exercise&select=date_key,end_time';
-function _wellnessFlowOf(mealRows,exRows,fromDk,toDk,toExclusive){
-  const inR=dk=>dk>=fromDk&&(toExclusive?dk<toDk:dk<=toDk);
-  const by={};
-  (mealRows||[]).forEach(r=>{
-    if(!inR(r.date_key))return;
-    const o=by[r.date_key]=by[r.date_key]||{out:0,al:false,has:false};
-    if(r.eating_out)o.out++;if(r.alcohol)o.al=true;if(r.menu)o.has=true;
-  });
-  const all=Object.values(by);
-  const ex=(exRows||[]).filter(b=>inR(b.date_key)&&b.end_time).length;
-  return {out:all.reduce((a,o)=>a+o.out,0),al:all.filter(o=>o.al).length,ex,days:all.filter(o=>o.has).length};
-}
-function _bodyMd(dk){return `${+dk.slice(5,7)}/${+dk.slice(8,10)}`;}
-function _bodyChangeText(cur,prev){
-  if(!prev)return '';
-  const d=(a,b)=>a==null||b==null?0:Math.round((a-b)*10)/10,sg=v=>(v>0?'+':'−')+Math.abs(v);
-  const f=d(cur.fat_pct,prev.fat_pct),m=d(cur.muscle,prev.muscle),parts=[];
-  if(f)parts.push('체지방 '+sg(f));if(m)parts.push('근육 '+sg(m));
-  return parts.join(' · ');
-}
-// 월간 '몸 · 식사' 카드 — 외식·음주·운동(지난달 비교) + 그달 마지막 측정. cur/prev는 _wellnessFlowOf 결과
-function renderMonthWellnessCard(cur,prev,body,bodyPrev,lastBody){
-  const el=document.getElementById('month-wellness');if(!el)return;
-  const item=(ic,bg,col,label,val,unit,sub)=>`<div class="wsleep2-item">
-      <div class="wsleep2-icon-box" style="background:${bg};"><i class="ti ${ic}" style="color:${col};" aria-hidden="true"></i></div>
-      <div class="wsleep2-label">${label}</div>
-      <div class="wsleep2-val">${val}<span class="unit">${unit}</span></div>
-      <div class="wsleep2-sub">${sub}</div></div>`;
-  const bodyItem=body
-    ?item('ti-scale','rgba(190,225,205,0.4)','rgba(90,155,120,0.9)',`체지방률 · ${_bodyMd(body.date_key)}`,body.fat_pct!=null?(+body.fat_pct).toFixed(1):'-',body.fat_pct!=null?'%':'',_bodyChangeText(body,bodyPrev)||'변화 없음')
-    :item('ti-scale','rgba(190,225,205,0.4)','rgba(90,155,120,0.9)','측정','-','',lastBody?`마지막 ${_bodyMd(lastBody.date_key)}`:'기록 없음');
-  el.innerHTML=`<div class="wsleep2-grid">
-    ${item('ti-tools-kitchen-2','rgba(var(--pal-orange-rgb),0.3)','var(--pal-orange-text)','외식',cur.out,'끼',`지난달 ${prev.out}`)}
-    ${item('ti-glass-full','rgba(var(--pal-rose-rgb),0.25)','var(--pal-rose-text)','음주',cur.al,'일',`지난달 ${prev.al}`)}
-    ${item('ti-run','rgba(255,175,200,0.3)','rgba(178,60,105,0.85)','운동',cur.ex,'회',`지난달 ${prev.ex}`)}
-    ${bodyItem}
-  </div>`;
-}
-// 기간 안 마지막 측정과 그 직전 측정, 기간 끝까지의 마지막 측정
-function _bodyInRange(recs,fromDk,toDk){
-  const upto=(recs||[]).filter(r=>r.date_key<=toDk);
-  const last=upto[upto.length-1]||null;
-  const inR=last&&last.date_key>=fromDk?last:null;
-  return {body:inR,bodyPrev:inR?upto[upto.length-2]||null:null,lastBody:last};
-}
-
-// 반올림·음수/1440초과 정규화까지 포함 — 평균 계산 등 소수분·범위 밖 값이 들어올 수 있는 모든 호출부에서 안전하게 사용(2026-08, 기존엔 연간탭에 _yrMinToHHMM으로 중복 존재했음).
-function _minToHHMM(min){const m=Math.round(((min%1440)+1440)%1440);return pad(Math.floor(m/60))+':'+pad(m%60);}
 
 // 이번 주 수면 리포트 — 최근 2주 롤링 기준, 목표(SLEEP_GOAL_MIN) 대비/평균컨디션/달성률/규칙성 4지표 풀와이드 카드.
 function renderWeekSleepReport(rows){
@@ -1637,43 +1588,6 @@ function renderWeekSleepReport(rows){
   <div class="wsleep2-foot">최근 2주 기준</div>`;
 }
 
-// 지난주 대비 — 오늘 요일까지로 절단된 동일 범위끼리 비교(주 진행 중엔 항상 마이너스로 왜곡되는 문제 방지)
-// cur/prev 각각 vacationRanges(선택)를 받아 습관율 계산에서 오프 기간을 제외(renderStatBar와 동일 원칙).
-function renderWeekDelta(cur,prev){
-  const el=document.getElementById('week-delta');
-  const curDone=cur.todos.filter(t=>t.done).length;
-  const prevDone=prev.todos.filter(t=>t.done).length;
-  // [2026-09-06] 분모를 "습관 개수×기간일수"에서 "실제 활성 일수 합"으로 변경 — 활성 습관 목록은
-  // 이번주/지난주 모두 cur.habits(현재 등록된 습관)를 기준으로 하되, 각 기간 내 활성 여부는
-  // 그 기간의 날짜로 따로 판정(예: 이번주엔 활성, 지난주엔 아직 시작 전이었으면 지난주 분모에서 제외).
-  const curActiveDays=_activeHabitDayCount(cur.habits,cur.startDk,cur.endDk,cur.vacationRanges);
-  const prevActiveDays=_activeHabitDayCount(cur.habits,prev.startDk,prev.endDk,prev.vacationRanges);
-  const curHabitPct=curActiveDays?Math.round(_uniqueHabitCheckCount(cur.checks,cur.vacationRanges)/curActiveDays*100):0;
-  const prevHabitPct=prevActiveDays?Math.round(_uniqueHabitCheckCount(prev.checks,prev.vacationRanges)/prevActiveDays*100):0;
-  const curContent=countContentsCompletedInRange(cur.contents,cur.startDk,cur.endDk);
-  const prevContent=countContentsCompletedInRange(prev.contents,prev.startDk,prev.endDk);
-  const curSleep=parseFloat(avgSleepHoursFromRows(cur.sleepRows))||0;
-  const prevSleep=parseFloat(avgSleepHoursFromRows(prev.sleepRows))||0;
-
-  const items=[
-    {icon:'ti-notes',cur:cur.memos.length,prev:prev.memos.length,label:'메모',fmt:v=>v},
-    {icon:'ti-checkbox',cur:curDone,prev:prevDone,label:'완료투두',fmt:v=>v},
-    {icon:'ti-chart-donut',cur:curHabitPct,prev:prevHabitPct,label:'습관율',fmt:v=>v+'%'},
-    {icon:'ti-stack-2',cur:curContent,prev:prevContent,label:'콘텐츠',fmt:v=>v},
-    {icon:'ti-moon-stars',cur:curSleep,prev:prevSleep,label:'평균수면',fmt:v=>v+'h'}
-  ];
-
-  el.innerHTML=items.map(it=>{
-    const diff=Math.round((it.cur-it.prev)*10)/10;
-    const dir=diff>0?'up':(diff<0?'down':'flat');
-    const arrow=dir==='up'?'ti-arrow-up':(dir==='down'?'ti-arrow-down':'ti-minus');
-    const sign=diff>0?'+':'';
-    return `<div class="wd-item">
-      <div class="wd-item-top"><i class="ti ${it.icon}" aria-hidden="true"></i><span class="wd-num">${it.fmt(it.cur)}</span></div>
-      <div class="wd-delta ${dir}"><i class="ti ${arrow}" style="font-size:10px;"></i>${sign}${it.fmt(diff)}</div>
-    </div>`;
-  }).join('');
-}
 
 // 리듬 흐름 비교 — 본앱 recap-rhythm-bar-chart를 두 줄(지난주 7일 평균 / 이번주 현재까지)로 이식
 // 본앱 fmtDur과 동일한 형식(N시간 M분 / N시간 / M분)
@@ -1736,7 +1650,7 @@ function renderWeekGoals(row){
 
 function renderWeekHabitMatrix(habits,checks,weekDates){
   const el=document.getElementById('week-habit-matrix');
-  // [2026-09-06] 기존엔 현재 시점 기준 활성 필터로 행을 걸러 지난주/다음주로 이동해도
+  // 기존엔 현재 시점 기준 활성 필터로 행을 걸러 지난주/다음주로 이동해도
   // "오늘 활성인 습관"이 그대로 반영되는 문제가 있었음(이번주 새로 만든 습관이 지난주에도 빈 줄로 뜨거나,
   // 이번주 archive한 습관이 지난주에서도 사라짐). weekDates 범위 안에 하루라도 활성이었던 습관만 행으로
   // 표시하도록 변경 — 그 주 자체의 실제 상태를 반영(각 날짜 점의 _isHabitActiveOn과 동일 기준으로 통일).
@@ -1813,7 +1727,7 @@ function renderWeekOneline(rows,weekDates){
 }
 
 // 주간 키워드 — 최근 2주(오늘 제외)에 남긴 메모+하루한줄 원문에서 자주 등장한 단어 상위 6개를 뽑아 워드클라우드로 표시.
-// AI 요약이 아니라 순수 프론트엔드 빈도 집계라 매일 갱신해도 비용 부담이 없음(2026-08-26, 진단용 키워드_test.html로 검증 후 확정).
+// AI 요약이 아니라 순수 프론트엔드 빈도 집계라 매일 갱신해도 비용 부담이 없음(진단용 키워드_test.html로 검증 후 확정).
 // 완벽한 형태소 분석이 아닌 규칙 기반 근사치 — "감 잡기용" 정도의 정확도를 목표로 함.
 const WEEK_KW_STOPWORDS=new Set([
   '오늘','내일','어제','그리고','그런데','근데','너무','너무너무','정말','진짜','조금','약간','다시','이제','그냥','아직',
@@ -1832,7 +1746,7 @@ const WEEK_KW_STOPWORDS=new Set([
   '한시간','두시간','세시간','네시간','반나절','한나절', // "시간"은 이미 불용어지만 숫자와 붙은 형태는 별도 토큰이라 추가
   '열심히','쉬엄쉬엄','부지런히','천천히','느긋하게','성실히','꾸준히', // 태도/정도를 나타내는 습관적 부사 — 내용보다 형식적으로 자주 붙음
   '완료','진행중','시작','종료','예정','완성', // 콘텐츠/할일 상태를 나타내는 시스템성 용어 — 실제 내용보다 형식적 표현
-  '어느정도' // "도"가 조사로 오인식돼 "어느정"으로 잘못 잘리던 문제 — 원본 형태를 조사 제거 전에 먼저 걸러 방지(2026-08-27)
+  '어느정도' // "도"가 조사로 오인식돼 "어느정"으로 잘못 잘리던 문제 — 원본 형태를 조사 제거 전에 먼저 걸러 방지
 ]);
 // 접속부사류 — 조사 제거 규칙보다 먼저 원본 형태로 걸러야 함. 예: "그래도"가 조사 "도"만 벗겨지면
 // "그래"라는 의미 없는 조각이 남아버림(2026-08-26 실사용 데이터에서 발견, 순서를 먼저로 확정).
@@ -1851,7 +1765,7 @@ const WEEK_KW_PARTICLE_SUFFIXES=[
 const WEEK_KW_VERB_ENDING_RE=/(했다|했어|했음|한다|하다가|하다|해서|하고|했는데|되다|됐다|됐어|있다|있어|없다|없어|같다|같아|같음|이다|였다|였음|였다가|해봤다|해봤어|해봄|해야지|해야겠다|해야겠어|한대|한대요|했네|했네요|하네|하네요|이네|이네요|다네|다네요|겠다|좋겠다|좋겠어|좋겠네|좋다|좋아|좋네)$/;
 // 자주 쓰일 법한 일상 동사 어간(먹다/자다/보다/가다/오다 등)의 흔한 활용형 — "~고"류 연결어미는 "친구/학교"
 // 같은 멀쩡한 명사까지 통째로 걸러버릴 위험이 있어 어미 패턴으로 일반화하지 않고, 실제로 자주 나올 법한
-// 어간+어미 조합만 명시적으로 나열(2026-08-27, "먹고"가 안 걸러지던 문제 계기로 추가).
+// 어간+어미 조합만 명시적으로 나열("먹고"가 안 걸러지던 문제 계기로 추가).
 const WEEK_KW_COMMON_VERBS=['먹','자','보','가','오','하','쉬','걷','씻','마시','만나','듣','읽','쓰','놀','웃','울','타','사','팔','주','받','넣','빼','열','닫','켜','끄'];
 const WEEK_KW_VERB_ENDINGS=['고','다가','었다','었어','었음','으니까','니까','면서','는데','고는','고서','아서','어서','았다','았어'];
 const WEEK_KW_VERB_COMBOS=new Set();
@@ -1859,7 +1773,7 @@ WEEK_KW_COMMON_VERBS.forEach(stem=>WEEK_KW_VERB_ENDINGS.forEach(end=>WEEK_KW_VER
 function _weekKwStripParticle(w){
   for(const suf of WEEK_KW_PARTICLE_SUFFIXES){
     // 조사를 떼고 남는 부분이 최소 1글자만 되면 됨(예: "잠이"→"잠"). 기존엔 +1을 잘못 걸어 2글자 이상만
-    // 허용하는 바람에 "잠","밥","꿈" 같은 1글자 명사+조사가 안 벗겨지는 문제가 있었음(2026-08-27 수정).
+    // 허용하는 바람에 "잠","밥","꿈" 같은 1글자 명사+조사가 안 벗겨지는 문제가 있었음.
     if(w.length>suf.length&&w.endsWith(suf))return w.slice(0,-suf.length);
   }
   return w;
@@ -1890,9 +1804,9 @@ const WEEK_KW_COLORS=['var(--pal-pink-text)','var(--pal-orange-text)','var(--pal
 // renderWeekKeywords(주간탭 "주간 키워드" 카드용)는 2026-09-04 주간탭 정리로 제거됨.
 // 아래 토크나이저·색상 상수는 연간탭 기록 서브탭 renderYrNoteKeywords("올해의 키워드")가 그대로 재사용하므로 유지.
 
-// 이번 주 독서 — 이이코토 본앱 rd-top-*/rd-progress-* 스타일 그대로 이식(2026-08-26).
+// 이번 주 독서 — 이이코토 본앱 rd-top-*/rd-progress-* 스타일 그대로 이식.
 // ── 독서 관련 카드(week-reading/week-reading-activity) 공용 헬퍼 (2026-09-13 중복 통합) ──
-// content_daily_log가 책/드라마/영화 테이블을 공유하면서(2026-09-11) "책 로그만 걸러내기"와
+// content_daily_log가 책/드라마/영화 테이블을 공유하면서 "책 로그만 걸러내기"와
 // "이번 범위 내 완독 도서 판별"이 renderWeekReading/renderWeekReadingActivity 양쪽에 각각
 // 토씨 하나 안 틀리고 중복 구현돼 있던 것을 여기로 모음 — 이후 조건이 바뀌어도 한 곳만 고치면 됨.
 function _bookCidSetOf(contents){
@@ -1902,7 +1816,7 @@ function _bookFinishedInRange(contents,startDk,endDk){
   return (contents||[]).filter(c=>c.content_cat==='book'&&_isContentFinished(c)&&c.end_date&&c.end_date>=startDk&&c.end_date<=endDk);
 }
 // 현재 읽고 있는 책의 표지+진행률 바(무지개 구슬 포함)와, content_daily_log 기준 연속 독서일(스트릭)을 함께 보여줌.
-// 스트릭 계산은 본앱 getReadingStreak()과 동일한 로직(어제부터 거슬러 올라가며 기록이 끊기는 지점까지 카운트)을
+// 스트릭 계산은 본앱 getReadingStreak과 동일한 로직(어제부터 거슬러 올라가며 기록이 끊기는 지점까지 카운트)을
 // content_daily_log(서버 기준 실제 독서 로그, 2026-09-11 reading_daily_log에서 통합) 데이터로 재구현.
 function _readingStreakOf(logRows){
   const dates=new Set((logRows||[]).map(r=>r.date_key));
@@ -1933,7 +1847,7 @@ function renderWeekReading(contents,book,streakLogRows,startDk,endDk){
     if(book.unit_label==='percent')pct=book.current_unit||0;
     else if(book.total_unit)pct=Math.min(100,Math.round((book.current_unit/book.total_unit)*100));
   }
-  // 2026-09-13 버그수정: content_daily_log는 책/드라마/영화가 테이블을 공유하므로(2026-09-11 통합),
+  // 2026-09-13 버그수정: content_daily_log는 책/드라마/영화가 테이블을 공유하므로,
   // streakLogRows에 책이 아닌 콘텐츠(드라마 등) 기록도 섞여 있으면 그날 책을 안 읽었어도 스트릭에
   // 잘못 포함됨(골드 선셋(드라마)만 본 날이 독서 연속일수에 끼어든 사례). book cid로 한정한 뒤 스트릭 계산.
   const bookCidSet=_bookCidSetOf(contents);
@@ -2004,7 +1918,7 @@ function renderWeekReading(contents,book,streakLogRows,startDk,endDk){
 // 이번 주 독서 활동(탭 전환용) — "지금 읽는 책 1권" 스냅샷과 달리, 이번 주에 실제 기록이 있었던
 // 주간 독서 활동 배너(week-reading-activity) — 책별 진행 기록 + 하단 요약(독서시간/독서일 2줄).
 // 2026-09-13 전면 재구성. 이전 구조의 문제:
-//  1) content_daily_log는 책/드라마/영화가 테이블을 공유하는데(2026-09-11 통합), 이 카드로 넘어오는
+//  1) content_daily_log는 책/드라마/영화가 테이블을 공유하는데, 이 카드로 넘어오는
 //     로그가 날짜범위로만 걸러져 있어 책이 아닌 콘텐츠 로그가 섞여 들어옴(골드 선셋(드라마) 사례) —
 //     진행률이 null로 남아 "+null%"인 빈 줄이 뜨고, 독서시간(합산초)에도 드라마 시청시간이 얹혔었음.
 //  2) 하단 "진행량"이 서로 다른 책의 진행률(%)을 단순 합산한 값이라(예: 41%+49%=90%) 의미가 불분명했음.
@@ -2090,6 +2004,58 @@ function renderWeekReadingActivity(logsThis,logsLast,booksAll,contents,startDk,e
   </div>`;
 }
 
+// ── 몸 · 식사(본앱 웰니스 허브 연동) — 월간 카드·연간 '몸 · 식사' 서브탭 공용 ──
+// meal_entries(eating_out·alcohol 표시), rhythm_blocks(cat='exercise'), body_records(측정)만 읽음. 집계 규칙은 본앱과 같음:
+// 외식=외식 표시 끼니 수, 음주=음주 표시가 있는 날 수(외식·음주 표시는 메뉴 글자가 비어 있어도 셈),
+// 운동=끝난(end_time 있는) 운동 막대 수 — 본앱 _countExerciseInWeek와 같은 기준. days=메뉴가 하나라도 적힌 날 수.
+// 주간탭엔 두지 않고, '거른 아침'은 본앱처럼 쓰지 않음.
+const WL_EXERCISE_SELECT='rhythm_blocks?cat=eq.exercise&select=date_key,end_time';
+function _wellnessFlowOf(mealRows,exRows,fromDk,toDk,toExclusive){
+  const inR=dk=>dk>=fromDk&&(toExclusive?dk<toDk:dk<=toDk);
+  const by={};
+  (mealRows||[]).forEach(r=>{
+    if(!inR(r.date_key))return;
+    const o=by[r.date_key]=by[r.date_key]||{out:0,al:false,has:false};
+    if(r.eating_out)o.out++;if(r.alcohol)o.al=true;if(r.menu)o.has=true;
+  });
+  const all=Object.values(by);
+  const ex=(exRows||[]).filter(b=>inR(b.date_key)&&b.end_time).length;
+  return {out:all.reduce((a,o)=>a+o.out,0),al:all.filter(o=>o.al).length,ex,days:all.filter(o=>o.has).length};
+}
+function _bodyMd(dk){return `${+dk.slice(5,7)}/${+dk.slice(8,10)}`;}
+function _bodyChangeText(cur,prev){
+  if(!prev)return '';
+  const d=(a,b)=>a==null||b==null?0:Math.round((a-b)*10)/10,sg=v=>(v>0?'+':'−')+Math.abs(v);
+  const f=d(cur.fat_pct,prev.fat_pct),m=d(cur.muscle,prev.muscle),parts=[];
+  if(f)parts.push('체지방 '+sg(f));if(m)parts.push('근육 '+sg(m));
+  return parts.join(' · ');
+}
+// 월간 '몸 · 식사' 카드 — 외식·음주·운동(지난달 비교) + 그달 마지막 측정. cur/prev는 _wellnessFlowOf 결과
+function renderMonthWellnessCard(cur,prev,body,bodyPrev,lastBody){
+  const el=document.getElementById('month-wellness');if(!el)return;
+  const item=(ic,bg,col,label,val,unit,sub)=>`<div class="wsleep2-item">
+      <div class="wsleep2-icon-box" style="background:${bg};"><i class="ti ${ic}" style="color:${col};" aria-hidden="true"></i></div>
+      <div class="wsleep2-label">${label}</div>
+      <div class="wsleep2-val">${val}<span class="unit">${unit}</span></div>
+      <div class="wsleep2-sub">${sub}</div></div>`;
+  const bodyItem=body
+    ?item('ti-scale','rgba(190,225,205,0.4)','rgba(90,155,120,0.9)',`체지방률 · ${_bodyMd(body.date_key)}`,body.fat_pct!=null?(+body.fat_pct).toFixed(1):'-',body.fat_pct!=null?'%':'',_bodyChangeText(body,bodyPrev)||'변화 없음')
+    :item('ti-scale','rgba(190,225,205,0.4)','rgba(90,155,120,0.9)','측정','-','',lastBody?`마지막 ${_bodyMd(lastBody.date_key)}`:'기록 없음');
+  el.innerHTML=`<div class="wsleep2-grid">
+    ${item('ti-tools-kitchen-2','rgba(var(--pal-orange-rgb),0.3)','var(--pal-orange-text)','외식',cur.out,'끼',`지난달 ${prev.out}`)}
+    ${item('ti-glass-full','rgba(var(--pal-rose-rgb),0.25)','var(--pal-rose-text)','음주',cur.al,'일',`지난달 ${prev.al}`)}
+    ${item('ti-run','rgba(255,175,200,0.3)','rgba(178,60,105,0.85)','운동',cur.ex,'회',`지난달 ${prev.ex}`)}
+    ${bodyItem}
+  </div>`;
+}
+// 기간 안 마지막 측정과 그 직전 측정, 기간 끝까지의 마지막 측정
+function _bodyInRange(recs,fromDk,toDk){
+  const upto=(recs||[]).filter(r=>r.date_key<=toDk);
+  const last=upto[upto.length-1]||null;
+  const inR=last&&last.date_key>=fromDk?last:null;
+  return {body:inR,bodyPrev:inR?upto[upto.length-2]||null:null,lastBody:last};
+}
+
 // ══════════════════════════════════════════════════════════
 // 월간탭
 // ══════════════════════════════════════════════════════════
@@ -2131,9 +2097,6 @@ async function loadMonthTab(){
     renderWatchCal(contentsData),
     _cgridMode==='timeline'?renderContentNoteTimeline(contentsData):Promise.resolve()
   ]);
-  // 감상 달력(wcal-card) 렌더가 끝나 실제 높이가 확정된 직후 한 번 더 동기화 —
-  // ResizeObserver도 이후 변화를 계속 잡아주지만, 최초 렌더 프레임에서 한 박자 밀리는 걸 방지.
-  syncCgridHeightToWcal();
 }
 
 function renderMonthGoals(row){
@@ -2144,7 +2107,7 @@ function renderMonthGoals(row){
 }
 
 // ── 콘텐츠 타임라인 — 전체 폭 한줄(%기반), 스와이프 불필요하게 31일치를 카드 폭에 맞춰 표시 ──
-// 콘텐츠 완결 여부 판정(done 또는 stopped) — 6곳에 흩어져 있던 동일 조건을 통합(2026-08-31).
+// 콘텐츠 완결 여부 판정(done 또는 stopped) — 6곳에 흩어져 있던 동일 조건을 통합.
 // 음악은 이 판정 대상이 아님(진행/완결 개념 자체가 없음, 항상 등록일만 사용).
 function _isContentFinished(c){return c.status==='done'||c.status==='stopped';}
 function isContentCarryOverTablet(c,mk){
@@ -2249,13 +2212,13 @@ async function renderMonthContentGrid(y,mo,contentsData){
   _renderCgridFromCache();
 }
 // 콘텐츠 모아보기 상세(Timeline)에 감상로그(그날 진행률·시간)를 코멘트와 함께 병합해 보여주기 위한 캐시.
-// 실제 조회/병합은 공용 헬퍼 _loadContentLogsAndSessions('cid' 모드)가 담당(2026-09-12 통합).
+// 실제 조회/병합은 공용 헬퍼 _loadContentLogsAndSessions('cid' 모드)가 담당.
 let _cgridLogsByCid={};
 // 감상 세션(시작~끝 시각) 캐시 — "{cid}|{dk}" 키. 진행률 로그와 별개 소스(rhythm_blocks)라 별도 캐시로 관리.
 let _cgridSessionsByCidDk={};
 async function _loadCgridLogsFor(contents,cidSource){
   // cid 매칭은 화면 필터링 이전의 원본(cidSource, 없으면 contents로 폴백)을 사용 — belongsHere로 걸러진
-  // contents만 쓰면 지난달 등록돼 진행중인 콘텐츠가 매칭 실패하는 문제가 있었음(2026-09-12 수정).
+  // contents만 쓰면 지난달 등록돼 진행중인 콘텐츠가 매칭 실패하는 문제가 있었음.
   const {logsByCid,sessByDkCid}=await _loadContentLogsAndSessions(contents,'cid',null,null,cidSource||contents);
   _cgridLogsByCid=logsByCid;
   _cgridSessionsByCidDk={};
@@ -2311,7 +2274,7 @@ function _cgridDetailHtml(c){
   const isMusic=c.content_cat==='music';
   // 재생 — 음악만, music_url이 등록돼 있을 때만. 본앱 _cmrDetailBodyHtml의 musicPlayBtnHtml과 동일 로직/스타일.
   const musicPlayBtnHtml=isMusic&&c.music_url?`<span class="pl-item-play music-play-btn" style="background:rgba(160,105,180,.18);border:1px solid rgba(160,105,180,.45);" onclick="event.stopPropagation();window.location.href='${c.music_url.replace(/'/g,"\\'")}'"><i class="ti ti-player-play-filled" style="color:rgba(160,105,180,1);" aria-hidden="true"></i></span>`:'';
-  // 음악 상세 헤더는 좌측 가수명 / 우측 날짜+재생버튼 구조(요청 반영, 2026-08-27). 그 외 카테고리는 기존 날짜+별점 구조 유지.
+  // 음악 상세 헤더는 좌측 가수명 / 우측 날짜+재생버튼 구조(요청 반영). 그 외 카테고리는 기존 날짜+별점 구조 유지.
   const artistDetailHtml=isMusic&&c.author?`<span class="cgrid-detail-artist">${escapeHtml(c.author)}</span>`:'';
   const dateWithPlayHtml=`<span class="cgrid-detail-date-play">${period?`<span class="cgrid-detail-row-date"><i class="ti ti-calendar" style="font-size:12px;" aria-hidden="true"></i>${period}</span>`:''}${musicPlayBtnHtml}</span>`;
   const topRow=isMusic
@@ -2321,7 +2284,7 @@ function _cgridDetailHtml(c){
   const musicMetaHtml=isMusic&&(c.album||c.release_year)?`<div class="cgrid-detail-music-meta">${escapeHtml(c.album||'')}${c.album&&c.release_year?' · ':''}${c.release_year||''}</div>`:'';
   // 진행률 바 — 드라마/영화 모두 진행중(watching)일 때만 표시. 완결 시엔 회차/러닝타임을 끝까지
   // 갱신했다는 보장이 없어(특히 영화는 애초에 회차 개념이 없어 current_unit이 항상 0으로 남음) 완결
-  // 콘텐츠에 0%로 잘못 노출되는 문제가 있었음 — 독서와 동일 기준으로 통일(2026-08-27).
+  // 콘텐츠에 0%로 잘못 노출되는 문제가 있었음 — 독서와 동일 기준으로 통일.
   let progressHtml='';
   if((c.content_cat==='drama'||c.content_cat==='movie')&&c.status==='watching'&&c.total_unit){
     const cur=Math.min(c.current_unit||0,c.total_unit);
@@ -2348,7 +2311,7 @@ function _cgridDetailHtml(c){
       </div>`;
     }
   }
-  // 감상 요약(본앱에서 완결 확정 시점에 계산해 저장한 스냅샷) — 값 없으면 표시 안 함(2026-09-26, 본앱과 동일).
+  // 감상 요약(본앱에서 완결 확정 시점에 계산해 저장한 스냅샷) — 값 없으면 표시 안 함(본앱과 동일).
   const watchSummary=formatWatchSummaryTablet(c);
   const watchSummaryHtml=watchSummary?`<div class="cgrid-watch-summary"><i class="ti ti-clock" aria-hidden="true"></i> ${escapeHtml(watchSummary)}</div>`:'';
   const finalHtml=c.review?`<div class="cgrid-detail-final"><span class="cgrid-detail-final-lbl">Comment :</span> ${escapeHtml(c.review)}</div>`:'';
@@ -2417,7 +2380,7 @@ async function renderMonthTimetable(y,mo,contentsData){
   const CATS=['drama','book','movie','music'];
 
   // 진행중(watching, 음악 제외) 콘텐츠의 세그먼트 렌더링용 — 이번 달 범위 rhythm_blocks를 한 번만 조회해
-  // (cid,cat)별 실제 감상일(day 숫자) 셋을 만들어둠. isAiring 개념 폐기, 모든 watching에 동일 적용(2026-09-26, 본앱과 동일).
+  // (cid,cat)별 실제 감상일(day 숫자) 셋을 만들어둠. isAiring 개념 폐기, 모든 watching에 동일 적용(본앱과 동일).
   const hasWatching=[...contents,...prevContents].some(c=>c.status==='watching'&&c.content_cat!=='music');
   let watchedDaysByCid=null;
   if(hasWatching){
@@ -2456,7 +2419,7 @@ async function renderMonthTimetable(y,mo,contentsData){
     const carry=prevContents.filter(c=>c.content_cat===cat&&isContentCarryOverTablet(c,mk)).map(c=>({...c,_carried:true}));
     const all=[...carry,...items];
     // watching(진행중, 음악 제외)은 실제 감상일 기준 세그먼트 여러 개로 펼침. done/stopped는 기존과 동일하게
-    // 시작일~종료일 통짜 하나(2026-09-26, 본앱과 동일 개편).
+    // 시작일~종료일 통짜 하나(본앱과 동일 개편).
     let laid=[];
     all.forEach(item=>{
       const isWatching=item.status==='watching'&&cat!=='music';
@@ -2541,7 +2504,7 @@ async function renderMonthTimetable(y,mo,contentsData){
   });
 }
 
-// 습관명 키워드 매칭 아이콘 규칙 — 본앱(iikoto app.js HABIT_CATALOG) 색상 재배정(2026-09-06, 리듬 카테고리와 통일)에 맞춤.
+// 습관명 키워드 매칭 아이콘 규칙 — 본앱(iikoto app.js HABIT_CATALOG) 색상 재배정(리듬 카테고리와 통일)에 맞춤.
 const HABIT_ICON_RULES=[
   {keywords:['운동','헬스','필라테스','런닝','러닝','조깅'],icon:'ti-run',color:'var(--pal-pink-border)'},
   {keywords:['독서','책'],icon:'ti-book',color:'var(--pal-lavender-border)'},
@@ -2568,14 +2531,14 @@ async function renderMonthHabits(y,mo,habitsData){
   const daysInMonth=new Date(y,mo+1,0).getDate();
   const monthStartDk=`${mk}-01`,monthEndDk=`${mk}-${pad(daysInMonth)}`;
   const habitsRaw=habitsData?habitsData.habits:(await supaFetch(`habits?order=sort_order.asc`))||[];
-  // [2026-09-06] renderWeekHabitMatrix와 동일 원칙 — 현재 시점 기준 활성 필터 대신
+  // renderWeekHabitMatrix와 동일 원칙 — 현재 시점 기준 활성 필터 대신
   // "이 달(monthStartDk~monthEndDk) 범위 안에 하루라도 활성이었는지"로 판정. 과거/미래 달로 이동해도
   // 그 달 기준 정확한 습관 카드만 표시됨(이번 달 새 습관이 지난 달에 뜨거나, 이번 달 archive한 습관이
   // 지난 달에서 사라지는 문제 방지).
   const habits=_getHabitsActiveInRange(habitsRaw,monthStartDk,monthEndDk);
   const checks=habitsData?habitsData.checks:(await supaFetch(`habit_checks?date_key=gte.${mk}-01&date_key=lte.${mk}-${pad(daysInMonth)}`))||[];
   if(!habits||!habits.length){el.innerHTML='<div class="empty-msg">등록된 습관 없음</div>';return;}
-  // [2026-09-06] 세로 높이가 좁아(.month-top-grid 270px 고정) 4개(1줄) 넘는 습관은 가려지고
+  // 세로 높이가 좁아(.month-top-grid 270px 고정) 4개(1줄) 넘는 습관은 가려지고
   // 스크롤도 부모의 overflow:hidden에 막혀 있었음 — 가로 스크롤로 전환하고, 지금 시점 기준
   // 활성 습관을 앞에, archive된(지금은 안 하는) 습관을 뒤로 보내 처음 열었을 때 화면(4개분)엔
   // 활성 습관만 보이고 나머지는 옆으로 스크롤해서 확인하도록 함.
@@ -2594,7 +2557,7 @@ async function renderMonthHabits(y,mo,habitsData){
   }).join('')}</div>`;
 }
 
-// 이번 달 미니 통계바 — 주간탭(renderWeekDelta)과 동일 원칙: 전월 대비 증감을 "오늘과 같은 날짜까지"만 잘라서 비교.
+// 이번 달 미니 통계바 — 주간탭과 같은 renderStatBar: 전월 대비 증감을 "오늘과 같은 날짜까지"만 잘라서 비교.
 // 당월이 진행 중(오늘이 이 달 안)이면 이번달/전달 모두 1일~오늘 날짜(day)까지만 반영. 과거 달을 보고 있으면 절단 없이 해당 달 전체 vs 전달 전체.
 async function renderMonthStatBar(y,mo,habitsData){
   const mk=`${y}-${pad(mo+1)}`;
@@ -2674,7 +2637,7 @@ function _calcWatchTimeByCat(rblocks,contents,allContents){
   Object.values(durByTitle.book).forEach(m=>{bookMin+=m;});
 
   // 영화 — 리듬 기록 유무로 실측/추정을 나누던 방식은 월 필터가 조금만 어긋나도 다른 달 러닝타임이
-  // 새어 들어가는 버그를 반복적으로 만들어(2026-08-27), 완결된 영화는 항상 total_unit(러닝타임)만
+  // 새어 들어가는 버그를 반복적으로 만들어, 완결된 영화는 항상 total_unit(러닝타임)만
   // 더하는 방식으로 단순화. 완결편수(_mrpContentsInRange)와 동일하게 done 상태만 집계 대상으로 삼음.
   let movieMin=0;
   const movieTitlesSeen=new Set();
@@ -2740,9 +2703,8 @@ const WCAL_CAT_META={
 let _wcalFilter='all';
 let _wcalByDate={};
 async function wcalMonthShift(delta){
-  _wcalDate.setMonth(_wcalDate.getMonth()+delta);
+  _wcalDate=shiftMonthStart(_wcalDate,delta);
   await renderWatchCal();
-  syncCgridHeightToWcal(); // 주차 수(4~6주)가 달마다 달라 감상 달력 높이가 바뀌므로 즉시 재동기화
 }
 function wcalSetFilter(cat){
   _wcalFilter=cat;
@@ -2953,7 +2915,7 @@ function _saveReadReports(map){
 }
 // PWA를 재설치하면 localStorage가 초기화돼 이미 읽었던 리포트가 다시 "안읽음"으로 뜨는 문제가 있었음 —
 // Supabase ai_cache에 report_read:{cacheKey} 형태로도 저장해두고, 앱 진입 시 그 목록을 한 번 받아와
-// 로컬 Set과 합쳐두면 기기가 바뀌어도(재설치, 다른 기기) 읽음 상태가 유지됨(2026-08-22 확정).
+// 로컬 Set과 합쳐두면 기기가 바뀌어도(재설치, 다른 기기) 읽음 상태가 유지됨.
 // content 필드에 읽은 시점의 리포트 created_at을 저장 — 같은 cache_key라도 이후 재발행(created_at 갱신)되면
 // 다시 "안읽음"으로 판정되도록 함(2026-08-31: 예전엔 키 이름만 보고 판정해 재발행된 리포트가 도트 없이 묻히는 문제가 있었음).
 async function _syncReadReportsFromServer(){
@@ -3002,13 +2964,13 @@ function _weekRangeLabel(wk){
 }
 // weeksInMonth는 각 주의 월요일 날짜(예:'2026-08-17'). 리포트 종류별로 본앱이 실제 쓰는 캐시 키 포맷이 다름:
 // - weekly_summary_ : 그 주의 "일요일" 날짜(dateKey, 접두사 없음) — 예: weekly_summary_2026-08-23
-// - challenge_review_ / weekly_memo_report_ : weekKey() 리턴값 그대로(월요일 날짜 + 'week:' 접두사) — 예: challenge_review_week:2026-08-17
+// - challenge_review_ / weekly_memo_report_ : weekKey 리턴값 그대로(월요일 날짜 + 'week:' 접두사) — 예: challenge_review_week:2026-08-17
 function _mondayToSundayDk(mondayDk){
   const d=new Date(mondayDk+'T00:00:00');d.setDate(d.getDate()+6);
   return dateKey(d);
 }
 function shiftReportMonth(delta){
-  _reportMonthDate.setMonth(_reportMonthDate.getMonth()+delta);
+  _reportMonthDate=shiftMonthStart(_reportMonthDate,delta);
   loadReportsTab();
 }
 // 로고 클릭 등으로 리포트탭에 재진입할 때 — 어떤 페이지를 보고 있었든 무조건 이번 달 전체보기로 리셋
@@ -3059,7 +3021,7 @@ async function loadReportsTab(){
   }
   _updateSideReportBadge();
 }
-// ── 주간 리뷰 (2026-11-30, 본앱 주간 리뷰 통합과 같은 구성) ──
+// ── 주간 리뷰 (본앱 주간 리뷰 통합과 같은 구성) ──
 // 예전 주간종합(weekly_summary_<일요일>)·습관 리뷰(challenge_review_week:)·메모 리포트(weekly_memo_report_week:)를
 // 주마다 카드 하나로 묶음. 캐시 키는 본앱과 같아 지난 기록도 그대로 나옴.
 function _wrKeysOf(wk){
@@ -3116,7 +3078,7 @@ async function _loadReportsYearly(filter){
 function renderReportSummaryList(monthlyRows,mk){
   const el=document.getElementById('report-summary-list');
   const mkYear=parseInt(mk.slice(0,4),10),mkMonth=parseInt(mk.slice(5,7),10)-1;
-  // Claude 월간 리포트 요약(claude_monthly_)이 있으면 그걸, 없으면 예전 앱 월간 리포트(monthly_report_)를 기준으로(2026-12-04)
+  // Claude 월간 리포트 요약(claude_monthly_)이 있으면 그걸, 없으면 예전 앱 월간 리포트(monthly_report_)를 기준으로
   const monthlyRow=(monthlyRows||[]).find(r=>r.cache_key.startsWith('claude_monthly_'))||(monthlyRows||[])[0];
   // 발행된 종합 리포트(캐시)가 없어도, 그 달이 오늘이거나 이미 지난 달이면 리포트 페이지 자체는 열람 가능
   // (진행 중인 달은 hero만 "이 달이 끝나면 정리해드려요"로 안내, 나머지 카드는 오늘까지 누계로 정상 표시됨).
@@ -3373,7 +3335,7 @@ function closeMonthlyReportPage(){
   if(_mrpReturnTab==='reports')loadReportsTab();
 }
 function shiftMonthlyReportPage(delta){
-  _mrpDate.setMonth(_mrpDate.getMonth()+delta);
+  _mrpDate=shiftMonthStart(_mrpDate,delta);
   loadMonthlyReportPage();
 }
 // 콘텐츠 카테고리 도트 색상 — CAT_ICON_META의 배경색을 그대로 점 색으로 재사용
@@ -3396,7 +3358,7 @@ async function loadMonthlyReportPage(){
   const lastDayOfThisMonth=new Date(y,mo+1,0).getDate();
   const now=new Date();
   // 조회 중인 달이 "진행 중인 이번 달"이면, 통계 분모를 월 전체 일수가 아니라 "오늘까지의 경과일수"로 절단.
-  // 그래야 습관률(체크일수/분모)이나 전월 대비 증감률이 아직 지나지 않은 날짜까지 분모에 넣어 왜곡되는 문제를 막을 수 있음(2026-08-22 확정).
+  // 그래야 습관률(체크일수/분모)이나 전월 대비 증감률이 아직 지나지 않은 날짜까지 분모에 넣어 왜곡되는 문제를 막을 수 있음.
   // 과거(완결된) 달은 기존과 동일하게 그 달 전체 일수를 그대로 사용.
   const isViewingOngoingMonth=(y===now.getFullYear()&&mo===now.getMonth());
   const dim=isViewingOngoingMonth?now.getDate():lastDayOfThisMonth;
@@ -3421,12 +3383,12 @@ async function loadMonthlyReportPage(){
     supaFetch(`habit_checks?date_key=gte.${startDk}&date_key=lte.${endDk}`),
     supaFetch(`rhythm_blocks?date_key=gte.${startDk}&date_key=lte.${endDk}`),
     supaFetch(`rhythm_blocks?date_key=gte.${prevStartDk}&date_key=lte.${prevEndDk}`),
-    // 이달의 콘텐츠(renderMrpContents) 전용 데이터 — done/stopped/music 전체(최근 200개)를 한 번만 가져와
+    // 이달의 콘텐츠(renderMrpContents) 전용 데이터 — done/stopped/music 전체를 한 번만 가져와
     // 이번 달·전월 양쪽에서 공유. month_key(등록월)로 나눠 가져오면 진행중이다가 그 달에 완결된(등록은
-    // 이전 달) 콘텐츠가 누락돼 완결편수가 본앱(종료월 기준 집계) 기준과 어긋남(2026-08-27 수정) —
+    // 이전 달) 콘텐츠가 누락돼 완결편수가 본앱(종료월 기준 집계) 기준과 어긋남 —
     // 이제 _mrpContentsInRange가 이 동일 원본을 이번 달/전월 각자의 startDk~endDk로 나눠 필터링.
-    // + 멈춤 이력이 있는 콘텐츠(중단했다가 다시 이어 본 작품) — 멈춘 달에 '멈춤'으로만 보여주기 위함(2026-12-04)
-    supaFetch(`contents?or=(status.in.(done,stopped),content_cat.eq.music,pause_history.not.is.null)&order=created.desc&limit=200`),
+    // + 멈춤 이력이 있는 콘텐츠(중단했다가 다시 이어 본 작품) — 멈춘 달에 '멈춤'으로만 보여주기 위함
+    supaFetchAll(`contents?or=(status.in.(done,stopped),content_cat.eq.music,pause_history.not.is.null)&order=created.desc`),
     Promise.all(weeksInMonth.map(wk=>supaFetch(`goal_notes?note_key=eq.${encodeURIComponent('wchallenge_week:'+wk)}`))),
     supaFetch(`ai_cache?cache_key=eq.${encodeURIComponent('monthly_milestones_'+mk)}&select=content`),
     Promise.all(prevWeeksInMonth.map(wk=>supaFetch(`goal_notes?note_key=eq.${encodeURIComponent('wchallenge_week:'+wk)}`))),
@@ -3480,7 +3442,7 @@ function toggleMrpHeroFold(){
   const collapsed=slot.classList.toggle('folded');
   if(btn)btn.classList.toggle('open',!collapsed);
 }
-// ── Claude 월간 리포트 요약 연동(2026-12-04) ──
+// ── Claude 월간 리포트 요약 연동 ──
 // 매월 1일 Claude 예약 작업이 리포트 페이지를 발행하며 ai_cache 'claude_monthly_YYYY-MM'에 요약 JSON을 저장함.
 // 이 달 한눈에 = 그 요약, 궤적·수면·리듬 아래 해석 = 그 요약의 ins 문단. 앱 자체 AI 호출은 더 하지 않고,
 // 요약이 없는 예전 달은 이미 저장된 AI 문장이 있으면 그대로 보여줌.
@@ -3583,7 +3545,7 @@ async function renderMrpHero(row){
 }
 
 // 목표(왼쪽)와 숫자(오른쪽)를 반반 배치 — 목표만 두면 배너가 비어 보여 숫자 카드와 짝지음
-// [2026-09-06] habitDenominator의 의미를 "일수"에서 "활성 습관-일수 총합"으로 변경(renderMonthStatBar와 동일 원칙).
+// habitDenominator의 의미를 "일수"에서 "활성 습관-일수 총합"으로 변경(renderMonthStatBar와 동일 원칙).
 // 호출부(loadMonthlyReportPage)가 _activeHabitDayCount로 미리 계산해 넘기므로, 여기선 habits.length 곱셈 없이 그대로 사용.
 function renderMrpGoalsAndStats(goalRow,todos,memos,sleepRows,habits,habitChecks,habitDenominator,prevTodos,prevHabitChecks,prevMemos,prevHabitDenominator,vacationRanges,prevVacationRanges){
   const goalsEl=document.getElementById('mrp-goals');
@@ -3597,7 +3559,7 @@ function renderMrpGoalsAndStats(goalRow,todos,memos,sleepRows,habits,habitChecks
   const habitPct=habitDenominator?Math.round(_uniqueHabitCheckCount(habitChecks,vacationRanges)/habitDenominator*100):0;
 
   // 전월 대비(각 통계 하단에 증감만 짧게) — 전월 분모(prevHabitDenominator)는 이번 달과 별개로, 진행 중인 달이면
-  // 동일하게 "오늘까지의 경과일수"로 절단된 값이 상위(loadMonthlyReportPage)에서 넘어옴(2026-08-22 확정).
+  // 동일하게 "오늘까지의 경과일수"로 절단된 값이 상위(loadMonthlyReportPage)에서 넘어옴.
   const prevDoneTodos=(prevTodos||[]).filter(t=>t.done).length;
   const prevMemoCount=(prevMemos||[]).length;
   const prevDenom=prevHabitDenominator||habitDenominator;
@@ -3637,7 +3599,7 @@ function _mrpSmoothPath(points){
 // (2026-08-22: 생활밸런스 100% 절대기준선을 그렸었으나, 지표별 정규화 스케일이 서로 달라 같은 캔버스에 절대값 기준선을
 //  그리면 다른 지표(수면 등)까지 그 높이가 "0 기준"인 것처럼 보이는 착시가 생겨 제거함. 절대 달성 여부는 하단 tail 숫자로 확인.)
 // 주차 라벨을 누르면 그 주차의 세 지표 실제 수치를 라벨 아래에 펼쳐 보여줌(그래프 자체는 정규화된 상대값이라
-// 오독 소지가 있어, 정확한 숫자가 궁금할 때 확인할 수 있게 함, 2026-08-22).
+// 오독 소지가 있어, 정확한 숫자가 궁금할 때 확인할 수 있게 함).
 function _mrpWaveWeekDetailHtml(rows,weekIdx){
   return rows.map(r=>{
     const v=r.values[weekIdx];
@@ -3709,7 +3671,7 @@ function _mrpWaveSvg(rows,weekCount,tailOverridesByKey){
     weekDetails+
     `<div class="mrp-wave-tail">${tailVals}</div>`;
 }
-// 생활밸런스(업무 대비 개인작업) 목표 비율 — 업무 3시간당 개인작업(작업 카테고리) 2시간이 이상적이라는 기준(2026-08-22 확정).
+// 생활밸런스(업무 대비 개인작업) 목표 비율 — 업무 3시간당 개인작업(작업 카테고리) 2시간이 이상적이라는 기준.
 const WORK_NOTE_TARGET_RATIO=2/3;
 async function renderMrpTrajectory(mk,sleepRows,habits,habitChecks,rblocks,weeksInMonth,dim,prevData,cacheRow,heroComment,refContext,vacationRanges){
   const el=document.getElementById('mrp-traj');
@@ -3717,7 +3679,7 @@ async function renderMrpTrajectory(mk,sleepRows,habits,habitChecks,rblocks,weeks
 
   // weeksInMonth는 그 달에 속하는 모든 주차(목요일 기준)를 담고 있는데, 진행 중인 달이면 아직 지나지 않은
   // 미래 주차도 포함돼있어 습관율이 "데이터 없음"이 아니라 "체크 0건→0%"로 계산되며 그래프가 미래까지 이어지는
-  // 문제가 있었음 — dim(오늘까지 절단된 일수) 이후 시작하는 주차는 아예 제외(2026-08-22 확정).
+  // 문제가 있었음 — dim(오늘까지 절단된 일수) 이후 시작하는 주차는 아예 제외.
   const validWeeksInMonth=weeksInMonth.filter(wk=>{
     const wkStartDay=parseInt(wk.slice(8,10),10);
     const wkMonth=wk.slice(0,7);
@@ -3760,8 +3722,8 @@ async function renderMrpTrajectory(mk,sleepRows,habits,habitChecks,rblocks,weeks
   ];
 
   // 하단 tail 요약값 — 그래프는 주차별 오르내림이지만, tail 숫자만큼은 "이 달 전체 평균"으로 다시 계산해
-  // 다른 카드(이달의 수면/습관 달성률)와 값이 일치하도록 함(2026-08-22, 마지막 주차 값 표시 문제 수정).
-  // 수면 지표는 시간이 아니라 컨디션 점수 기준(2026-08-22, 시간과 컨디션이 항상 같이 움직이지 않아 해석에 혼선이 있어 변경).
+  // 다른 카드(이달의 수면/습관 달성률)와 값이 일치하도록 함(마지막 주차 값 표시 문제 수정).
+  // 수면 지표는 시간이 아니라 컨디션 점수 기준(시간과 컨디션이 항상 같이 움직이지 않아 해석에 혼선이 있어 변경).
   const monthAvgSleep=_avgSleepScoreOf(sleepRows);
   const monthAvgHabit=habits.length?Math.round(_uniqueHabitCheckCount(habitChecks,vacationRanges)/(habits.length*dim)*100):null;
   const monthWorkMin=_rhythmSumCatMin(rblocks,'work');
@@ -3771,7 +3733,7 @@ async function renderMrpTrajectory(mk,sleepRows,habits,habitChecks,rblocks,weeks
 
   el.innerHTML=_mrpWaveSvg(rows,validWeeksInMonth.length,tailOverridesByKey)+`<div id="mrp-traj-ai" style="margin-top:14px;"></div>`;
 
-  // ── 궤적 해석 ── Claude 월간 리포트의 흐름 해석을 우선, 없으면 예전에 저장된 AI 문장만(새로 생성하지 않음, 2026-12-04)
+  // ── 궤적 해석 ── Claude 월간 리포트의 흐름 해석을 우선, 없으면 예전에 저장된 AI 문장만(새로 생성하지 않음)
   const aiEl=document.getElementById('mrp-traj-ai');
   if(await _mrpShowClaudeIns('trend',aiEl))return;
   if(cacheRow&&cacheRow.content){
@@ -3858,7 +3820,7 @@ async function renderMrpSleep(mk,sleepRows,prevSleepRows,cacheRow,refContext,her
   </div>
   <div id="mrp-sleep-ai" style="margin-top:0;"></div>`;
 
-  // 수면 해석 — Claude 월간 리포트 수면 카드 해석 우선, 없으면 예전에 저장된 AI 문장만(새로 생성하지 않음, 2026-12-04)
+  // 수면 해석 — Claude 월간 리포트 수면 카드 해석 우선, 없으면 예전에 저장된 AI 문장만(새로 생성하지 않음)
   const aiEl=document.getElementById('mrp-sleep-ai');
   if(await _mrpShowClaudeIns('sleep',aiEl)){aiEl.firstChild&&aiEl.firstChild.classList.add('mt');return;}
   if(cacheRow&&cacheRow.content){
@@ -3920,7 +3882,7 @@ function renderMrpRhythm(rblocks,prevRblocks){
 }
 
 // 이 달의 리듬 분석 — 순수하게 카테고리별 시간 배분(리듬)의 이야기만 다룸. 목표/미션 연결이나 "마디(전환점)" 개념은
-// 다루지 않음(이전엔 "마디"로 목표×리듬을 엮었으나, 각 프롬프트가 겹치지 않게 역할을 분리하며 리듬 전용으로 재정의함, 2026-08-22).
+// 다루지 않음(이전엔 "마디"로 목표×리듬을 엮었으나, 각 프롬프트가 겹치지 않게 역할을 분리하며 리듬 전용으로 재정의함).
 // 캐시가 있으면 그대로 쓰고, 없고 API 키가 있으면 그 자리에서 1회 생성(아카이브 페이지를 실제로 열었을 때만 생성 — 자동 발행 없음).
 async function renderMrpMilestones(mk,rblocks,prevRblocks,weeksInMonth,wcRowsList,cacheRow,prevWcRowsList,heroComment,refContext){
   const el=document.getElementById('mrp-milestones');
@@ -3931,7 +3893,7 @@ async function renderMrpMilestones(mk,rblocks,prevRblocks,weeksInMonth,wcRowsLis
     el.innerHTML=`<div class="mrp-rhythm-ai-text">${escapeHtml(text)}</div>`;
   };
 
-  // 리듬 해석 — Claude 월간 리포트 '하루의 시간 쓰임' 해석 우선, 없으면 예전에 저장된 AI 문장만(새로 생성하지 않음, 2026-12-04)
+  // 리듬 해석 — Claude 월간 리포트 '하루의 시간 쓰임' 해석 우선, 없으면 예전에 저장된 AI 문장만(새로 생성하지 않음)
   if(await _mrpShowClaudeIns('rhythm',el))return;
   if(cacheRow&&cacheRow.content){
     try{
@@ -4077,7 +4039,7 @@ function renderMrpContents(contents,startDk,endDk,rblocks,prevContents,prevRbloc
   const pausedInRange=_mrpPausedInRange(contents,startDk,endDk,inRange);
   // 탭 행(카드 제목 옆) 총 감상 시간 — 드라마/독서는 리듬 기록, 영화는 러닝타임(total_unit) 고정 집계.
   // 영화의 월 소속은 완결편수와 동일하게 end_date 기준(_mrpContentsInRange)이라 inRange를 그대로 재사용 —
-  // 등록월(month_key) 기준 별도 필터를 쓰던 예전 방식은 두 기준이 어긋나는 버그를 반복적으로 만들어 폐기(2026-08-27).
+  // 등록월(month_key) 기준 별도 필터를 쓰던 예전 방식은 두 기준이 어긋나는 버그를 반복적으로 만들어 폐기.
   const t=_calcWatchTimeByCat(rblocks||[],inRange,contents);
   const totalEl=document.getElementById('mrp-contents-total');
   if(totalEl)totalEl.textContent=t.total>0?_fmtDur(t.total):'';
@@ -4135,7 +4097,7 @@ function toggleMrpContentsView(){
 }
 
 // ══════════════════════════════════════════════════════════
-// 화면별 좌우 스와이프 이동 — 오늘 → 주간 → 월간 → 통계 → 연간 순으로 탭 자체를 순환 이동
+// 화면별 좌우 스와이프 이동 — 오늘 → 주간 → 월간 → 리포트 → 연간 순으로 탭 자체를 이동(TAB_ORDER)
 // ══════════════════════════════════════════════════════════
 (function setupSwipeNav(){
   const wrap=document.querySelector('.main-wrap');
@@ -4165,8 +4127,8 @@ function toggleMrpContentsView(){
 })();
 
 // ══════════════════════════════════════════════════════════
-// 연간탭 내부 서브뷰(요약→습관→콘텐츠→리듬→수면) 좌우 스와이프 전환 — 위 setupSwipeNav와 동일 패턴,
-// 대상만 상단 탭이 아니라 .yr-tab-chip 순서로. 연간탭이 열려있을 때만 동작(2026-08).
+// 연간탭 서브탭(칩 순서: 한눈에→습관→리듬→수면→콘텐츠→기록→몸·식사) 좌우 스와이프 전환 — 위 setupSwipeNav와 같은 패턴,
+// 대상만 상단 탭이 아니라 .yr-tab-chip 순서로. 연간탭이 열려있을 때만 동작.
 // ══════════════════════════════════════════════════════════
 (function setupYrSwipeNav(){
   const wrap=document.getElementById('tab-yearly');
@@ -4198,7 +4160,7 @@ function toggleMrpContentsView(){
 
 // ══════════════════════════════════════════════════════════
 // 코멘트 모아보기(타임라인, 읽기 전용) — 본앱 로직 이식, supaFetch 기반으로 재작성
-// 완결 코멘트(contents.review+stars)와 감상 메모(contents.notes[], 2026-08-29 통합)를 함께 모아 보여줌.
+// 완결 코멘트(contents.review+stars)와 감상 메모(contents.notes[])를 함께 모아 보여줌.
 // ══════════════════════════════════════════════════════════
 let _chNoteTimelineView='date';
 let _cgridMode='grid'; // 'grid'(콘텐츠 모아보기) | 'timeline'(로그 모아보기) — 제목을 눌러 전환
@@ -4261,7 +4223,7 @@ async function _chCollectNoteSource(contentsData){
   });
   // 감상로그 — 감상시간(rhythm_blocks)과 진행률(content_daily_log)을 날짜+cid 기준으로 병합.
   // 공용 헬퍼(_loadContentLogsAndSessions, 'range' 모드)로 조회 — 콘텐츠 모아보기 상세와 동일 로직 재사용
-  // (2026-09-12 통합, 중복 쿼리/범위계산 제거). cid 매칭용 원본은 이번 달+전월 콘텐츠를 함께 사용(전월 등록·
+  // (중복 쿼리/범위계산 제거). cid 매칭용 원본은 이번 달+전월 콘텐츠를 함께 사용(전월 등록·
   // 이번달까지 진행중인 콘텐츠의 리듬블록 매칭 실패를 막기 위함) — 단, 실제로 타임라인에 표시되는 대상
   // (finals/notes/logs)은 위에서 이미 이번 달 contents만으로 만들어졌으므로 전월 콘텐츠가 화면에 새로 뜨는 일은 없음.
   const cids=[...new Set(contents.map(c=>c.client_id).filter(Boolean))];
@@ -4318,7 +4280,7 @@ async function renderContentNoteTimeline(contentsData){
 }
 // 날짜순 뷰 — 날짜별로 묶어 최신순 정렬, 완결 카드 먼저 + 감상로그·메모는 곁가지로
 // 날짜순 뷰 — 날짜별로 묶어 최신순 정렬. 같은 날짜 안에서도 동일 작품(cid)의 로그·메모·완결은
-// 하나의 카드로 병합해 보여줌(2026-09-12, 구조 개편) — "동일 콘텐츠의 감상기록과 감상평이 따로 노는" 문제 해결.
+// 하나의 카드로 병합해 보여줌(구조 개편) — "동일 콘텐츠의 감상기록과 감상평이 따로 노는" 문제 해결.
 // cid 없는 항목(구버전 리듬블록 텍스트 폴백 등)은 병합 대상이 없으므로 기존처럼 개별 행 유지.
 function _chRenderNoteTimelineByDate(finals,notes,logs){
   const byDate={};
@@ -4465,7 +4427,7 @@ function _chNoteRowHtml(n,showTime){
   const bodyHtml=`<div class="ch-tlA-text">${escapeHtml(n.text||'')}</div>`;
   return _chTlRowHtml(m.color,n.poster,titleRowHtml,bodyHtml);
 }
-// 감상로그 행 — 코멘트/메모가 없는 순수 진행률·감상시간 기록. 도트는 다른 타입과 동일하게 카테고리색 사용(2026-09-11).
+// 감상로그 행 — 코멘트/메모가 없는 순수 진행률·감상시간 기록. 도트는 다른 타입과 동일하게 카테고리색 사용.
 function _chLogRowHtml(l){
   const m=WCAL_CAT_META[l.cat]||{label:'',color:'rgba(140,175,150,0.85)'};
   const titleRowHtml=`<span class="ch-tlA-title">${escapeHtml(l.title||'')}</span><span class="ch-tlA-cat-tag">${m.label}</span>`;
@@ -4475,32 +4437,13 @@ function _chLogRowHtml(l){
 }
 
 // ══════════════════════════════════════════════════════════════════════════
-// 연간탭 (Yearly Tab)
-// 아래는 tablet.js 본체의 확장부로, 독립 모듈이 아니라 위 함수들과 동일한
-// 전역 스코프에서 동작하며 supaFetch/escapeHtml/RHYTHM_CATS 등 본체 유틸을 그대로 재사용함.
-// (기존 yearly-report.js 파일을 여기 병합 — 2026-08)
+// 연간탭 — 한눈에 · 습관 · 리듬 · 수면 · 콘텐츠 · 기록 · 몸·식사 (2026-12 재개편)
+// 공통 기반: 연도 이동, 부분 달 자동 판정(_yrMonthStates), 12칸 월 축(_yr12), 서브탭 지연 렌더(_yrRenderView).
+// 집계는 본체 유틸(_rhythmDurByCat, _sleepDurMinOf, countContentsCompletedInRange 등)을 그대로 씀.
 // ══════════════════════════════════════════════════════════════════════════
 
-// ══════════════════════════════════════════════════════════
-// 연간탭(yearly) 세부 함수 모음
-// 기존 앱 헬퍼를 최대한 재사용하고, 신규 로직은 "연간탭 전용"으로 명시.
-//
-// 재사용하는 기존 함수/상수 (신규 작성 없음, 그대로 호출):
-//   supaFetch, monthKeyOf, weekKeyOf, pad, dateKey, escapeHtml
-//   RHYTHM_CATS, CAT_ICON_META, HABIT_ICON_RULES
-//   getHabitIcon, getHabitIconColor
-//   getSleepScoreLevel, calcSleepRegularity, _sleepStatsOf, _sleepDurMinOf
-//   _rhythmDurByCat, _rhythmSumCatMin, _fmtDur
-//   _mrpContentsInRange, countContentsCompletedInRange
-//   SLEEP_GOAL_MIN, SLEEP_SCORE_LEVELS
-//
-// 신규로 만든 것 (연간탭에만 필요, 이 파일에 정의):
-//   _yrCoreWindowStat                           — 코어 회복구간(23~02시) 점유율
-//   _yrCoreVsDurationComment                    — 코어구간×수면시간, 룰 기반 3~4단계 코멘트(비-API)
-// ══════════════════════════════════════════════════════════
-
-// ── 연간탭 진입/이탈 — switchTab('yearly')를 그대로 사용(기존 openYearlyTab 중복 제거, 2026-08) ──
-// [2026-12 재개편] 한눈에(1년 지도) + 영역별 12개월 흐름 서브탭. 서브탭은 처음 열 때 그림(진입을 가볍게),
+// ── 연간탭 진입/이탈 — switchTab('yearly')를 그대로 사용(기존 openYearlyTab 중복 제거) ──
+// 한눈에(1년 지도) + 영역별 12개월 흐름 서브탭. 서브탭은 처음 열 때 그림(진입을 가볍게),
 // 연도는 제목 옆 ‹ › 로 이동(기록이 있는 첫 해 ~ 올해).
 let _yrDate=new Date();
 let _yrCtx=null;            // 지금 보고 있는 해의 조회 결과(서브탭을 나중에 그릴 때 재사용)
@@ -4619,20 +4562,22 @@ async function loadYearlyTab(){
   _yrRenderYearNav(y);
 
   const [todos,memos,onelineRows,sleepRows,habits,habitChecks,rblocks,contents,goalRows,vacationRanges,bodyRecs,mealRows,firstMemo]=await Promise.all([
-    supaFetch(`todos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=done,date_key`),
-    supaFetch(`memos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=id,text,date_key`),
+    supaFetchAll(`todos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=done,date_key`),
+    supaFetchAll(`memos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=id,text,date_key`),
     // 하루한줄(goal_notes, note_key='oneline:YYYY-MM-DD') — renderWeekKeywords와 동일하게 메모와 합쳐 집계
     supaFetch(`goal_notes?note_key=like.oneline:${y}*&select=note_key,lines`),
-    supaFetch(`sleep?date_key=gte.${startDk}&date_key=lte.${endDk}&select=score,sleep_time,wake_time,date_key`),
+    supaFetchAll(`sleep?date_key=gte.${startDk}&date_key=lte.${endDk}&select=score,sleep_time,wake_time,date_key`),
     supaFetch(`habits?order=sort_order.asc`),
-    supaFetch(`habit_checks?date_key=gte.${startDk}&date_key=lte.${endDk}`),
-    supaFetch(`rhythm_blocks?date_key=gte.${startDk}&date_key=lte.${endDk}`),
-    supaFetch(`contents?or=(status.in.(done,stopped),content_cat.eq.music)&order=created.desc&limit=500`),
+    supaFetchAll(`habit_checks?date_key=gte.${startDk}&date_key=lte.${endDk}`),
+    supaFetchAll(`rhythm_blocks?date_key=gte.${startDk}&date_key=lte.${endDk}`),
+    // 콘텐츠는 전체(진행 중 포함) — 감상 리듬 블록의 콘텐츠 식별(content_cid)이 해를 넘겨 완결되는 작품도 맞게 되도록.
+    // 완결·음악 판정은 각 렌더 함수가 날짜로 직접 거름(countContentsCompletedInRange 등)
+    supaFetchAll(`contents?order=created.desc`),
     supaFetch(`ai_cache?cache_key=like.quarterly_summary_${y}*&select=cache_key,content`),
     fetchVacationRanges(startDk,endDk),
     // 몸 · 식사 — 측정은 전체(작은 표, 올해 첫 측정 직전 기준점 찾기용)
     supaFetch(`body_records?order=date_key.asc&select=date_key,weight,fat_pct,fat_kg,muscle`),
-    supaFetch(`meal_entries?date_key=gte.${startDk}&date_key=lte.${endDk}&select=date_key`),
+    supaFetchAll(`meal_entries?date_key=gte.${startDk}&date_key=lte.${endDk}&select=date_key`),
     _yrMinYear==null?supaFetch('memos?order=date_key.asc&limit=1&select=date_key'):Promise.resolve(null)
   ]);
   if(gen!==_yrLoadGen)return;
@@ -4677,7 +4622,7 @@ async function loadYearlyTab(){
 }
 
 // ══════════════════════════════════════════════════════════
-// 몸 · 식사 (본앱 웰니스 허브 연동, 2026-12-07)
+// 몸 · 식사 (본앱 웰니스 허브 연동)
 // 시작 이후 변화 + 측정 추세(체지방률·골격근량)와 월별 외식·음주·운동을 같은 달 축에 겹친 그래프.
 // 측정 구간은 목록으로 늘어놓지 않고(1년이면 50줄 넘음), 그래프의 측정점을 누르면 아래 상세 칸 하나가 그 구간으로 바뀜.
 // 구간 = 직전 측정일 ≤ 날짜 < 이번 측정일. 집계 규칙은 _wellnessFlowOf(월간 카드와 공용).
@@ -4695,8 +4640,8 @@ async function renderYrBodyTab(ctx,allRecs){
   const fromDk=series[0].date_key;
   // 식사·운동은 기준점부터(작년 기준점이면 그 구간까지 포함되도록) 별도 조회
   const [mealRows,exRows]=await Promise.all([
-    supaFetch(`meal_entries?date_key=gte.${fromDk}&date_key=lte.${ye}&select=date_key,menu,eating_out,alcohol`),
-    supaFetch(`${WL_EXERCISE_SELECT}&date_key=gte.${fromDk}&date_key=lte.${ye}`)
+    supaFetchAll(`meal_entries?date_key=gte.${fromDk}&date_key=lte.${ye}&select=date_key,menu,eating_out,alcohol`),
+    supaFetchAll(`${WL_EXERCISE_SELECT}&date_key=gte.${fromDk}&date_key=lte.${ye}`)
   ]);
 
   const first=series[0],last=series[series.length-1];
@@ -4902,11 +4847,12 @@ function _yrSummaryHeroHtml(ctx){
   const doneTodos=ctx.todos.filter(t=>t.done).length;
   const finished=(ctx.contents||[]).filter(c=>c.content_cat!=='music'&&_isContentFinished(c)&&c.end_date&&c.end_date.startsWith(String(ctx.y))).length;
   const ex=ctx.rblocks.filter(b=>b.cat==='exercise'&&b.end_time).length;
-  const lead=m0>1?`${m0}월에 시작해<br>${days.size}일의 하루를 남겼어요`:`${days.size}일의 하루를<br>남겼어요`;
+  // 새해 첫날처럼 아직 기록이 하나도 없으면 0을 늘어놓는 대신 짧은 안내
+  const lead=!days.size?'아직 올해 남긴<br>기록이 없어요':m0>1?`${m0}월에 시작해<br>${days.size}일의 하루를 남겼어요`:`${days.size}일의 하루를<br>남겼어요`;
   const n=(val,unit,icon,color,lbl)=>`<div class="yv-n"><b>${val}<small>${unit}</small></b><i class="ti ${icon}" style="color:${color};" aria-hidden="true"></i>${lbl}</div>`;
   return `<div class="bento-item">
     <div class="yv-hero">
-      <div class="yv-hero-lead"><b>${months}개월의 기록</b>${lead}</div>
+      <div class="yv-hero-lead"><b>${days.size?`${months}개월의 기록`:`${ctx.y}년의 기록`}</b>${lead}</div>
       ${n(ctx.memos.length,'개','ti-notes','var(--pal-orange-text)','메모')}
       ${n(ctx.onelineRows.length,'일','ti-quote','var(--pal-orange-text)','하루한줄')}
       ${n(finished,'편','ti-stack-2','var(--pal-pink-text)','완결 콘텐츠')}
@@ -5058,7 +5004,7 @@ function _yrHabitOverallStats(ctx){
   return ctx._habitStatsCache;
 }
 
-// 습관 색상 — 카탈로그 개편(2026-09-06)으로 색상 종류가 4개→7개로 늘어남에 맞춰 확장.
+// 습관 색상 — 카탈로그 개편으로 색상 종류가 4개→7개로 늘어남에 맞춰 확장.
 // (본앱에서 'peach'로 잘못 명명됐던 것을 실제 존재하는 팔레트인 'orange'로 정정한 것과 동일하게 맞춤)
 const YR_HABIT_COLOR_MAP={mint:'rgba(var(--pal-mint-rgb),1)',pink:'rgba(var(--pal-pink-rgb),1)',sky:'rgba(var(--pal-sky-rgb),1)',yellow:'rgba(var(--pal-yellow-rgb),1)',lavender:'rgba(var(--pal-lavender-rgb),1)',orange:'rgba(var(--pal-orange-rgb),1)',warmgray:'rgba(var(--pal-warmgray-rgb),1)',lime:'rgba(var(--pal-lime-rgb),1)'};
 
@@ -5184,7 +5130,7 @@ function renderYrHabitInsights(ctx,habitStats){
 }
 
 // ══════════════════════════════════════════════════════════
-// 콘텐츠 — 갤러리(완결 콘텐츠 포스터 모음), 분기(Q1~Q4)별 소비량, 전분기 대비
+// 콘텐츠 — 올해의 감상 아카이브(완결 포스터 모음) + 월별 감상 그리드 + 월별 감상 시간
 // ══════════════════════════════════════════════════════════
 
 // 연간탭 전용 갤러리 상태 — 월간탭 cgrid(_cgridActiveId 등)와 완전히 분리(동시에 열려있을 때 서로 간섭 방지).
@@ -5259,7 +5205,7 @@ function yrCgridSetFilter(cat){
 }
 
 // 올해 완결된 콘텐츠(book/drama/movie, done/stopped) + 올해 등록된 음악을 최근순으로 전부 — 배너 높이를
-// 고정하고 내부 스크롤을 넣어(2026-08) 개수 제한 없이 다 보여줌. 연말결산 성격의 배너라 음악도 포함(2026-08):
+// 고정하고 내부 스크롤을 넣어 개수 제한 없이 다 보여줌. 연말결산 성격의 배너라 음악도 포함:
 // 음악은 완결 개념이 없어(등록일만 존재) 다른 콘텐츠 비교 전반에서는 계속 제외하지만, 이 아카이브만은
 // countContentsCompletedInRange와 동일하게 등록일(start_date) 기준으로 넣음 — 정렬용 날짜도 그 기준을 따름.
 function renderYrContentGallery(ctx){
@@ -5303,13 +5249,13 @@ function renderYrContentGallery(ctx){
 // 콘텐츠탭 — 월별 감상 그리드 (연력 스타일 3x4 타일, 아카이브 배너 옆 1:1 분할)
 // 각 달 타일: 그 달 완결/등록 콘텐츠 총 개수를 중앙에 크게 표시, 배경은 월별 고정 파스텔색(12색, 앱 내
 // 기존 팔레트 재사용 — 리듬 8색 우선 + 팔레트에서 4색 보충)으로 다채롭게. 클릭하면 아카이브 배너와 동일한
-// 패턴으로, 클릭한 달이 속한 행 바로 아래에 그 달의 목록(포스터+제목)이 펼쳐짐(2026-08).
+// 패턴으로, 클릭한 달이 속한 행 바로 아래에 그 달의 목록(포스터+제목)이 펼쳐짐.
 // 높이는 아카이브와 같은 고정 높이(CSS .yr-cgrid-refcard,.yr-mgrid-card) + 안쪽 스크롤.
 // ══════════════════════════════════════════════════════════
 
 // 월별 고정 파스텔 12색 — 리듬 8색(RHYTHM_CATS 순서, 앱에서 가장 많이 쓰이는 팔레트)을 우선 사용하고,
 // 리듬 8색과 톤이 겹치지 않는 --pal-* 4색(warmgray/lavender/rose/pink)으로 나머지를 보충해 12개월에 1:1 고정 배정.
-// 콘텐츠 카테고리(3~4종)로는 색이 다양해지지 않아서 "그 달"에 색을 고정 배정하는 방식을 택함(2026-08).
+// 콘텐츠 카테고리(3~4종)로는 색이 다양해지지 않아서 "그 달"에 색을 고정 배정하는 방식을 택함.
 const YR_MGRID_MONTH_COLORS=[
   'rgba(var(--pal-pink-rgb),0.80)','rgba(var(--pal-mint-rgb),0.55)','rgba(var(--pal-orange-rgb),0.82)','rgba(var(--pal-sky-rgb),0.30)',
   'rgba(var(--pal-rose-rgb),0.25)','rgba(var(--pal-yellow-rgb),0.82)','rgba(var(--pal-lavender-rgb),0.80)','rgba(var(--pal-lime-rgb),0.82)',
@@ -5330,7 +5276,7 @@ function _yrMonthGridTileHtml(m,monthItems,isFuture){
   </div>`;
 }
 
-// 그 달 목록 아이템 — 그리드형이 아닌 목록형(작은 정사각 포스터+제목 한 줄), 클릭 시 그 항목 바로 아래 상세(별점/총평) 펼침(2026-08).
+// 그 달 목록 아이템 — 그리드형이 아닌 목록형(작은 정사각 포스터+제목 한 줄), 클릭 시 그 항목 바로 아래 상세(별점/총평) 펼침.
 let _yrMonthGridItemActiveId=null;
 function _yrMgridItemHtml(c){
   const meta=CAT_ICON_META[c.content_cat]||{icon:'ti-stack-2',bg:'rgba(150,150,150,1)'};
@@ -5511,7 +5457,7 @@ function renderYrContentTimeBars(ctx){
 
 
 // ══════════════════════════════════════════════════════════
-// 리듬 — 표준하루밸런스 → 8대카테고리그리드 → 핵심리듬 월별흐름 → 늘고/줄어든 리듬
+// 리듬 — 8대 카테고리 일평균 → 핵심 리듬 월별 흐름 → 늘고/줄어든 리듬
 // ══════════════════════════════════════════════════════════
 
 // ── 리듬 월별 그룹핑 헬퍼 — ctx.rblocks를 연초~elapsedMonths까지 월별로 나눠 각 달의 블록을 콜백에 넘김.
@@ -5556,7 +5502,7 @@ function renderYrRhythmMonthlyFlow(ctx){
   if(!el)return;
   if(!ctx.rblocks.length){el.innerHTML='<div class="empty-msg">기록된 리듬이 없어요</div>';return;}
   const {d:totalByCat}=_rhythmDurByCat(ctx.rblocks);
-  // 외출(appointment)은 이동·약속처럼 예외적 성격이라 이 배너의 top4 후보에서만 제외(수면·식사가 별도 관리되는 것과 같은 맥락, 2026-08).
+  // 외출(appointment)은 이동·약속처럼 예외적 성격이라 이 배너의 top4 후보에서만 제외(수면·식사가 별도 관리되는 것과 같은 맥락).
   const top4=Object.entries(totalByCat).filter(([k])=>k!=='appointment').sort((a,b)=>b[1]-a[1]).slice(0,4).map(([k])=>k);
 
   const byMonth=_yrByMonth(ctx,blocksInMonth=>_rhythmDurByCat(blocksInMonth).d);
@@ -5596,7 +5542,7 @@ function renderYrRhythmMonthlyFlow(ctx){
 }
 
 // 가장 늘어난 리듬 / 가장 줄어든 리듬 — 습관탭 BEST FLOW/NEEDS CARE와 동일 원칙(전월 대비 아님, 시작달 대비
-// 최근달 증감). 연간탭은 전체 흐름을 다루는 자리이고 전월 비교는 월간리포트의 역할이라 그 기준을 그대로 따름(2026-08).
+// 최근달 증감). 연간탭은 전체 흐름을 다루는 자리이고 전월 비교는 월간리포트의 역할이라 그 기준을 그대로 따름.
 // 외출(appointment)은 이동·약속 성격이라 후보에서 제외(renderYrRhythmMonthlyFlow의 top4 선정과 동일 방침).
 // 2026-08 수정: 월 총합(분) 그대로 비교하면 "그 달에 며칠 기록했는지"에 따라 착시가 생김(기록을 늦게 시작한 달은
 // 총합 자체가 작게 나와 증감폭이 실제보다 과장됨). 일평균(그 카테고리가 실제 기록된 날 기준)으로 바꾸고,
@@ -5678,7 +5624,7 @@ function renderYrRhythmChangeInsights(ctx){
 }
 
 // ══════════════════════════════════════════════════════════
-// 수면 — 목표 달성률, 수면시간 분포, 코어 회복구간
+// 수면 — 평균 3칸 → 월별 수면 띠 → 코어 구간·규칙성 → 컨디션 낮은 날의 공통점
 // ══════════════════════════════════════════════════════════
 function _yrCoreWindowStat(validRows){
   // 코어 회복구간 23:00~02:00 — sleep_time을 새벽 4시 컷 기준으로 보정(toDawnAdjustedMin, 기존 DAWN_CUTOFF_MIN 관례와 동일)한 뒤 판정.
@@ -5697,7 +5643,7 @@ function _yrCoreWindowStat(validRows){
 // 실제 상관계수 계산 없이 흉내: ≥85% 뚜렷하게 / 70~84% 안정적인 편 / 55~69% 약한 경향 / <55%(또는 표본부족) 상관관계 언급 생략
 // 룰 기반 코멘트(비-API) — 코어구간 사수율에 수면 규칙성 점수를 더해 교차 판단.
 // 코어구간(언제 잤는지)만으론 "이른 시각에 잤다"까지만 알 수 있고, 매일 그 시각이 들쭉날쭉했는지는
-// 규칙성 점수가 있어야 판단 가능해 함께 반영(2026-08). 실제 상관계수 계산 없이 두 지표의 조합만으로 표현 강도를 다르게.
+// 규칙성 점수가 있어야 판단 가능해 함께 반영. 실제 상관계수 계산 없이 두 지표의 조합만으로 표현 강도를 다르게.
 function _yrCoreVsDurationComment(corePct,sampleSize,reg){
   if(sampleSize<20)return null; // 표본 부족 — 분포 사실만 서술, 상관관계는 언급하지 않음
   const regScore=reg?reg.score:null;
@@ -5740,7 +5686,7 @@ function renderYrSleepTab(ctx){
   const coreComment=_yrCoreVsDurationComment(core.pct,validRows.length,reg);
 
   // 수면 규칙성 — 취침/기상 시각의 표준편차를 100점 만점으로 환산(calcSleepRegularity, 주간/월간 리포트와 동일 계산).
-  // 코어구간(언제 잤는지) 옆에 나란히 두어 "얼마나 일정하게 잤는지"를 함께 보여줌(2026-08, 여백 채움 겸 신규 배너).
+  // 코어구간(언제 잤는지) 옆에 나란히 두어 "얼마나 일정하게 잤는지"를 함께 보여줌(여백 채움 겸 신규 배너).
   const regHtml=reg?`
     <div class="mrsl-half-card">
       <div class="mrsl-half-title">수면 규칙성</div>
@@ -5816,7 +5762,7 @@ function yrSleepPick(m){_yrSleepSel=m;if(_yrCtx)renderYrSleepStrip(_yrCtx);}
 
 // 컨디션 낮은 날, 전날의 공통점 — 단일 원인으로 단정하지 않고 여러 요인(업무·외출·휴식시간, 취침시각,
 // 전날 컨디션)을 동시에 계산해 유의미하게 차이나는 것만 전부 나열. 하나만 골라 "이것 때문"이라고 말하는 건
-// 성급한 단정이라는 피드백 반영(2026-08) — 복합 요인을 있는 그대로 보여주는 게 정직하다는 원칙.
+// 성급한 단정이라는 피드백 반영 — 복합 요인을 있는 그대로 보여주는 게 정직하다는 원칙.
 // 대상 날짜는 "전날"(date_key-1) — sleep.date_key는 기상일 기준이라 그 전날이 실제로 깨어있던 낮 시간대.
 function renderYrSleepConditionTrace(ctx,validRows){
   const el=document.getElementById('yr-sleep-condition-trace');
@@ -5949,7 +5895,7 @@ function renderYrSleepConditionTrace(ctx,validRows){
 }
 
 // ══════════════════════════════════════════════════════════
-// 기록 (2026-12 신설) — 월별 메모 수 + 하루한줄 쓴 날 %(오프 날은 분모에서 제외), 올해의 키워드(고정 배치),
+// 기록 — 월별 메모 수 + 하루한줄 쓴 날 %(오프 날은 분모에서 제외), 올해의 키워드(고정 배치),
 // 월 칸을 누르면 그 달 가장 길게 쓴 메모 한 줄 — 그 해에 무슨 생각을 했는지 다시 읽는 자리
 // ══════════════════════════════════════════════════════════
 let _yrNoteSel=null;
@@ -6052,6 +5998,7 @@ function shiftTimelineDate(delta){
 // 심했던 이유는 syncTimelineTrackHeight의 2차 renderTimelineTrack 호출이 rAF로 한 박자 늦게 실행되기
 // 때문 — 그 사이 다음 날짜 이동이 끼어들면 이전 dk로 지연 실행된 렌더가 마지막에 승리해버림).
 let _tlLoadGen=0;
+let _tlDoSync=null; // 가장 최근 로드의 높이 동기화 함수 — 우측 영역 ResizeObserver가 이걸 부름
 
 async function loadTimelineTab(){
   const myGen=++_tlLoadGen;
@@ -6061,7 +6008,7 @@ async function loadTimelineTab(){
 
   // 연속일정(며칠짜리 일정)은 시작일의 date_key에만 저장되므로, 오늘 하루치 조회로는 잡히지 않는다.
   // 본앱 getActiveMultiDayEvents와 동일 원칙(최근 MULTIDAY_LOOKBACK_DAYS일 lookback) — 여기선 로컬 캐시가 없어 날짜별 순회 대신
-  // 범위 쿼리 한 번으로 가져온 뒤 JS에서 "오늘을 포함하는 것"만 걸러 dayIndex/totalDays를 계산한다(2026-09-25).
+  // 범위 쿼리 한 번으로 가져온 뒤 JS에서 "오늘을 포함하는 것"만 걸러 dayIndex/totalDays를 계산한다.
   const lookbackStartDk=dateKey(new Date(new Date(dk+'T00:00:00').getTime()-(MULTIDAY_LOOKBACK_DAYS-1)*86400000));
 
   const [todos,sleepRows,habits,habitChecks,meals,contents,rblocks,todayManualRows,onelineRows,multidayRows,finalReviewRows]=await Promise.all([
@@ -6077,7 +6024,7 @@ async function loadTimelineTab(){
     supaFetch(`todos?date_key=gte.${lookbackStartDk}&date_key=lte.${dk}&is_event=eq.true&event_end_date=not.is.null&order=date_key.asc`),
     // 완결 총평(review) — 저장 시각(review_saved_dk)이 완결일(end_date)과 다를 수 있어(예: 완결 며칠 뒤 총평 작성)
     // 위 contents 조회(watching/오늘완결/오늘시작 좁은 조건)로는 놓칠 수 있음. 본앱 getContentMemoItemsForDate와
-    // 동일하게 review_saved_dk를 직접 서버 필터링(음악 제외)해서 정확히 가져온다(2026-09-25).
+    // 동일하게 review_saved_dk를 직접 서버 필터링(음악 제외)해서 정확히 가져온다.
     supaFetch(`contents?content_cat=neq.music&review_saved_dk=eq.${dk}&select=client_id,content_cat,title,poster,review,review_saved_time`)
   ]);
   // 오늘(dk)이 [시작일, 종료일] 범위 안에 있는 연속일정만 남기고, 표시에 필요한 dayIndex/totalDays를 계산.
@@ -6099,7 +6046,7 @@ async function loadTimelineTab(){
   // 완료 시점이 들쭉날쭉해져, 그 결과로 오른쪽 영역 높이가 나중에 바뀌어도 이미 지나간 동기화 타이밍(아래
   // syncTimelineTrackHeight의 rAF×2/폰트로드/400ms 타이밍)이 그 변화를 놓칠 수 있었음 — 특히 메모가 길어
   // memo-txt-photo 등으로 줄바꿈이 늘어나는 경우 우측이 나중에 커지면서 좌측 트랙과 안 맞는 원인이었음
-  // (2026-09-11). 이제 Promise.all로 실제 완료를 기다린 뒤에만 아래 높이 동기화를 시작한다.
+  //. 이제 Promise.all로 실제 완료를 기다린 뒤에만 아래 높이 동기화를 시작한다.
   const rightRenderDone=Promise.all([
     renderTodayOnelineHl(onelineRows&&onelineRows[0]),
     renderTodayMemos(dk,contents,finalReviewRows)
@@ -6136,7 +6083,7 @@ let _isFirstTimelineLoad=true; // 앱 최초 로딩 시에는 사이드바 캘�
 // 넉넉한 지연을 둔 추가 재동기화를 한 번 더 건다(재방문 시에는 이미 안정적이라 불필요).
 function syncTimelineTrackHeight(dk,todos,sleep,mealsRow,rblocks,contents,habits,habitChecks,gen){
   const doSync=()=>{
-    if(gen!==_tlLoadGen)return; // 이 동기화가 예약된 뒤 더 최신 날짜 이동이 있었으면 건너뜀(경쟁상태 방지, 2026-09-12)
+    if(gen!==_tlLoadGen)return; // 이 동기화가 예약된 뒤 더 최신 날짜 이동이 있었으면 건너뜀(경쟁상태 방지)
     const sideEl=document.getElementById('side');
     const sidebarOpen=sideEl&&!sideEl.classList.contains('collapsed');
     const trackCardEl=document.querySelector('.tl-track-card');
@@ -6173,7 +6120,7 @@ function syncTimelineTrackHeight(dk,todos,sleep,mealsRow,rblocks,contents,habits
     trackCardEl.classList.add('tl-ready'); // 실측 기준 재렌더(정확한 텍스트 위치)가 끝난 뒤에만 노출
   };
   if(gen!==_tlLoadGen)return; // 진입 시점에 이미 낡은 세대면 예약조차 하지 않음
-  // [2026-09-06] 탭/날짜 전환 시 이전 트랙이 잠깐 남아있다 깜빡이지 않도록, 재렌더 시작 전 매번 숨김 처리.
+  // 탭/날짜 전환 시 이전 트랙이 잠깐 남아있다 깜빡이지 않도록, 재렌더 시작 전 매번 숨김 처리.
   const existingCard=document.querySelector('.tl-track-card');
   if(existingCard)existingCard.classList.remove('tl-ready');
   // 1차: 두 프레임 뒤(레이아웃이 한 번 더 안정된 시점)에 측정 — 모든 로드에 항상 필요.
@@ -6193,10 +6140,10 @@ function syncTimelineTrackHeight(dk,todos,sleep,mealsRow,rblocks,contents,habits
   // 안전망: 위 고정 타이밍들 이후에도 오른쪽 영역 높이가 바뀌는 경우(사진메모 썸네일·콘텐츠 포스터 등
   // <img>가 뒤늦게 로드돼 늘어나는 경우, 메모가 길어 줄바꿈이 늘어나는 경우 등)를 모두 커버하기 위해
   // ResizeObserver로 우측 영역을 계속 감시하다가 높이가 바뀌면 자동 재동기화한다. doSync 자신이
-  // trackCardEl의 max-height를 바꾸므로, 좌측 트랙 카드 자체는 감시 대상에서 제외해 무한루프를 막는다(2026-09-11).
-  // ResizeObserver는 탭 최초 진입 시 한 번만 등록되는 영구 콜백이라 gen을 클로저로 캡처하지 않고, 매번 실행
-  // 시점의 doSync 내부 검사(gen!==_tlLoadGen)에 맡긴다 — 단, doSync 자체가 이 gen을 캡처하므로, 날짜 이동
-  // 후 첫 리사이즈 콜백은 이전 gen의 doSync를 참조하지만 그 안의 가드가 걸러내므로 안전함.
+  // trackCardEl의 max-height를 바꾸므로, 좌측 트랙 카드 자체는 감시 대상에서 제외해 무한루프를 막는다.
+  // ResizeObserver는 탭 최초 진입 때 한 번만 등록되므로, 콜백은 늘 '가장 최근 로드의 doSync'(_tlDoSync)를 부름 —
+  // 예전엔 처음 등록할 때의 doSync를 붙잡고 있어서, 날짜를 한 번 옮긴 뒤부터는 세대 검사에 걸려 재동기화가 안 됐음.
+  _tlDoSync=doSync;
   const rightElForObserve=document.querySelector('.tl-half-right');
   if(rightElForObserve&&!rightElForObserve._tlResizeObserverAttached&&window.ResizeObserver){
     rightElForObserve._tlResizeObserverAttached=true;
@@ -6205,7 +6152,7 @@ function syncTimelineTrackHeight(dk,todos,sleep,mealsRow,rblocks,contents,habits
       const h=rightElForObserve.offsetHeight;
       if(h===lastH)return;
       lastH=h;
-      requestAnimationFrame(doSync);
+      requestAnimationFrame(()=>{if(_tlDoSync)_tlDoSync();});
     });
     ro.observe(rightElForObserve);
   }
@@ -6446,7 +6393,7 @@ function renderTimelineEventsAndSchedule(todos,multidayEvents){
   let nowMin=new Date().getHours()*60+new Date().getMinutes();
   if(isToday&&nowMin<DAWN_CUTOFF_MIN)nowMin+=1440;
   const scheduleItems=parseTabletScheduleTodos(todos.filter(t=>!t.is_event));
-  // 하루짜리 일정 — 연속일정(event_end_date 있음)은 여기서 제외하고 별도 인자(multidayEvents)로 병합(2026-09-25, 본앱 getActiveMultiDayEvents와 동일 원칙).
+  // 하루짜리 일정 — 연속일정(event_end_date 있음)은 여기서 제외하고 별도 인자(multidayEvents)로 병합(본앱 getActiveMultiDayEvents와 동일 원칙).
   const events=todos.filter(t=>t.is_event&&!t.event_end_date);
   const all=[...events,...(multidayEvents||[])];
   // 본앱 renderEventList와 동일한 정렬 규칙: 연속일정은 시간유무와 무관하게 시간있는 하루짜리 바로 다음, 시간없는 하루짜리보다는 앞.
@@ -6472,8 +6419,8 @@ function renderTimelineEventsAndSchedule(todos,multidayEvents){
         if(m){const evMin=parseInt(m[1],10)*60+parseInt(m[2],10);isPast=nowMin>=evMin+60;}
       }
       const recurIconHtml=e.recur_rule_cid?'<i class="ti ti-repeat" style="font-size:11px;color:var(--tm);flex-shrink:0;margin-right:2px;" aria-hidden="true" title="반복"></i>':'';
-      // 연속일정은 기존 .event-time 자리(왼쪽, width:42px 고정)에 시간 대신 "Day n" 표기 — 레이아웃(폭 고정) 그대로 유지하기 위해 순서는 안 바꿈(2026-09-25).
-      // 오프 기간(e.is_vacation)이면 "Off n"으로 텍스트만 교체, 색은 본앱과 동일한 --off-badge-text 참조(2026-09-25).
+      // 연속일정은 기존 .event-time 자리(왼쪽, width:42px 고정)에 시간 대신 "Day n" 표기 — 레이아웃(폭 고정) 그대로 유지하기 위해 순서는 안 바꿈.
+      // 오프 기간(e.is_vacation)이면 "Off n"으로 텍스트만 교체, 색은 본앱과 동일한 --off-badge-text 참조.
       const dayLabel=e.is_vacation?'Off':'Day';
       const timeHtml=e.event_end_date?(e.is_vacation?`<span style="color:var(--off-badge-text);">${dayLabel} ${e.dayIndex}</span>`:`${dayLabel} ${e.dayIndex}`):(e.event_time||'');
       const ec=getEventCat(e.event_cat);

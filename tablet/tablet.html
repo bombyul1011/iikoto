@@ -54,9 +54,9 @@
   --pal-lavender-rgb:210,175,225;--pal-lavender-bg:rgba(210,175,225,0.55);--pal-lavender-border-rgb:160,105,180;--pal-lavender-border:rgba(160,105,180,0.55);--pal-lavender-text:rgba(130,75,150,0.95);
   --pal-lime-rgb:200,220,140;--pal-lime-bg:rgba(200,220,140,0.55);--pal-lime-border:rgba(135,165,60,0.55);--pal-lime-text:rgba(95,120,35,0.95);
   --pal-rose-rgb:230,126,126;--pal-rose-bg:rgba(230,126,126,0.52);--pal-rose-border-rgb:205,95,95;--pal-rose-border:rgba(205,95,95,0.55);--pal-rose-text:rgba(165,60,60,0.95);
-  --off-badge-text:rgba(165,60,60,0.7); /* 오늘탭 "Off n" 표기 전용 — 본앱 index.html과 동일 값(2026-09-25) */
+  --off-badge-text:rgba(165,60,60,0.7); /* 오늘탭 "Off n" 표기 전용 — 본앱 index.html과 동일 값 */
   --pal-green-rgb:95,175,130;--pal-green-bg:rgba(95,175,130,0.55);--pal-green-border:rgba(50,130,85,0.55);--pal-green-text:rgba(25,100,60,0.95);
-  /* 일정 카테고리(약속/개인/업무/기타) 색 — 본앱 EVENT_CATS와 동일 팔레트 매핑(2026-09-25) */
+  /* 일정 카테고리(약속/개인/업무/기타) 색 — 본앱 EVENT_CATS와 동일 팔레트 매핑 */
   --ev-schedule-text:var(--pal-lavender-text);--ev-schedule-bg:var(--pal-lavender-bg);
   --ev-personal-text:var(--pal-yellow-text);--ev-personal-bg:var(--pal-yellow-bg);
   --ev-work-text:var(--pal-sky-text);--ev-work-bg:var(--pal-sky-bg);
@@ -124,7 +124,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .side.tod-dawn::before{background:radial-gradient(circle,rgba(var(--tod-dawn-1-rgb),0.24),transparent 70%);}
 .side.tod-dawn::after{background:radial-gradient(circle,rgba(var(--tod-dawn-2-rgb),0.18),transparent 70%);}
 .side>*{position:relative;z-index:1;}
-.main-wrap{transition:padding .32s cubic-bezier(.4,0,.2,1);}
 .side-toggle-btn{position:fixed;top:50%;left:270px;z-index:50;width:20px;height:52px;transform:translate(-1px,-50%);clip-path:path('M0 0 L15 0 Q20 0 20 5 L20 47 Q20 52 15 52 L0 52 Z');display:flex;align-items:center;justify-content:center;cursor:pointer;transition:left .32s cubic-bezier(.4,0,.2,1),background .25s,border-color .25s;background:rgba(210,200,235,0.42);border:1px solid rgba(200,185,225,0.4);}
 .theme-opt-btn.on{background:var(--pal-pink-bg);border-color:var(--pal-pink-border);color:var(--pal-pink-text);}
 .theme-opt-btn{width:auto;padding:0 22px;white-space:nowrap;}
@@ -188,7 +187,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .side-hcard-sub{font-size:var(--fs-sm);color:var(--ts);line-height:1.55;}
 
 /* ── 메인 영역 ── */
-.main-wrap{flex:1;overflow-y:auto;padding:22px 24px 80px;}
+.main-wrap{flex:1;overflow-y:auto;padding:22px 24px 80px;transition:padding .32s cubic-bezier(.4,0,.2,1);}
 .main-hdr{display:flex;align-items:baseline;gap:9px;margin-bottom:14px;}
 .main-hdr-arrow{font-size:var(--fs-body);color:var(--tm);cursor:pointer;align-self:center;padding:2px 4px;flex-shrink:0;opacity:0.55;transition:opacity .15s;}
 .main-hdr-arrow:hover{opacity:1;color:var(--tp);}
@@ -219,7 +218,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-bottom:13px;align-items:stretch;}
 .grid2>.card{min-width:0;}
 /* 목표(3줄 기준)+습관 카드 세로 스택의 기준 높이를 고정 — 두 카드는 이 높이 안에서 반반 나눠 가짐.
-   [2026-11-01] 오른쪽 채움로그 카드를 없애면서 1열(전체 폭)로 변경. */
+   오른쪽 채움로그 카드를 없애면서 1열(전체 폭)로 변경. */
 .month-top-grid{display:grid;grid-template-columns:1fr;gap:13px;margin-bottom:16px;align-items:stretch;height:270px;}
 .month-top-left{display:flex;flex-direction:column;gap:13px;height:100%;}
 .month-top-left .card{flex:1;min-height:0;display:flex;flex-direction:column;margin-bottom:0;overflow:hidden;}
@@ -231,7 +230,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .month-compact .habit-numbox-card .habit-numbox-icon{font-size:var(--fs-lg);}
 .month-compact .habit-numbox-num{font-size:var(--fs-title);margin-top:4px;}
 .month-compact .habit-numbox-name{font-size:var(--fs-sm);}
-/* [2026-09-06] 습관 모아보기 가로 스크롤 — 부모(.month-top-left .card)의 overflow:hidden은 세로축 제약이라
+/* 습관 모아보기 가로 스크롤 — 부모(.month-top-left .card)의 overflow:hidden은 세로축 제약이라
    가로 스크롤엔 영향 없음. 4개 폭 기준으로 카드 폭을 고정해, 처음 열었을 때는 딱 4개(활성 습관)만
    보이고 그 이상은 옆으로 스크롤해서 archive된 습관까지 확인 가능. */
 .habit-numbox-hscroll{display:flex!important;overflow-x:auto;overflow-y:hidden;gap:7px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;padding-bottom:2px;}
@@ -453,10 +452,9 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .tl-compare-row+.tl-compare-row{border-top:1px solid rgba(var(--divider-rgb),0.18);}
 .tl-compare-icon{font-size:20px;color:rgba(var(--pal-sky-rgb),1);flex-shrink:0;}
 .tl-compare-text{font-size:var(--fs-body);color:var(--tp);line-height:1.4;}
-.tl-track-card{background:var(--card);border:1px solid var(--card-b);border-radius:16px;padding:20px 16px 26px;position:relative;}
-/* [2026-09-06] 1차 렌더(기본 900px 가정)의 텍스트 위치가 잠깐 잘못 보였다가 2차 실측 렌더에서
-   제자리로 옮겨가는 깜빡임을 감춤 — 실측 재렌더가 끝나기 전까진 투명 처리, 끝나면 JS에서 tl-ready 부여. */
-.tl-track-card{opacity:0;transition:opacity .12s ease;}
+.tl-track-card{background:var(--card);border:1px solid var(--card-b);border-radius:16px;padding:20px 16px 26px;position:relative;opacity:0;transition:opacity .12s ease;}
+/* 1차 렌더(기본 900px 가정)의 텍스트 위치가 잠깐 잘못 보였다가 실측 재렌더에서 제자리로 옮겨가는 깜빡임을
+   감춤 — 위 .tl-track-card는 투명으로 시작, 실측 재렌더가 끝나면 JS에서 tl-ready 부여. */
 .tl-track-card.tl-ready{opacity:1;}
 .tl-grid{position:relative;display:flex;gap:6px;}
 .tl-axis-col{position:relative;flex:6;min-width:0;padding-left:36px;}
@@ -505,12 +503,11 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .float-fab.open{transform:rotate(90deg);}
 .float-tab-menu{display:flex;flex-direction:column-reverse;align-items:flex-end;gap:7px;max-height:0;overflow:hidden;transition:max-height .25s ease;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
 .float-tab-menu.on{max-height:340px;}
-.float-tab{padding:11px 16px;border-radius:12px;font-size:var(--fs-tab);color:var(--ts);cursor:pointer;display:flex;align-items:center;gap:5px;background:rgba(255,253,248,0.92);border:none;box-shadow:0 3px 12px rgba(0,0,0,0.10);white-space:nowrap;flex-shrink:0;}
+.float-tab{padding:11px 16px;border-radius:12px;font-size:var(--fs-tab);color:var(--ts);cursor:pointer;display:flex;align-items:center;gap:5px;background:rgba(255,253,248,0.92);border:none;box-shadow:0 3px 12px rgba(0,0,0,0.10);white-space:nowrap;flex-shrink:0;transition:background .15s ease,transform .15s ease,box-shadow .15s ease,color .15s ease;}
 .float-tab.on{background:var(--pal-yellow-bg);color:var(--pal-yellow-text);font-weight:600;}
 .float-tab i{font-size:var(--fs-lg);}
 /* 롱프레스 드래그 중 손가락이 위치한 항목 하이라이트 — 스무스 전환용 트랜지션 포함 */
 .float-tab.drag-hover{background:var(--pal-pink-bg);color:var(--pal-pink-text);transform:scale(1.06) translateX(-4px);box-shadow:0 4px 16px rgba(0,0,0,0.16);}
-.float-tab{transition:background .15s ease,transform .15s ease,box-shadow .15s ease,color .15s ease;}
 .float-fab.longpress{transform:scale(1.08);}
 
 /* ── 주간탭 ── */
@@ -540,7 +537,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .today-oneline-hl:empty{display:none;}
 
 /* ── 월간탭 ── */
-.top-row{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-bottom:13px;align-items:start;}
+.top-row{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-bottom:13px;align-items:stretch;}
 .top-row .card{box-sizing:border-box;margin-bottom:0;}
 .mgoal-row{display:flex;align-items:center;gap:7px;padding:3px 0;font-size:var(--fs-body);color:var(--tp);}
 /* ── 감상 달력(월간탭, 독서달력 대체) — 본앱 wcal 구조 이식, 조회 전용 ── */
@@ -696,11 +693,10 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .tt-date-inner{display:flex;gap:1.5px;height:23px;}
 .tt-cell{width:22px;height:23px;flex-shrink:0;border-radius:5px;background:none;border:0.5px dashed rgba(var(--divider-rgb),0.3);box-sizing:border-box;}
 .tt-block{height:23px;flex-shrink:0;border-radius:5px;display:flex;align-items:center;justify-content:flex-start;padding:0 5px;font-size:var(--fs-sm);color:var(--tp);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;box-sizing:border-box;}
-.tt-block.music{justify-content:center;padding:0;}
 .tt-block.drama{background:var(--pal-pink-bg);color:var(--tp);}
 .tt-block.book{background:var(--pal-yellow-bg);color:var(--tp);}
 .tt-block.movie{background:var(--pal-sky-bg);color:var(--tp);}
-.tt-block.music{background:var(--pal-lime-bg);color:var(--tp);}
+.tt-block.music{background:var(--pal-lime-bg);color:var(--tp);justify-content:center;padding:0;}
 .tt-block.watching{background-image:repeating-linear-gradient(45deg,transparent,transparent 6px,rgba(255,255,255,0.45) 6px,rgba(255,255,255,0.45) 10px);opacity:0.85;}
 .tt-block.stopped{filter:saturate(0.45);opacity:0.7;}
 .habit-numbox-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px;}
@@ -726,12 +722,11 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 /* 콘텐츠 모아보기(월별, 리스트형) — 그리드형(.cgrid-*)으로 대체됨, 아래 죽은 CSS 전체 제거됨
 
 /* 콘텐츠 아카이브(그리드형) — 독서달력/콘텐츠모아보기 아래 전체 폭, 한 줄 3개 고정 후 스크롤 */
-/* 높이 동기화: wcal-card는 자기 콘텐츠(주차 수)만큼 자연스러운 높이를 가짐.
-   cgrid-card는 JS(syncCgridHeightToWcal, ResizeObserver 기반)가 wcal-card의 실측 높이를
-   .cgrid-card.style.height로 그대로 박아넣고, 그 안의 .cgrid-scroll(flex:1;min-height:0)이
-   넘치는 만큼만 내부 스크롤한다. overflow:hidden은 height가 JS로 세팅되기 전(초기 렌더/로딩 중)
-   카드가 콘텐츠 양만큼 순간적으로 길어졌다가 줄어드는 깜빡임을 막기 위한 안전장치. */
-.cgrid-card{display:flex;flex-direction:column;min-height:0;overflow:hidden;}
+/* 높이 맞춤(JS 실측 동기화 대체): wcal-card는 자기 콘텐츠(주차 수)만큼 자연 높이를 갖고,
+   cgrid-card는 contain:size로 자기 높이를 주장하지 않아 .top-row 줄 높이 = 감상 달력 높이가 됨.
+   align-items:stretch로 그 높이에 맞춰 늘어나고, 안의 .cgrid-scroll(flex:1)이 넘치는 만큼만 스크롤.
+   사이드바 접기·글자 크기·주차 수(4~6주)가 바뀌어도 CSS만으로 따라감. 세로(760px 이하)에선 해제. */
+.cgrid-card{display:flex;flex-direction:column;min-height:0;overflow:hidden;contain:size;}
 .wcal-card{display:flex;flex-direction:column;min-height:0;}
 .cgrid-hdr{margin-bottom:10px;}
 .cgrid-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
@@ -931,7 +926,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .mrp-cc-count-diff.down{color:#c0788a;}
 .mrp-cc-count-diff.flat{color:var(--tm);}
 /* 옆 카드(이 달의 목표)와 높이를 맞출 때, 내용이 한 줄뿐이라 제목 바로 아래로 쏠려 보이는 카드용 —
-   제목은 그대로 위에 두고, 그 아래 남는 공간의 세로 중앙에 내용을 배치(2026-08-22, 이 달의 숫자 카드에 적용). */
+   제목은 그대로 위에 두고, 그 아래 남는 공간의 세로 중앙에 내용을 배치(이 달의 숫자 카드에 적용). */
 .mrp-card-vcenter{display:flex;flex-direction:column;}
 .mrp-card-vcenter>div:last-child{flex:1;display:flex;flex-direction:column;justify-content:center;}
 
@@ -1089,9 +1084,9 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
      ══════════════════════════════════════════════════════ */
   /* #app이 position:fixed;inset:0(뷰포트 절대 좌표 0,0부터)이라 노치 영역까지 그대로 덮어써서,
      html에 배경을 확장해도 그 위를 #app이 가려 안 보이는 문제가 있었음 — top을 안전영역만큼
-     내려서 노치 위쪽은 html 배경(위에서 지정한 --bg)이 그대로 비치도록 함(2026-08-26). */
+     내려서 노치 위쪽은 html 배경(위에서 지정한 --bg)이 그대로 비치도록 함. */
   /* fixed;inset:0 + top:env(...) 조합은 iOS Safari에서 노치 위 배경 노출이 기대만큼 안 되는 경우가 있어,
-     본앱과 동일하게 position:relative + 실제 높이(100dvh, 노치 제외한 동적 뷰포트 높이) 방식으로 교체(2026-08-26).
+     본앱과 동일하게 position:relative + 실제 높이(100dvh, 노치 제외한 동적 뷰포트 높이) 방식으로 교체.
      body가 이미 overflow:hidden으로 스크롤을 막고 있어 fixed가 아니어도 문제 없음. */
   #app{position:relative;z-index:1;height:100vh;height:-webkit-fill-available;height:100dvh;flex-direction:column;}
   .main-wrap{padding:16px 14px 76px;}
@@ -1144,20 +1139,20 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   }
   .month-top-left{height:auto;}
   .month-top-left .card{flex:none;} /* 고정 높이(.month-top-grid) 기준으로 반반 나눠 갖던 flex:1을 해제, 세로에선 내용 높이만큼만 */
-  /* 연간탭 — 리듬의 8칸 그리드는 세로 폭에서 2칸으로(2026-08, 4칸 그대로면 셀이 너무 좁아져 숫자·라벨이 눌려 보임) */
+  /* 연간탭 — 리듬의 8칸 그리드는 세로 폭에서 2칸으로(4칸 그대로면 셀이 너무 좁아져 숫자·라벨이 눌려 보임) */
   .rhythm-9grid{
     grid-template-columns:repeat(2,1fr)!important;
   }
   /* 감상 아카이브(포스터 그리드)는 기본 CSS(.yr-cgrid-grid-4col의 min-width:0 + width:100%)만으로
-     화면이 좁아지면 포스터 크기 자체가 유동적으로 줄어들어 4칸을 그대로 유지해도 넘치지 않음(2026-08) —
+     화면이 좁아지면 포스터 크기 자체가 유동적으로 줄어들어 4칸을 그대로 유지해도 넘치지 않음 —
      별도 열 수 축소 불필요. */
-  /* 콘텐츠탭 상단 1:1 분할(아카이브+월별 그리드)은 세로 폭에서 1열 스택으로(2026-08) — 반반이면 각 칸이 너무 좁아짐 */
+  /* 콘텐츠탭 상단 1:1 분할(아카이브+월별 그리드)은 세로 폭에서 1열 스택으로 — 반반이면 각 칸이 너무 좁아짐 */
   .yr-content-toprow{flex-direction:column;}
   .bento-half{margin-bottom:14px;}
   /* 콘텐츠탭 상단 두 카드 — 세로(1열 스택)에서는 고정 높이를 풀고 내용 높이대로, 아카이브만 자체 스크롤 상한 유지 */
-  .yr-cgrid-refcard,.yr-mgrid-card{height:auto!important;}
+  .yr-cgrid-refcard{height:auto!important;}
   .yr-cgrid-scroll{max-height:420px;}
-  .yr-mgrid-card{overflow:visible!important;}
+  .yr-mgrid-card{height:auto!important;overflow:visible!important;}
 
   /* ══════════════════════════════════════════════════════
      오늘탭 — 좌우 반반(리듬트랙 / 일정·메모·할일 등)을 세로 스택으로 전환.
@@ -1198,12 +1193,12 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
      월간탭
      ══════════════════════════════════════════════════════ */
   /* 콘텐츠 모아보기 — 세로(모바일)에서는 .top-row가 1열 스택이 되어 감상 달력과 높이를 맞출 필요가
-     없어짐(desktop 전용 JS 동기화 대상에서도 제외됨, syncCgridHeightToWcal 참고). 대신 썸네일 2줄까지만
+     없어짐(contain:size 해제). 대신 썸네일 2줄까지만
      보이게 자체적으로 세로 길이를 제한하고 나머지는 내부 스크롤.
      3열 그리드에서 한 줄 높이 ≈ 썸네일(정사각형, 화면폭 기준) + 제목 한 줄 + 행간(gap). 화면폭에 따라 유동적이라
      vw 기반으로 근사 계산 — 오차가 있어도 overflow-y:auto가 안전망이라 내용이 잘리지 않음.
      cgrid-card의 desktop overflow:hidden은 세로 미디어쿼리에서 해제해 카드 자체는 내용 높이만큼 자연스럽게 늘어나게 함. */
-  .cgrid-card{overflow:visible!important;}
+  .cgrid-card{overflow:visible!important;contain:none;}
   #month-content-grid.cgrid-scroll{max-height:calc(2 * (28vw + 5px + 1.3em) + 10px);overflow-y:auto;}
 
   /* 콘텐츠 타임라인 — 카테고리 라벨 텍스트 숨기고 아이콘 배지만 남김 */
@@ -1237,13 +1232,12 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .yr-period-label{font-size:var(--fs-sm);color:var(--tm);margin-bottom:16px;}
 /* 필터칩 */
 .yr-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px;position:sticky;top:0;z-index:5;padding:6px 0;}
-.yr-tab-chip{padding:7px 14px;border-radius:9px;background:rgba(255,253,248,0.8);border:1px solid var(--card-b);color:var(--ts);font-size:var(--fs-sm);cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:5px;}
+.yr-tab-chip{padding:7px 14px;border-radius:9px;background:rgba(255,253,248,0.8);border:1px solid var(--card-b);color:var(--ts);font-size:var(--fs-sm);cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:5px;transition:transform .18s ease,background .18s ease;}
 .yr-tab-chip i{font-size:var(--fs-body);}
-.yr-tab-chip.on{background:var(--pal-yellow-bg);border-color:var(--pal-yellow-border);color:var(--pal-yellow-text);font-weight:600;}
+.yr-tab-chip.on{background:var(--pal-yellow-bg);border-color:var(--pal-yellow-border);color:var(--pal-yellow-text);font-weight:600;transform:translateY(-1px);}
 .yr-view{display:none;}
 .yr-view.on{display:block;}
 /* 공용 카드 */
-.card{background:var(--card);border:1px solid var(--card-b);border-radius:15px;padding:16px 18px;box-shadow:0 2px 14px rgba(0,0,0,0.05);margin-bottom:13px;}
 /* 히어로 요약 카드 */
 
 /* 키워드 요약문장 */
@@ -1256,20 +1250,8 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
    Layout: redesigned from dashboard -> editorial report
    ========================================================= */
 
-/* .yr-main{max-width:760px!important;} — 목업(모바일 프리뷰 전용) 값이 그대로 딸려와 다른 탭보다 좁게
-   보이던 원인이었음. main-wrap이 이미 flex:1로 탭마다 동일한 폭을 주므로 별도 제약 불필요, 제거함(2026-08-28). */
-/* ---------- navigation ---------- */
-.yr-tabs{gap:6px!important;
-  margin-bottom:18px!important;}
-.yr-tab-chip{transition:transform .18s ease,background .18s ease;}
-.yr-tab-chip.on{transform:translateY(-1px);}
 /* ---------- common card reset ---------- */
-
 .card{border-radius:22px!important;}
-/* ---------- HERO: poster-like annual cover ---------- */
-
-/* 숫자·단위는 요약탭 습관 전체평균(.habit-score-number/span)과 동일 사이즈로 통일(2026-08) */
-
 /* ---------- SECTION HEADERS ---------- */
 .card-lbl{letter-spacing:.02em!important;
   text-transform:none!important;
@@ -1352,7 +1334,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .habit-flow{position:relative;}
 /* 연간탭 습관 흐름표 행 — 라벨 112px + 트랙 1fr + 퍼센트·최장 연속 58px, .habit-months와 동일한 폭 기준으로
    맞춰야 12개월 그리드가 어긋나지 않음. 클래스명은 오늘탭의 .habit-row(flex, 습관 체크용)와
-   충돌해서 yr-habit-row로 분리(2026-08 수정) */
+   충돌해서 yr-habit-row로 분리 */
 .yr-habit-row{display:grid;
   grid-template-columns:112px 1fr 58px;
   align-items:center;
@@ -1471,33 +1453,32 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .insight-box.tone-reflect i{color:var(--pal-lavender-text);}
 .insight-box.tone-reflect strong{color:var(--pal-lavender-text); font-style:normal;}
 
-/* 콘텐츠탭: 올해의 감상 아카이브 — 라벨 옆 전체수량 배지, 필터칩, 4열 그리드 + 높이 고정 스크롤(2026-08, 4→5→4: 한 줄 4개로 축소해 옆에 월별 그리드 배너를 위한 공간 확보) */
+/* 콘텐츠탭: 올해의 감상 아카이브 — 라벨 옆 전체수량 배지, 필터칩, 4열 그리드 + 높이 고정 스크롤(4→5→4: 한 줄 4개로 축소해 옆에 월별 그리드 배너를 위한 공간 확보) */
 .bento-lbl-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;}
 .bento-lbl-row .bento-lbl{margin-bottom:0;}
 .yr-cgrid-count-tag{font-size:var(--fs-xs);font-weight:700;color:var(--ts);background:rgba(var(--divider-rgb),0.12);border-radius:12px;padding:3px 10px;}
 .yr-cgrid-count-tag span{color:var(--tp);font-size:var(--fs-sm);}
 .yr-cgrid-grid-4col{grid-template-columns:repeat(4,minmax(0,1fr));}
-.yr-cgrid-grid-4col .cgrid-item{min-width:0;align-items:center;} /* min-width:0 — 포스터 고정폭(100px) 때문에 grid item이 수축을 거부해 화면이 좁아지면 가로 스크롤이 생기던 문제 방지. align-items — 포스터와 하단 제목을 같은 중심축으로 정렬(2026-08) */
+.yr-cgrid-grid-4col .cgrid-item{min-width:0;align-items:center;} /* min-width:0 — 포스터 고정폭(100px) 때문에 grid item이 수축을 거부해 화면이 좁아지면 가로 스크롤이 생기던 문제 방지. align-items — 포스터와 하단 제목을 같은 중심축으로 정렬 */
 .yr-cgrid-grid-4col .cgrid-thumb-wrap{width:100%;max-width:100px;}
 .yr-cgrid-grid-4col .cgrid-title{width:100%;max-width:100px;text-align:center;}
 
 /* 콘텐츠탭: 올해의 감상 아카이브 + 월별 감상 그리드 1:1 분할 — 두 카드 모두 같은 고정 높이 + 안쪽 스크롤
-   (2026-12, 예전 JS 실측 높이 동기화 대체 — 높이가 어긋나는 일 자체를 없앰) */
+   (예전 JS 실측 높이 동기화 대체 — 높이가 어긋나는 일 자체를 없앰) */
 .yr-content-toprow{display:flex;gap:14px;align-items:start;margin-bottom:14px;}
 .yr-content-toprow>div{flex:1 1 0;min-width:0;}
 .bento-half{flex:1 1 0;min-width:0;margin-bottom:0;}
-.yr-cgrid-refcard,.yr-mgrid-card{height:540px;}
-.yr-cgrid-refcard{display:flex;flex-direction:column;min-height:0;}
-.yr-mgrid-card{display:flex;flex-direction:column;min-height:0;overflow:hidden;}
+.yr-cgrid-refcard{display:flex;flex-direction:column;min-height:0;height:540px;}
+.yr-mgrid-card{display:flex;flex-direction:column;min-height:0;overflow:hidden;height:540px;}
 .yr-cgrid-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin-top:4px;padding-right:2px;}
 .yr-mgrid-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin-top:4px;padding-right:2px;}
 
 /* 콘텐츠탭: 월별 감상 그리드 — 연력 스타일 3x4(한 줄 4개) 타일. 배경은 월별 고정 파스텔색(다채로움을 위해
    앱 기존 팔레트 12색을 월마다 고정 배정), 총 감상 개수는 타일 정중앙에 크게. 클릭 시 아카이브와 동일하게
-   클릭한 달이 속한 행 바로 아래에 그 달 목록이 펼쳐짐 — 탭 전환이 아니라 인라인 확장(2026-08, 3열→4열로
+   클릭한 달이 속한 행 바로 아래에 그 달 목록이 펼쳐짐 — 탭 전환이 아니라 인라인 확장(3열→4열로
    한눈에 더 잘 들어오게 변경).
    목록은 그리드형이 아닌 목록형(작은 정사각 포스터+제목 한 줄) — 항목 클릭 시 그 항목 바로 아래에
-   상세(별점/총평)가 펼쳐짐, 아카이브의 카드형 그리드와는 다른 압축된 표현(2026-08). */
+   상세(별점/총평)가 펼쳐짐, 아카이브의 카드형 그리드와는 다른 압축된 표현. */
 .yr-mgrid-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
 .yr-mgrid-tile{position:relative;aspect-ratio:1/1;border-radius:16px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:2px solid transparent;background:rgba(var(--divider-rgb),0.05);transition:border-color .2s,transform .15s;}
 .yr-mgrid-tile.active{border-color:var(--pal-yellow-border);transform:scale(0.97);}
@@ -1520,7 +1501,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .yr-mgrid-list-icons{flex-shrink:0;display:flex;gap:4px;color:var(--tm);font-size:11px;}
 
 /* 콘텐츠탭: 월별 감상 그리드 하단 — 4열x3행 타일이 아카이브보다 낮게 차서 남는 공간에 카테고리별
-   총감상량을 텍스트로만 채움(2026-08). 별도 카드 배경 없이 심플한 텍스트 목록. */
+   총감상량을 텍스트로만 채움. 별도 카드 배경 없이 심플한 텍스트 목록. */
 .yr-mgrid-catsum{margin-top:6px;}
 .yr-mgrid-catsum-title{font-size:var(--fs-xs);font-weight:700;color:var(--tm);margin-bottom:10px;letter-spacing:0.02em;}
 .yr-mgrid-catsum-row{display:flex;align-items:center;justify-content:space-between;padding:6px 0;font-size:var(--fs-sm);}
@@ -1561,7 +1542,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 
 /* 수면탭: 콤보차트(수면시간 막대 + 컨디션 점수 도트) */
 
-.c-bar{width:24px;background:rgba(var(--pal-sky-rgb),0.5);border-radius:6px 6px 2px 2px;}
 
 /* 수면탭: 콤보차트/취침기상 범례 (공용 chart-legend, 습관탭 등과 무관) */
 .chart-legend{display:flex;justify-content:center;gap:14px;margin-top:16px;flex-wrap:wrap;}
@@ -1570,7 +1550,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 
 /* 콘텐츠탭: 월별 콘텐츠 시간 비중(이번달/지난달/이전평균 3줄 고정 가로막대) */
 
-/* 수면탭: 코어 구간 점유율 + 수면 규칙성 — 1:1 반반 배치(2026-08, 기존엔 절반 카드 하나만 전체폭에 놓여 오른쪽이 텅 비어 보였음) */
+/* 수면탭: 코어 구간 점유율 + 수면 규칙성 — 1:1 반반 배치(기존엔 절반 카드 하나만 전체폭에 놓여 오른쪽이 텅 비어 보였음) */
 .yr-sleep-half-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch;}
 .yr-sleep-half-row .mrsl-half-card{height:100%;}
 /* 수면 규칙성 카드 — 코어구간(도넛)과 다른 리듬을 주기 위해 큰 점수 숫자 + 등급 배지 형태로 */
@@ -1615,7 +1595,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
    불투명에 가까운 흰 배경으로 확실히 가림 */
 [data-theme="glass"] .card.p{background:rgba(255,253,248,0.45)!important;border-color:rgba(var(--pal-pink-rgb),0.4)!important;}
 
-/* ══ 연간 '몸 · 식사' 서브탭(2026-12-07) — 시작 이후 변화 + 측정 추세·월별 생활 흐름 그래프 + 측정점 탭 시 구간 상세 ══ */
+/* ══ 연간 '몸 · 식사' 서브탭 — 시작 이후 변화 + 측정 추세·월별 생활 흐름 그래프 + 측정점 탭 시 구간 상세 ══ */
 .wl-dn,.wl-good{color:#5a9a7a;} .wl-up,.wl-bad{color:#c0788a;}
 .wl-hero{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:6px;}
 .wl-hero div{font-size:var(--fs-xs);color:var(--ts);}
@@ -1654,7 +1634,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .wl-pill.ex{background:rgba(var(--pal-pink-rgb),0.35);color:var(--pal-pink-text);}
 @media(max-width:640px){.wl-hero,.wl-iv-g{grid-template-columns:1fr 1fr;}}
 
-/* ══ 연간탭 재개편(2026-12) — 한눈에·12칸 월 축·기록 서브탭 ══ */
+/* ══ 연간탭 재개편 — 한눈에·12칸 월 축·기록 서브탭 ══ */
 .yv-yearnav{display:inline-flex;align-items:center;gap:6px;margin-left:4px;font-family:'DM Sans',sans-serif;font-size:var(--fs-body);color:var(--ts);}
 .yr-hdr .yv-yearnav i{font-size:16px;opacity:.6;cursor:pointer;color:var(--tm);}
 .yr-hdr .yv-yearnav i.off{opacity:.2;cursor:default;}
@@ -1749,6 +1729,12 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 /* 리듬 월별 흐름 — 부분 달·오프가 긴 달은 흐리게 */
 .r-sm-bar-col.dim .r-sm-bar{opacity:.4;}
 .r-sm-lbl i{font-size:10px;margin-left:1px;color:var(--pal-sky-text);}
+
+/* 조회 실패 알림(supaFetch 실패 시) — 상단 가운데 작은 띠 */
+.fetch-fail{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:200;display:flex;align-items:center;gap:8px;padding:8px 12px 8px 14px;border-radius:12px;background:rgba(255,250,244,0.97);border:1px solid rgba(var(--pal-rose-rgb),0.6);box-shadow:0 4px 16px rgba(0,0,0,0.08);font-size:var(--fs-sm);color:var(--tp);}
+.fetch-fail i{font-size:16px;color:var(--pal-rose-text);}
+.fetch-fail b{font-weight:600;color:var(--pal-rose-text);cursor:pointer;margin-left:4px;}
+.fetch-fail i.close{color:var(--tm);cursor:pointer;font-size:14px;}
 </style>
 <script>(function(){try{var s=localStorage.getItem('textScale');s=s?JSON.parse(s):0;var base={'-1':{title:15,body:14},'0':{title:16,body:15},'1':{title:17,body:16}}[String(s)]||{title:16,body:15};document.documentElement.style.setProperty('--fs-title',base.title+'px');document.documentElement.style.setProperty('--fs-body',base.body+'px');document.documentElement.style.setProperty('--main-text-size',base.body+'px');document.documentElement.style.setProperty('--dow-label-size',(base.body-1.5)+'px');}catch(e){}})();</script>
 </head>
@@ -2144,6 +2130,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   </div>
 </div>
 
-<script src="tablet.js?v=1796714381"></script>
+<script src="tablet.js?v=1796717023"></script>
 </body>
 </html>
