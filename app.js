@@ -13149,13 +13149,13 @@ function _wlParseItem(t){
   return {name:t,qty:''};
 }
 function wlAddPantry(){
-  const inp=document.getElementById('wl-pan-inp');if(!inp)return;
+  const inp=document.getElementById('wl-food-inp');if(!inp)return;
   const {name,qty}=_wlParseItem(inp.value);if(!name)return;
   const buy=_wlPantryV==='buy';
   rowPut('pantry','p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),{name,qty:qty||null,zone:_wlAddZone,status:buy?'buy':'stock',last_bought:buy?null:dateKey(new Date())});
   inp.value='';
   renderWlPantry();
-  const n=document.getElementById('wl-pan-inp');if(n)n.focus();
+  const n=document.getElementById('wl-food-inp');if(n)n.focus();
 }
 function wlPantryAct(cid,act){
   const td=dateKey(new Date()),x=rowFind('pantry',cid);
@@ -13223,7 +13223,7 @@ function renderWlPantry(){
   const el=document.getElementById('wl-p-pantry');if(!el)return;
   const items=rowGet('pantry'),buys=items.filter(x=>x.status==='buy');
   const seg=`<div class="wl-seg"><span class="${_wlPantryV==='stock'?'on':''}" onclick="wlPantryView('stock')">재고</span><span class="${_wlPantryV==='buy'?'on':''}" onclick="wlPantryView('buy')">장보기${buys.length?` <b>${buys.length}</b>`:''}</span></div>`;
-  const add=`<div class="wl-addrow"><span class="wl-zbtn wl-z-${_wlAddZone}" id="wl-add-zone" role="button" aria-label="보관 위치 바꾸기" onclick="wlAddZone()">${_wlZoneBtnHtml()}</span><input class="wl-in" id="wl-pan-inp" type="text" autocomplete="off" placeholder="${_wlPantryV==='buy'?'살 것 추가':'재료 추가 (예: 두부 1모)'}" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();wlAddPantry();}"><span class="wl-plus" onclick="wlAddPantry()"><i class="ti ti-plus"></i></span></div>`;
+  const add=`<div class="wl-addrow"><span class="wl-zbtn wl-z-${_wlAddZone}" id="wl-add-zone" role="button" aria-label="보관 위치 바꾸기" onclick="wlAddZone()">${_wlZoneBtnHtml()}</span><input class="wl-in" id="wl-food-inp" type="text" autocomplete="off" placeholder="${_wlPantryV==='buy'?'살 것 추가':'재료 추가 (예: 두부 1모)'}" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();wlAddPantry();}"><span class="wl-plus" onclick="wlAddPantry()"><i class="ti ti-plus"></i></span></div>`;
   const e=v=>escapeHtml(v||'');
   let body='';
   if(_wlPantryV==='stock'){
