@@ -1062,6 +1062,14 @@ function _uniqueHabitCheckCount(checks,vacationRanges){
   return new Set(filtered.map(c=>c.date_key+'|'+c.habit_name)).size;
 }
 function _paceParseHM(hm){const p=(hm||'').split(':');return parseInt(p[0],10)*60+parseInt(p[1],10);}
+// 리듬 블록 하나의 길이(분) — 자정 넘김은 +1440, 시작·끝이 없거나 잘못된 값이면 0. 리듬 시간 합산은 전부 이걸로.
+function _blockDurMin(b){
+  if(!b||!b.start_time||!b.end_time)return 0;
+  const s=_paceParseHM(b.start_time),e=_paceParseHM(b.end_time);
+  if(isNaN(s)||isNaN(e))return 0;
+  let m=e-s;if(m<0)m+=1440;
+  return m>0?m:0;
+}
 // enjoy 리듬블록(cat='enjoy')에서 콘텐츠 카테고리/제목을 식별하는 공통 파서 — 2026-08-31 이후 생성된 블록엔
 // content_cid(contents.client_id 참조)가 있어 그걸로 정확히 매칭하고, 그 이전 구버전 블록(content_cid 없음)은
 // 텍스트 접두어("드라마 - "/"독서 - "/"영화 - ") 파싱으로 폴백함(하위호환). 제목이 같은 작품이 둘 이상이거나
@@ -1102,8 +1110,7 @@ function _enjoySessionsByDkCid(rblocks,contentsByCid){
     if(!b.start_time||!b.end_time)return;
     const parsed=_parseEnjoyBlock(b,contentsByCid);
     if(!parsed)return;
-    let m=_paceParseHM(b.end_time)-_paceParseHM(b.start_time);if(m<0)m+=1440;
-    m=Math.max(0,m);
+    const m=_blockDurMin(b);
     const range={start:b.start_time,end:b.end_time};
     if(parsed.cid){
       const key=b.date_key+'|'+parsed.cid;
@@ -1180,16 +1187,7 @@ async function _loadContentLogsAndSessions(cidContents,rangeMode,startDk,endDk,m
 // 추가로 계산하는 별도 요구사항이 있어 이 헬퍼로 흡수하지 않고 그대로 둠.
 // days를 주면 그 날짜(date_key)들만 필터링, 생략하면 전달된 blocks 전체를 사용.
 function _rhythmDurByCat(rblocks,days){
-  const d={};let total=0;
-  (rblocks||[]).forEach(b=>{
-    if(days&&!days.includes(b.date_key))return;
-    if(!b.start_time||!b.end_time)return;
-    const s=_paceParseHM(b.start_time),e=_paceParseHM(b.end_time);
-    if(isNaN(s)||isNaN(e))return;
-    let dur=e-s;if(dur<0)dur+=1440;
-    if(dur<=0)return;
-    d[b.cat]=(d[b.cat]||0)+dur;total+=dur;
-  });
+  const {d,total}=_rhythmDurByCatWithDays(rblocks,days);
   return {d,total};
 }
 // _rhythmDurByCat + 카테고리별 실제 발생일수(dayCount) — renderMrpRhythm(월간리포트)과 동일 기준.
@@ -1200,11 +1198,8 @@ function _rhythmDurByCatWithDays(rblocks,days){
   const d={};let total=0;const daysSeen={};
   (rblocks||[]).forEach(b=>{
     if(days&&!days.includes(b.date_key))return;
-    if(!b.start_time||!b.end_time)return;
-    const s=_paceParseHM(b.start_time),e=_paceParseHM(b.end_time);
-    if(isNaN(s)||isNaN(e))return;
-    let dur=e-s;if(dur<0)dur+=1440;
-    if(dur<=0)return;
+    const dur=_blockDurMin(b);
+    if(!dur)return;
     d[b.cat]=(d[b.cat]||0)+dur;total+=dur;
     daysSeen[b.cat]=daysSeen[b.cat]||new Set();
     daysSeen[b.cat].add(b.date_key);
@@ -1276,7 +1271,7 @@ function toHHMMFromMin(min){
 }
 
 // 오늘의 감상 — "오늘 진행중 상태"가 아니라 감상달력과 동일한 기준(오늘 날짜에 실제로 감상 기록이 찍힌 항목:
-// 드라마/영화/책은 rhythm_blocks, 음악은 contents.start_date, 그 외 수동추가분은 wcal_manual)으로 수집.
+// 드라마/영화/책은 rhythm_blocks, 음악은 contents.start_date)으로 수집. (본앱에서 입력 UI가 없어진 수동 추가분 wcal_manual은 서버에 기록이 없어 읽지 않음)
 // 최근 것부터 최대 2개까지 절반씩 나눠 보여주고, 3개 이상이면 존재감 낮은 작은 배지(+N)로만 표시.
 function _todayReadingItemHtml(item){
   const meta=WCAL_CAT_META[item.cat]||{icon:'ti-stack-2',color:'rgba(150,150,150,1)',label:''};
@@ -1291,7 +1286,7 @@ function _todayReadingItemHtml(item){
     <div class="rd-cur-info-sm"><div class="rd-cur-title-sm">${escapeHtml(item.title||'')}</div><div class="rd-cur-pct-sm">${subLine}</div></div>
   </div>`;
 }
-function renderTodayReading(dk,rblocks,contents,manualItems){
+function renderTodayReading(dk,rblocks,contents){
   const el=document.getElementById('today-reading');
   const items=[];
   const seen=new Set();
@@ -1311,8 +1306,7 @@ function renderTodayReading(dk,rblocks,contents,manualItems){
     const parsed=_parseEnjoyBlock(b,contentsByCid);
     if(!parsed)return;
     const {cat,title}=parsed;
-    const s=_paceParseHM(b.start_time),e=_paceParseHM(b.end_time);
-    let mins=e-s;if(mins<0)mins+=1440;
+    const mins=_blockDurMin(b);
     const key=cat+'|'+title;
     durMinByKey[key]=(durMinByKey[key]||0)+mins;
     if(cat==='drama'||cat==='book'||cat==='movie')push(cat,title);
@@ -1328,7 +1322,6 @@ function renderTodayReading(dk,rblocks,contents,manualItems){
     const isToday=c.start_date===dk||c.end_date===dk;
     if(isToday)push('movie',c.title,c.poster);
   });
-  (manualItems||[]).forEach(it=>push(it.cat,it.title));
   // 포스터/상태 매칭 — 오늘 넘어온 contents 목록에서 같은 제목의 poster·status·total_unit(영화 완결 러닝타임)을 찾아 붙임
   const posterByTitle={},statusByTitle={},totalUnitByTitle={};
   (contents||[]).forEach(c=>{
@@ -2624,10 +2617,8 @@ function _calcWatchTimeByCat(rblocks,contents,allContents){
     const parsed=_parseEnjoyBlock(b,contentsByCid);
     if(!parsed||(parsed.cat!=='drama'&&parsed.cat!=='book'))return;
     const {cat,title}=parsed;
-    const s=_paceParseHM(b.start_time),e=_paceParseHM(b.end_time);
-    if(isNaN(s)||isNaN(e))return;
-    let mins=e-s;if(mins<0)mins+=1440;
-    if(mins<=0)return;
+    const mins=_blockDurMin(b);
+    if(!mins)return;
     durByTitle[cat][title]=(durByTitle[cat][title]||0)+mins;
   });
 
@@ -2723,11 +2714,10 @@ async function renderWatchCal(contentsData){
   const push=(dk,item)=>{if(!_wcalByDate[dk])_wcalByDate[dk]=[];_wcalByDate[dk].push(item);};
 
   // loadMonthTab에서 이미 조회한 당월/전월 contents가 있으면 재사용, 없으면(월 이동 등 단독 호출) 직접 조회
-  const [rblocks,curContents,prevContents,manualRows]=await Promise.all([
+  const [rblocks,curContents,prevContents]=await Promise.all([
     supaFetch(`rhythm_blocks?date_key=gte.${mk}-01&date_key=lte.${mk}-31`),
     contentsData?Promise.resolve(contentsData.cur):supaFetch(`contents?month_key=eq.${mk}`),
-    contentsData?Promise.resolve(contentsData.prev):supaFetch(`contents?month_key=eq.${prevMk}`),
-    supaFetch(`goal_notes?note_key=eq.${encodeURIComponent('wcal_manual_'+mk)}`)
+    contentsData?Promise.resolve(contentsData.prev):supaFetch(`contents?month_key=eq.${prevMk}`)
   ]);
 
   const contents=curContents||[];
@@ -2746,9 +2736,6 @@ async function renderWatchCal(contentsData){
   contents.filter(c=>c.content_cat==='movie'&&c.start_date).forEach(c=>{
     push(c.start_date,{cat:'movie',title:c.title,poster:c.poster,cid:c.client_id||null});
   });
-  // 수동 추가분(드라마/책) — 자동 수집(리듬 기록)이 못 잡는 사각지대(오디오북 미등록, TV 감상탭 미입력 등) 보충용
-  const manualLines=(manualRows&&manualRows[0]&&Array.isArray(manualRows[0].lines))?manualRows[0].lines:[];
-  manualLines.forEach(it=>push(it.dk,{cat:it.cat,title:it.title}));
 
   // 제목 역매칭은 어디까지나 폴백 — cid/poster가 이미 붙어있는 항목(음악·영화·content_cid 매칭된 드라마/독서)은 건너뜀.
   // 남는 건 구버전 텍스트 파싱으로 들어온 항목(cid 없음)뿐이라, 동명이작 위험이 있는 지점이 이 폴백으로 국한됨.
@@ -3833,22 +3820,7 @@ async function renderMrpSleep(mk,sleepRows,prevSleepRows,cacheRow,refContext,her
 
 function renderMrpRhythm(rblocks,prevRblocks){
   const el=document.getElementById('mrp-rhythm');
-  const durByCat=(blocks)=>{
-    const d={};let total=0;const dayCount={};const daysSeen={};
-    blocks.forEach(b=>{
-      if(!b.start_time||!b.end_time)return;
-      const s=_paceParseHM(b.start_time),e=_paceParseHM(b.end_time);
-      if(isNaN(s)||isNaN(e))return;
-      let dur=e-s;if(dur<0)dur+=1440;
-      if(dur<=0)return;
-      d[b.cat]=(d[b.cat]||0)+dur;total+=dur;
-      // 본앱 월간리포트와 동일 기준: 일평균의 분모는 "그 카테고리가 실제로 기록된 날짜 수"(전체 월 일수 아님)
-      daysSeen[b.cat]=daysSeen[b.cat]||new Set();
-      daysSeen[b.cat].add(b.date_key);
-    });
-    Object.keys(daysSeen).forEach(k=>{dayCount[k]=daysSeen[k].size;});
-    return {d,total,dayCount};
-  };
+  const durByCat=blocks=>_rhythmDurByCatWithDays(blocks); // 일평균 분모는 그 카테고리가 실제 기록된 날 수(본앱 월간리포트와 같은 기준)
   const cur=durByCat(rblocks);
   const prev=durByCat(prevRblocks);
   if(!cur.total){el.innerHTML='<div class="empty-msg">기록된 리듬이 없어요</div>';return;}
@@ -4561,7 +4533,7 @@ async function loadYearlyTab(){
   const elapsedMonths=(now.getFullYear()===y?now.getMonth():11)+1;
   _yrRenderYearNav(y);
 
-  const [todos,memos,onelineRows,sleepRows,habits,habitChecks,rblocks,contents,goalRows,vacationRanges,bodyRecs,mealRows,firstMemo]=await Promise.all([
+  const [todos,memos,onelineRows,sleepRows,habits,habitChecks,rblocks,contents,vacationRanges,bodyRecs,mealRows,firstMemo]=await Promise.all([
     supaFetchAll(`todos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=done,date_key`),
     supaFetchAll(`memos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=id,text,date_key`),
     // 하루한줄(goal_notes, note_key='oneline:YYYY-MM-DD') — renderWeekKeywords와 동일하게 메모와 합쳐 집계
@@ -4573,7 +4545,6 @@ async function loadYearlyTab(){
     // 콘텐츠는 전체(진행 중 포함) — 감상 리듬 블록의 콘텐츠 식별(content_cid)이 해를 넘겨 완결되는 작품도 맞게 되도록.
     // 완결·음악 판정은 각 렌더 함수가 날짜로 직접 거름(countContentsCompletedInRange 등)
     supaFetchAll(`contents?order=created.desc`),
-    supaFetch(`ai_cache?cache_key=like.quarterly_summary_${y}*&select=cache_key,content`),
     fetchVacationRanges(startDk,endDk),
     // 몸 · 식사 — 측정은 전체(작은 표, 올해 첫 측정 직전 기준점 찾기용)
     supaFetch(`body_records?order=date_key.asc&select=date_key,weight,fat_pct,fat_kg,muscle`),
@@ -4590,7 +4561,7 @@ async function loadYearlyTab(){
   const onelines=(onelineRows||[]).map(r=>({date_key:(r.note_key||'').slice(8),lines:r.lines})).filter(r=>r.date_key);
   const ctx={y,elapsedMonths,todos:todos||[],memos:memos||[],onelineRows:onelines,
     sleepRows:sleepRows||[],habits:habits||[],habitChecks:habitChecks||[],rblocks:rblocks||[],
-    contents:contents||[],quarterlyCache:goalRows||[],vacationRanges:vacationRanges||[],bodyRecs:bodyRecs||[]};
+    contents:contents||[],vacationRanges:vacationRanges||[],bodyRecs:bodyRecs||[]};
   ctx.offDays=_yrOffDaysByMonth(ctx);
   // 영역별 첫 기록일 → 부분 달 판정
   const exBlocks=ctx.rblocks.filter(b=>b.cat==='exercise'&&b.end_time);
@@ -4799,7 +4770,7 @@ function _yrBodyShowIv(i){
 }
 
 // ══════════════════════════════════════════════════════════
-// 한눈에 (2026-12 재개편) — 올해 숫자 + 올해의 지도(영역 × 12개월) + 올해의 장면 + (분기 말 캐시가 있을 때만) 분기 회고
+// 한눈에 (2026-12 재개편) — 올해 숫자 + 올해의 지도(영역 × 12개월) + 올해의 장면
 // ══════════════════════════════════════════════════════════
 // 달마다 영역별 값 — 지도·장면·서브탭이 같은 숫자를 쓰도록 ctx에 한 번만 계산
 function _yrMonthAgg(ctx){
@@ -4835,7 +4806,7 @@ function _yrMonthAgg(ctx){
 function renderYrSummaryTab(ctx){
   const el=document.getElementById('yr-summary-body');
   if(!el)return;
-  el.innerHTML=_yrSummaryHeroHtml(ctx)+_yrSummaryMapHtml(ctx)+_yrSummaryScenesHtml(ctx)+_yrQuarterlyReflectionHtml(ctx);
+  el.innerHTML=_yrSummaryHeroHtml(ctx)+_yrSummaryMapHtml(ctx)+_yrSummaryScenesHtml(ctx);
 }
 
 // 올해 숫자 — 남긴 날 수(메모·수면·리듬 중 하나라도 있는 날) + 메모·하루한줄·완결 콘텐츠·완료한 할 일·운동
@@ -4952,13 +4923,6 @@ function _yrSummaryScenesHtml(ctx){
     <div class="yv-scenes">${cards.join('')}</div></div>`;
 }
 
-// 분기 회고 — 분기 말 AI 문장 캐시(ai_cache quarterly_summary_YYYY-Qn)가 있을 때만 한 칸. 없으면 자리 자체를 두지 않음.
-function _yrQuarterlyReflectionHtml(ctx){
-  const curQ=Math.floor((ctx.elapsedMonths-1)/3)+1;
-  const cached=(ctx.quarterlyCache||[]).find(r=>r.cache_key===`quarterly_summary_${ctx.y}-Q${curQ}`);
-  if(!cached||!cached.content)return '';
-  return `<div class="bento-item"><div class="insight-box tone-reflect" style="margin:0;"><i class="ti ti-quote"></i><div><strong>올해를 돌아보며:</strong> ${escapeHtml(cached.content)}</div></div></div>`;
-}
 
 // ── 습관별 월간 흐름 통계 — 한눈에(지도·장면)와 습관탭이 같은 집계를 쓰도록 ctx당 1회만 계산.
 // 분모는 그 달 안에서 실제 활성이었던 일수(periods 기준, 오프 기간 제외), byMonth의 null은 '그 달엔 추적 대상 아님'(0%와 구분).
@@ -5399,9 +5363,7 @@ function _yrContentMinutesByMonth(rblocks,contents,mk){
     if(!parsed)return;
     const {cat,title}=parsed;
     if(cat==='movie')movieTitlesWithRhythm.add(title);
-    const s=_paceParseHM(b.start_time),e=_paceParseHM(b.end_time);
-    let mins=e-s;if(mins<0)mins+=1440;
-    sums[cat]+=mins;
+    sums[cat]+=_blockDurMin(b);
   });
   // 완결 영화 중 이 달에 종료됐고, 같은 달 리듬 기록이 없는 것만 러닝타임으로 대체(오늘탭과 동일 우선순위)
   (contents||[]).forEach(c=>{
@@ -6011,15 +5973,14 @@ async function loadTimelineTab(){
   // 범위 쿼리 한 번으로 가져온 뒤 JS에서 "오늘을 포함하는 것"만 걸러 dayIndex/totalDays를 계산한다.
   const lookbackStartDk=dateKey(new Date(new Date(dk+'T00:00:00').getTime()-(MULTIDAY_LOOKBACK_DAYS-1)*86400000));
 
-  const [todos,sleepRows,habits,habitChecks,meals,contents,rblocks,todayManualRows,onelineRows,multidayRows,finalReviewRows]=await Promise.all([
+  const [todos,sleepRows,habits,habitChecks,meals,contents,rblocks,onelineRows,multidayRows,finalReviewRows]=await Promise.all([
     supaFetch(`todos?date_key=eq.${dk}&order=created.asc`),
     supaFetch(`sleep?date_key=eq.${dk}`),
     supaFetch(`habits?order=sort_order.asc`),
     supaFetch(`habit_checks?date_key=eq.${dk}`),
     supaFetch(`meal_entries?date_key=eq.${dk}`),
-    supaFetch(`contents?or=(status.eq.watching,and(status.eq.done,end_date.eq.${dk}),start_date.eq.${dk})&order=created.desc&limit=10`),
+    supaFetchAll(`contents?or=(status.eq.watching,and(status.eq.done,end_date.eq.${dk}),start_date.eq.${dk})&order=created.desc`),
     supaFetch(`rhythm_blocks?date_key=eq.${dk}&order=start_time.asc`),
-    supaFetch(`goal_notes?note_key=eq.${encodeURIComponent('wcal_manual_'+dk.slice(0,7))}`),
     supaFetch(`goal_notes?note_key=eq.${encodeURIComponent('oneline:'+dk)}`),
     supaFetch(`todos?date_key=gte.${lookbackStartDk}&date_key=lte.${dk}&is_event=eq.true&event_end_date=not.is.null&order=date_key.asc`),
     // 완결 총평(review) — 저장 시각(review_saved_dk)이 완결일(end_date)과 다를 수 있어(예: 완결 며칠 뒤 총평 작성)
@@ -6053,8 +6014,7 @@ async function loadTimelineTab(){
   ]);
   renderTimelineTodos(todos||[]);
   renderTimelineEventsAndSchedule(todos||[],multidayEvents);
-  const todayManual=((todayManualRows&&todayManualRows[0]&&todayManualRows[0].lines)||[]).filter(it=>it.dk===dk);
-  renderTodayReading(dk,rblocks||[],contents||[],todayManual);
+  renderTodayReading(dk,rblocks||[],contents||[]);
 
 
   // 좌측 상단 — 수면배너 + 습관배너(아이콘만)
@@ -6202,24 +6162,15 @@ function renderTimelineHabitBanner(dk,habits,checks){
 // 비교 기준(최근7일 vs 어제/같은요일)이 달라 그대로 이식하지 않음).
 const TL_COMPARE_CAT_PHRASE={work:'업무',exercise:'운동',home:'살림',rest:'휴식',note:'작업',enjoy:'감상',groom:'단장'};
 function _tlRhythmCatDurations(rblocks){
-  const dur={};
-  (rblocks||[]).forEach(b=>{
-    if(!b.start_time||!b.end_time||!b.cat)return;
-    const sv=b.start_time.split(':').map(Number),ev=b.end_time.split(':').map(Number);
-    let m=(ev[0]*60+ev[1])-(sv[0]*60+sv[1]);if(m<0)m+=1440;
-    dur[b.cat]=(dur[b.cat]||0)+m;
-  });
-  return dur;
+  return _rhythmDurByCat(rblocks).d;
 }
 // 카테고리 안에서 세부 텍스트별 시간을 합산해, 오늘 그 카테고리를 대표하는 텍스트(가장 오래 쓴 것) 1개를 뽑음.
 // "작업 시간이 길어요"보다 "개인작업 시간이 길어요"처럼 실제 활동명으로 안내하기 위한 용도 — 텍스트가 없으면 null(카테고리명 폴백).
 function _tlDominantTextInCat(rblocks,cat){
   const dur={};
   (rblocks||[]).forEach(b=>{
-    if(b.cat!==cat||!b.start_time||!b.end_time||!b.text)return;
-    const sv=b.start_time.split(':').map(Number),ev=b.end_time.split(':').map(Number);
-    let m=(ev[0]*60+ev[1])-(sv[0]*60+sv[1]);if(m<0)m+=1440;
-    dur[b.text]=(dur[b.text]||0)+m;
+    if(b.cat!==cat||!b.text)return;
+    dur[b.text]=(dur[b.text]||0)+_blockDurMin(b);
   });
   let best=null,bestMin=0;
   Object.entries(dur).forEach(([t,m])=>{if(m>bestMin){bestMin=m;best=t;}});
