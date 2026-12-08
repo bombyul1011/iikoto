@@ -356,13 +356,6 @@ const RHYTHM_CATS={
   home:{label:'살림',color:'rgba(var(--pal-lime-rgb),0.82)',icon:'ti-home'} // 본앱과 같은 이름(9/25 '정리'→'살림', 습관 '정리'와 구분)
 };
 
-// 앱 출시 첫 달(6월, 0-indexed=5) — 월 중순 시작이라 반달치 데이터라 연간탭 통계 비교에서 왜곡 요인.
-// 습관탭 전체통계(_yrHabitOverallStats)와 리듬탭 GROWING/SHRINKING(renderYrRhythmChangeInsights) 양쪽에서
-// "시작달(비교 기준점)로 6월을 쓰지 않기" 위해 공유(2027-01, 봄이님 결정). 트랙 그래프 등 시각적 표시에는
-// 계속 6월이 남아있고, 오직 통계 계산의 시작점에서만 제외됨.
-// TODO: 다음 해로 넘어가면(연간탭이 calendar-year로 리셋되는 시점) 이 하드코딩 제거할 것 — 그때는
-// 새해 첫 달부터가 정상적인 전체 기록 달이 됨.
-const YR_FIRST_LAUNCH_MONTH_IDX=5;
 
 const CAT_ICON_META={
   drama:{icon:'ti-device-tv',bg:'rgba(var(--pal-pink-rgb),1)',iconColor:'#fff',label:'드라마'},
@@ -437,39 +430,6 @@ function initCgridHeightSync(){
 }
 window.addEventListener('resize',()=>{if(_cgridHeightRO)syncCgridHeightToWcal();});
 
-// ══════════════════════════════════════════════════════════
-// 연간탭 콘텐츠 — 올해의 감상 아카이브(기준) / 월별 감상 그리드(따라감) 높이 동기화
-// syncCgridHeightToWcal/initCgridHeightSync(월간탭)와 완전히 동일한 패턴 — 기준 카드는 자연 높이,
-// 따라가는 카드는 ResizeObserver로 실측 높이를 실시간 반영, transitionend는 사이드바 트랜지션 종료 보정용.
-// ══════════════════════════════════════════════════════════
-let _yrContentHeightRO=null;
-function syncYrContentHeight(){
-  const ref=document.querySelector('.yr-cgrid-refcard');
-  const follow=document.querySelector('.yr-mgrid-card');
-  if(!ref||!follow)return;
-  const isDesktop=window.matchMedia('(min-width:761px)').matches;
-  if(!isDesktop){
-    follow.style.height='';
-    return;
-  }
-  const h=ref.getBoundingClientRect().height;
-  if(h>0)follow.style.height=h+'px';
-}
-function initYrContentHeightSync(){
-  const ref=document.querySelector('.yr-cgrid-refcard');
-  if(!ref)return;
-  if(_yrContentHeightRO)_yrContentHeightRO.disconnect();
-  _yrContentHeightRO=new ResizeObserver(()=>syncYrContentHeight());
-  _yrContentHeightRO.observe(ref);
-  const side=document.getElementById('side');
-  if(side){
-    side.addEventListener('transitionend',(e)=>{
-      if(e.propertyName==='width')syncYrContentHeight();
-    });
-  }
-  syncYrContentHeight();
-}
-window.addEventListener('resize',()=>{if(_yrContentHeightRO)syncYrContentHeight();});
 
 // 라이트/글라스 두 테마만 지원 — 본앱(index.html)의 data-theme 토글을 최소 구성으로 이식.
 // 저장은 localStorage 하나(ARCHIVE_THEME_KEY)로 통일, 미저장 시 기본값 'light'.
@@ -1607,8 +1567,8 @@ function renderMonthWellnessCard(cur,prev,body,bodyPrev,lastBody){
     ?item('ti-scale','rgba(190,225,205,0.4)','rgba(90,155,120,0.9)',`체지방률 · ${_bodyMd(body.date_key)}`,body.fat_pct!=null?(+body.fat_pct).toFixed(1):'-',body.fat_pct!=null?'%':'',_bodyChangeText(body,bodyPrev)||'변화 없음')
     :item('ti-scale','rgba(190,225,205,0.4)','rgba(90,155,120,0.9)','측정','-','',lastBody?`마지막 ${_bodyMd(lastBody.date_key)}`:'기록 없음');
   el.innerHTML=`<div class="wsleep2-grid">
-    ${item('ti-tools-kitchen-2','rgba(190,220,240,0.35)','rgba(80,130,170,0.9)','외식',cur.out,'끼',`지난달 ${prev.out}`)}
-    ${item('ti-glass-full','rgba(216,190,225,0.4)','rgba(150,100,170,0.9)','음주',cur.al,'일',`지난달 ${prev.al}`)}
+    ${item('ti-tools-kitchen-2','rgba(var(--pal-orange-rgb),0.3)','var(--pal-orange-text)','외식',cur.out,'끼',`지난달 ${prev.out}`)}
+    ${item('ti-glass-full','rgba(var(--pal-rose-rgb),0.25)','var(--pal-rose-text)','음주',cur.al,'일',`지난달 ${prev.al}`)}
     ${item('ti-run','rgba(255,175,200,0.3)','rgba(178,60,105,0.85)','운동',cur.ex,'회',`지난달 ${prev.ex}`)}
     ${bodyItem}
   </div>`;
@@ -1928,7 +1888,7 @@ function _weekKwTokenize(text){
 // 빈도 1위일수록 글자 크기를 크게, 팔레트 색상을 순환시켜 단조롭지 않게 함.
 const WEEK_KW_COLORS=['var(--pal-pink-text)','var(--pal-orange-text)','var(--pal-mint-text)','var(--pal-sky-text)','var(--pal-lavender-text)'];
 // renderWeekKeywords(주간탭 "주간 키워드" 카드용)는 2026-09-04 주간탭 정리로 제거됨.
-// 아래 토크나이저·색상 상수는 연간탭 renderYrKeywordCloud("올해의 키워드")가 그대로 재사용하므로 유지.
+// 아래 토크나이저·색상 상수는 연간탭 기록 서브탭 renderYrNoteKeywords("올해의 키워드")가 그대로 재사용하므로 유지.
 
 // 이번 주 독서 — 이이코토 본앱 rd-top-*/rd-progress-* 스타일 그대로 이식(2026-08-26).
 // ── 독서 관련 카드(week-reading/week-reading-activity) 공용 헬퍼 (2026-09-13 중복 통합) ──
@@ -4535,43 +4495,112 @@ function _chLogRowHtml(l){
 //   SLEEP_GOAL_MIN, SLEEP_SCORE_LEVELS
 //
 // 신규로 만든 것 (연간탭에만 필요, 이 파일에 정의):
-//   quarterRangeOf                              — 분기 개념(기존 앱엔 없었음)
 //   _yrCoreWindowStat                           — 코어 회복구간(23~02시) 점유율
-//   _yrSleepDurationBuckets                     — 수면시간 4구간 분포
 //   _yrCoreVsDurationComment                    — 코어구간×수면시간, 룰 기반 3~4단계 코멘트(비-API)
 // ══════════════════════════════════════════════════════════
 
-// ── 분기 유틸 (기존 monthKeyOf/weekKeyOf와 동일한 스타일로 신규 추가) ──
-function quarterRangeOf(y,q){
-  // q: 1~4. 반환: {startMonth(0-index), endMonth(0-index), label}
-  const startMonth=(q-1)*3;
-  return {startMonth,endMonth:startMonth+2,label:`${startMonth+1}~${startMonth+3}월`};
-}
-// 연초부터 지금까지 존재하는 분기 목록(미래 분기는 제외) — 분기 카드 렌더링에 사용
-function listQuartersUpTo(y,mo){
-  const curQ=Math.floor(mo/3)+1;
-  const qs=[];
-  for(let q=1;q<=4;q++)qs.push({q,y,isFuture:q>curQ,isCurrent:q===curQ});
-  return qs;
-}
-
 // ── 연간탭 진입/이탈 — switchTab('yearly')를 그대로 사용(기존 openYearlyTab 중복 제거, 2026-08) ──
+// [2026-12 재개편] 한눈에(1년 지도) + 영역별 12개월 흐름 서브탭. 서브탭은 처음 열 때 그림(진입을 가볍게),
+// 연도는 제목 옆 ‹ › 로 이동(기록이 있는 첫 해 ~ 올해).
 let _yrDate=new Date();
+let _yrCtx=null;            // 지금 보고 있는 해의 조회 결과(서브탭을 나중에 그릴 때 재사용)
+let _yrRendered=new Set();  // 이번 조회로 이미 그린 서브탭
+let _yrLoadGen=0;           // 연도를 빠르게 넘길 때 늦게 끝난 옛 조회가 화면을 덮지 않게
+let _yrMinYear=null;        // 기록이 있는 첫 해(메모 첫 날짜 기준, 한 번만 조회)
+const YR_VIEW_RENDER={
+  summary:ctx=>renderYrSummaryTab(ctx),
+  habit:ctx=>renderYrHabitTab(ctx),
+  rhythm:ctx=>renderYrRhythmTab(ctx),
+  sleep:ctx=>renderYrSleepTab(ctx),
+  content:ctx=>renderYrContentTab(ctx),
+  note:ctx=>renderYrNoteTab(ctx),
+  body:ctx=>renderYrBodyTab(ctx,ctx.bodyRecs)
+};
+function _yrRenderView(view){
+  if(!_yrCtx||_yrRendered.has(view)||!YR_VIEW_RENDER[view])return;
+  _yrRendered.add(view);
+  YR_VIEW_RENDER[view](_yrCtx);
+}
 function switchYrView(chipEl,view){
   document.querySelectorAll('.yr-tab-chip').forEach(c=>c.classList.remove('on'));
   document.querySelectorAll('.yr-view').forEach(v=>v.classList.remove('on'));
   chipEl.classList.add('on');
   document.getElementById('view-'+view).classList.add('on');
   window.scrollTo({top:0,behavior:'smooth'});
-  // 콘텐츠뷰는 숨겨진 상태(display:none)에서는 아카이브 실측 높이가 0으로 잡히므로,
-  // 뷰가 실제로 보이게 된 직후 한 번 더 동기화(2026-08, 서브탭 전환 시 월그리드 높이가 안 맞던 문제 수정).
-  if(view==='content')requestAnimationFrame(()=>syncYrContentHeight());
+  _yrRenderView(view);
 }
+// 지도 줄·장면 카드에서 서브탭으로 넘어갈 때
+function goYrView(view){
+  const chip=document.querySelector(`.yr-tab-chip[data-view="${view}"]`);
+  if(chip)switchYrView(chip,view);
+}
+function yrShiftYear(delta){
+  const y=_yrDate.getFullYear()+delta,maxY=new Date().getFullYear();
+  if(y>maxY||(_yrMinYear!=null&&y<_yrMinYear))return;
+  _yrDate=new Date(y,0,1);
+  loadYearlyTab();
+}
+function _yrRenderYearNav(y){
+  const el=document.getElementById('yr-yearnav');if(!el)return;
+  const maxY=new Date().getFullYear();
+  const canPrev=_yrMinYear!=null&&y>_yrMinYear,canNext=y<maxY;
+  el.innerHTML=`<i class="ti ti-chevron-left${canPrev?'':' off'}" ${canPrev?'onclick="yrShiftYear(-1)"':''} aria-hidden="true"></i>${y}<i class="ti ti-chevron-right${canNext?'':' off'}" ${canNext?'onclick="yrShiftYear(1)"':''} aria-hidden="true"></i>`;
+}
+
+// ── 연간탭 공통 기반 ──
+// 부분 달 — 영역마다 첫 기록이 그 달 YR_PART_START_DAY일 이후면 그 달은 '시작한 부분 달', 올해 진행 중인 달도 부분 달.
+// 부분 달은 흐리게 그리고, 증감·순위 비교(BEST FLOW·GROWING·올해의 장면)에서는 빼요. (예전 6월 하드코딩을 대체)
+const YR_PART_START_DAY=8;
+// 오프가 이만큼 이상인 달은 월 칸 아래 비행기 표시 + 리듬 흐름에서 흐리게
+const YR_OFF_MARK_DAYS=10;
+function _yrFirstDk(...lists){
+  let f=null;
+  lists.forEach(list=>(list||[]).forEach(r=>{const d=r&&r.date_key;if(d&&(!f||d<f))f=d;}));
+  return f;
+}
+// 길이 12: 'none'(기록 전)|'part'|'full'|'future'
+function _yrMonthStates(ctx,firstDk){
+  const isCur=new Date().getFullYear()===ctx.y;
+  const ys=`${ctx.y}-01-01`;
+  const fm=!firstDk?12:(firstDk<ys?-1:+firstDk.slice(5,7)-1);
+  const out=[];
+  for(let m=0;m<12;m++){
+    if(m>=ctx.elapsedMonths)out.push('future');
+    else if(m<fm)out.push('none');
+    else if(m===fm&&+firstDk.slice(8,10)>=YR_PART_START_DAY)out.push('part');
+    else if(isCur&&m===ctx.elapsedMonths-1)out.push('part');
+    else out.push('full');
+  }
+  return out;
+}
+// 달마다 오프 일수(길이 12)
+function _yrOffDaysByMonth(ctx){
+  const out=Array(12).fill(0);
+  if(!(ctx.vacationRanges||[]).length)return out;
+  for(let m=0;m<ctx.elapsedMonths;m++){
+    const dim=new Date(ctx.y,m+1,0).getDate();
+    for(let d=1;d<=dim;d++)if(_isVacationOn(`${ctx.y}-${pad(m+1)}-${pad(d)}`,ctx.vacationRanges))out[m]++;
+  }
+  return out;
+}
+// 12칸 월 축 — 연간탭의 모든 월별 그림이 같은 칸을 씀. cellFn(m,state) → 칸 위쪽 HTML, 아래에 'n월'(+오프 표시)
+function _yr12(ctx,states,cellFn,opts={}){
+  let h=`<div class="yr12${opts.cls?' '+opts.cls:''}">`;
+  for(let m=0;m<12;m++){
+    const st=states[m];
+    const click=opts.onClick&&(st==='full'||st==='part')?` onclick="${opts.onClick}(${m})"`:'';
+    const sel=opts.selected===m?' sel':'';
+    const off=(ctx.offDays[m]||0)>=YR_OFF_MARK_DAYS?'<i class="ti ti-plane-departure yr12-off" aria-hidden="true"></i>':'';
+    h+=`<div class="yr12-col ${st}${sel}"${click}>${cellFn(m,st)}<div class="yr12-m">${m+1}월${off}</div></div>`;
+  }
+  return h+'</div>';
+}
+// 비교용 달 목록 — 부분 달·기록 전·미래 제외
+const _yrFullMonths=states=>states.map((s,m)=>s==='full'?m:-1).filter(m=>m>=0);
 
 // ── 데이터 로드 (기존 loadMonthlyReportPage와 동일하게 Promise.all 병렬 조회) ──
 async function loadYearlyTab(){
-  // 다른 탭(오늘/주간/월간)에 갔다가 돌아왔을 때 마지막으로 보던 서브뷰(습관/콘텐츠 등)가 아니라
-  // 항상 전체요약부터 보이게 리셋 — switchYrView와 동일한 방식으로 chip/view의 on 상태를 되돌림(2026-08).
+  // 다른 탭에 갔다 오거나 연도를 넘기면 항상 '한눈에'부터
   const summaryChip=document.querySelector('.yr-tab-chip[data-view="summary"]');
   if(summaryChip){
     document.querySelectorAll('.yr-tab-chip').forEach(c=>c.classList.remove('on'));
@@ -4581,17 +4610,19 @@ async function loadYearlyTab(){
   }
   window.scrollTo({top:0});
 
+  const gen=++_yrLoadGen;
   const y=_yrDate.getFullYear();
   const now=new Date();
   const startDk=`${y}-01-01`;
   const endDk=dateKey(now.getFullYear()===y?now:new Date(y,11,31));
   const elapsedMonths=(now.getFullYear()===y?now.getMonth():11)+1;
+  _yrRenderYearNav(y);
 
-  const [todos,memos,onelineRows,sleepRows,habits,habitChecks,rblocks,contents,goalRows,vacationRanges,bodyRecs]=await Promise.all([
+  const [todos,memos,onelineRows,sleepRows,habits,habitChecks,rblocks,contents,goalRows,vacationRanges,bodyRecs,mealRows,firstMemo]=await Promise.all([
     supaFetch(`todos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=done,date_key`),
-    supaFetch(`memos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=id,text`),
+    supaFetch(`memos?date_key=gte.${startDk}&date_key=lte.${endDk}&select=id,text,date_key`),
     // 하루한줄(goal_notes, note_key='oneline:YYYY-MM-DD') — renderWeekKeywords와 동일하게 메모와 합쳐 집계
-    supaFetch(`goal_notes?note_key=like.oneline:${y}*&select=lines`),
+    supaFetch(`goal_notes?note_key=like.oneline:${y}*&select=note_key,lines`),
     supaFetch(`sleep?date_key=gte.${startDk}&date_key=lte.${endDk}&select=score,sleep_time,wake_time,date_key`),
     supaFetch(`habits?order=sort_order.asc`),
     supaFetch(`habit_checks?date_key=gte.${startDk}&date_key=lte.${endDk}`),
@@ -4599,29 +4630,50 @@ async function loadYearlyTab(){
     supaFetch(`contents?or=(status.in.(done,stopped),content_cat.eq.music)&order=created.desc&limit=500`),
     supaFetch(`ai_cache?cache_key=like.quarterly_summary_${y}*&select=cache_key,content`),
     fetchVacationRanges(startDk,endDk),
-    // 몸 · 식사 서브탭 — 측정은 전체(작은 표, 올해 첫 측정 직전 기준점 찾기용)
-    supaFetch(`body_records?order=date_key.asc&select=date_key,weight,fat_pct,fat_kg,muscle`)
+    // 몸 · 식사 — 측정은 전체(작은 표, 올해 첫 측정 직전 기준점 찾기용)
+    supaFetch(`body_records?order=date_key.asc&select=date_key,weight,fat_pct,fat_kg,muscle`),
+    supaFetch(`meal_entries?date_key=gte.${startDk}&date_key=lte.${endDk}&select=date_key`),
+    _yrMinYear==null?supaFetch('memos?order=date_key.asc&limit=1&select=date_key'):Promise.resolve(null)
   ]);
+  if(gen!==_yrLoadGen)return;
+  if(_yrMinYear==null){
+    _yrMinYear=firstMemo&&firstMemo[0]&&firstMemo[0].date_key?+firstMemo[0].date_key.slice(0,4):y;
+    _yrRenderYearNav(y);
+  }
 
-  const ctx={y,elapsedMonths,todos:todos||[],memos:memos||[],onelineRows:onelineRows||[],
+  // 하루한줄 날짜를 date_key로 꺼내 둠(월별 집계·첫 기록일 판정용)
+  const onelines=(onelineRows||[]).map(r=>({date_key:(r.note_key||'').slice(8),lines:r.lines})).filter(r=>r.date_key);
+  const ctx={y,elapsedMonths,todos:todos||[],memos:memos||[],onelineRows:onelines,
     sleepRows:sleepRows||[],habits:habits||[],habitChecks:habitChecks||[],rblocks:rblocks||[],
-    contents:contents||[],quarterlyCache:goalRows||[],vacationRanges:vacationRanges||[]};
+    contents:contents||[],quarterlyCache:goalRows||[],vacationRanges:vacationRanges||[],bodyRecs:bodyRecs||[]};
+  ctx.offDays=_yrOffDaysByMonth(ctx);
+  // 영역별 첫 기록일 → 부분 달 판정
+  const exBlocks=ctx.rblocks.filter(b=>b.cat==='exercise'&&b.end_time);
+  const contentDates=ctx.contents.map(c=>({date_key:c.content_cat==='music'?c.start_date:(_isContentFinished(c)?c.end_date:null)}));
+  ctx.states={
+    habit:_yrMonthStates(ctx,_yrFirstDk(ctx.habitChecks)),
+    rhythm:_yrMonthStates(ctx,_yrFirstDk(ctx.rblocks)),
+    sleep:_yrMonthStates(ctx,_yrFirstDk(ctx.sleepRows)),
+    content:_yrMonthStates(ctx,_yrFirstDk(ctx.rblocks.filter(b=>b.cat==='enjoy'),contentDates.filter(d=>d.date_key&&d.date_key>=startDk))),
+    note:_yrMonthStates(ctx,_yrFirstDk(ctx.memos,ctx.onelineRows)),
+    exercise:_yrMonthStates(ctx,_yrFirstDk(exBlocks)),
+    meal:_yrMonthStates(ctx,_yrFirstDk(mealRows))
+  };
 
-  // 상단 페이지 라벨, 습관탭 인트로 텍스트(연도) — 정적 마크업의 빈 span을 채움
   const periodEl=document.getElementById('yr-period-label');
-  if(periodEl)periodEl.textContent=`${y}.01 ~ 누계 (${elapsedMonths}개월)`;
-  const habitYearEl=document.getElementById('yr-habit-year');
-  if(habitYearEl)habitYearEl.textContent=y;
-  const contentYearEl=document.getElementById('yr-content-year');
-  if(contentYearEl)contentYearEl.textContent=y;
+  if(periodEl){
+    const curYear=now.getFullYear()===y;
+    const firstAny=_yrFirstDk(ctx.memos,ctx.sleepRows,ctx.rblocks);
+    const m0=firstAny?+firstAny.slice(5,7):1;
+    periodEl.textContent=curYear
+      ?`${m0}월 ~ ${now.getMonth()+1}월 ${now.getDate()}일 · ${elapsedMonths-m0+1}개월째`
+      :`${m0}월 ~ 12월`;
+  }
+  ['yr-habit-year','yr-content-year','yr-note-year'].forEach(id=>{const e=document.getElementById(id);if(e)e.textContent=y;});
 
-
-  renderYrHero(ctx);
-  renderYrHabitTab(ctx);
-  renderYrContentTab(ctx);
-  renderYrRhythmTab(ctx);
-  renderYrSleepTab(ctx);
-  renderYrBodyTab(ctx,bodyRecs||[]);
+  _yrCtx=ctx;
+  _yrRendered=new Set();
+  _yrRenderView('summary');
 }
 
 // ══════════════════════════════════════════════════════════
@@ -4686,8 +4738,8 @@ async function renderYrBodyTab(ctx,allRecs){
   // 선택 구간 띠(맨 아래 레이어)
   svg+='<rect id="wl-band" x="0" y="14" width="0" height="282" rx="6" style="fill:rgba(var(--pal-mint-rgb),0.16);stroke:rgba(var(--pal-mint-rgb),0.6);" stroke-dasharray="3 3"/>';
   const months=[];for(let m=m0;m<=11;m++)months.push(m);
-  // 흐리게: 2026년 첫 달(앱 시작 반달치, YR_FIRST_LAUNCH_MONTH_IDX)·진행 중인 달
-  const fadeLaunch=m=>y===2026&&m===YR_FIRST_LAUNCH_MONTH_IDX;
+  // 흐리게: 부분 달(공통 규칙 _yrMonthStates — 식사·운동 중 시작한 달, 진행 중인 달)
+  const fadeLaunch=m=>!(isCurYear&&m===now.getMonth())&&(ctx.states.meal[m]==='part'||ctx.states.exercise[m]==='part');
   const fadeCur=m=>isCurYear&&m===now.getMonth();
   months.forEach(m=>{
     const x=mStartX(m),x2=mEndX(m);
@@ -4719,9 +4771,9 @@ async function renderYrBodyTab(ctx,allRecs){
   months.forEach((m,i)=>{
     const f=mFlows[i],cx=(mStartX(m)+mEndX(m))/2;
     svg+=`<g opacity="${fadeLaunch(m)||fadeCur(m)?0.45:1}">`;
-    [[f.out,'rgba(170,208,228,0.9)'],[f.al,'rgba(210,175,225,0.95)'],[f.ex,'rgba(255,175,200,0.85)']].forEach(([v,c],j)=>{
+    [[f.out,'rgba(var(--pal-orange-rgb),0.7)'],[f.al,'rgba(var(--pal-rose-rgb),0.5)'],[f.ex,'rgba(255,175,200,0.85)']].forEach(([v,c],j)=>{
       const bx=cx-18+j*(bw+1.5);
-      svg+=`<rect x="${bx.toFixed(1)}" y="${(baseY-v*sc).toFixed(1)}" width="${bw}" height="${(v*sc).toFixed(1)}" rx="3" fill="${c}"/><text x="${(bx+bw/2).toFixed(1)}" y="${(baseY-v*sc-4).toFixed(1)}" text-anchor="middle" class="wl-svg-n">${v}</text>`;
+      svg+=`<rect x="${bx.toFixed(1)}" y="${(baseY-v*sc).toFixed(1)}" width="${bw}" height="${(v*sc).toFixed(1)}" rx="3" style="fill:${c};"/><text x="${(bx+bw/2).toFixed(1)}" y="${(baseY-v*sc-4).toFixed(1)}" text-anchor="middle" class="wl-svg-n">${v}</text>`;
     });
     svg+='</g>';
   });
@@ -4759,8 +4811,8 @@ async function renderYrBodyTab(ctx,allRecs){
     <div class="card-lbl"><i class="ti ti-chart-line" style="color:rgba(var(--pal-rose-rgb),1);" aria-hidden="true"></i>측정 추세와 생활 흐름</div>
     <svg viewBox="0 0 ${W} 330" class="wl-svg" xmlns="http://www.w3.org/2000/svg">${svg}</svg>
     <div class="wl-chart-legend">
-      <span><i class="sw" style="background:rgba(170,208,228,0.9)"></i>외식(끼)</span>
-      <span><i class="sw" style="background:rgba(210,175,225,0.95)"></i>음주(일)</span>
+      <span><i class="sw" style="background:rgba(var(--pal-orange-rgb),0.7)"></i>외식(끼)</span>
+      <span><i class="sw" style="background:rgba(var(--pal-rose-rgb),0.5)"></i>음주(일)</span>
       <span><i class="sw" style="background:rgba(255,175,200,0.85)"></i>운동(회)</span>
       <span><i class="sw" style="background:rgba(90,155,120,0.6);width:2px;"></i>측정일</span>
       ${fadeNote}
@@ -4802,293 +4854,240 @@ function _yrBodyShowIv(i){
 }
 
 // ══════════════════════════════════════════════════════════
-// 전체요약
+// 한눈에 (2026-12 재개편) — 올해 숫자 + 올해의 지도(영역 × 12개월) + 올해의 장면 + (분기 말 캐시가 있을 때만) 분기 회고
 // ══════════════════════════════════════════════════════════
-function renderYrHero(ctx){
-  const el=document.getElementById('yr-summary-body');
-  const doneTodos=ctx.todos.filter(t=>t.done).length;
-  const memoCount=ctx.memos.length;
-  const contentCount=countContentsCompletedInRange(ctx.contents,`${ctx.y}-01-01`,`${ctx.y}-12-31`);
-  const totalRecords=doneTodos+memoCount+contentCount;
-
-  el.innerHTML=`
-    <div class="yr-hero-kw-row">
-      <div class="yr-hero">
-        <div class="yr-hero-top">
-          <div class="yr-hero-period">${ctx.y} · 누적 ${ctx.elapsedMonths}개월째</div>
-          <div class="yr-hero-line">올해 누적</div>
-          <div class="yr-hero-line yr-hero-line-num"><b class="yr-hero-num">${totalRecords}</b><span class="yr-hero-num-unit">개</span>의 기록을 남겼어요</div>
-        </div>
-        <div class="yr-hero-tags">
-          <span class="yr-hero-tag"><i class="ti ti-checkbox" aria-hidden="true"></i>할 일 ${doneTodos}개 완료</span>
-          <span class="yr-hero-tag"><i class="ti ti-notes" aria-hidden="true"></i>메모 ${memoCount}개</span>
-          <span class="yr-hero-tag"><i class="ti ti-movie" aria-hidden="true"></i>콘텐츠 ${contentCount}개 감상</span>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-lbl"><i class="ti ti-hash" style="color:rgba(var(--pal-pink-text-rgb),0.85);" aria-hidden="true"></i>올해의 키워드</div>
-        <div id="yr-kw-cloud"></div>
-      </div>
-    </div>
-    <div class="yr-sum-grid" id="yr-metric-grid"></div>
-    <div class="bento-item bento-full" style="margin-top:13px;" id="yr-quarterly-reflection"></div>`;
-
-  renderYrKeywordCloud(ctx);
-  renderYrMetricGrid(ctx);
-  renderYrQuarterlyReflection(ctx);
-}
-
-// "올해를 돌아보며" — 분기 마무리 시점(9월말 등)에만 API 호출로 채울 예정인 자리.
-// 지금은 API를 붙이지 않고: ai_cache에 해당 분기 캐시(quarterly_summary_YYYY-Qn)가 있으면 그 문장을 그대로 쓰고,
-// 없으면(=평소) 가장 최근 완결 분기와 진행중 분기의 기록량만으로 룰 기반 코멘트를 대신 채운다.
-// 캐시 사용 여부는 ctx.quarterlyCache(loadYearlyTab에서 이미 조회해둔 ai_cache 행들)로 판단.
-function renderYrQuarterlyReflection(ctx){
-  const el=document.getElementById('yr-quarterly-reflection');
-  if(!el)return;
-  const curMonth=ctx.elapsedMonths-1;
-  const curQ=Math.floor(curMonth/3)+1;
-  const cacheKey=`quarterly_summary_${ctx.y}-Q${curQ}`;
-  const cached=(ctx.quarterlyCache||[]).find(r=>r.cache_key===cacheKey);
-
-  if(cached&&cached.content){
-    el.innerHTML=`<div class="insight-box tone-reflect"><i class="ti ti-quote"></i><div><strong>올해를 돌아보며:</strong> ${escapeHtml(cached.content)}</div></div>`;
-    return;
+// 달마다 영역별 값 — 지도·장면·서브탭이 같은 숫자를 쓰도록 ctx에 한 번만 계산
+function _yrMonthAgg(ctx){
+  if(ctx._monthAgg)return ctx._monthAgg;
+  const a={habitPct:[],rhythmDays:[],sleepMin:[],sleepScore:[],sleepDays:[],bed:[],wake:[],content:[],memo:[],oneline:[],ex:[],workMin:[],workDays:[]};
+  const {habitStats}=_yrHabitOverallStats(ctx);
+  const avg=arr=>arr.length?arr.reduce((s,v)=>s+v,0)/arr.length:null;
+  for(let m=0;m<12;m++){
+    const mk=`${ctx.y}-${pad(m+1)}`,inM=r=>r.date_key&&r.date_key.startsWith(mk);
+    const hp=habitStats.map(h=>h.seq[m]).filter(v=>v!=null);
+    a.habitPct.push(hp.length?Math.round(avg(hp)):null);
+    const rb=ctx.rblocks.filter(inM);
+    a.rhythmDays.push(new Set(rb.map(b=>b.date_key)).size);
+    const sl=ctx.sleepRows.filter(r=>inM(r)&&r.sleep_time&&r.wake_time);
+    a.sleepDays.push(sl.length);
+    a.sleepMin.push(sl.length?Math.round(avg(sl.map(_sleepDurMinOf))):null);
+    const sc=sl.filter(r=>r.score!=null&&!isNaN(r.score));
+    a.sleepScore.push(sc.length?Math.round(avg(sc.map(r=>r.score))):null);
+    const bm=sl.map(r=>_bedAdjMin(r.sleep_time)).filter(v=>v!=null),wm=sl.map(r=>_dawnTimeToMin(r.wake_time)).filter(v=>v!=null);
+    a.bed.push(bm.length?avg(bm):null);a.wake.push(wm.length?avg(wm):null);
+    const mS=`${mk}-01`,mE=`${mk}-31`;
+    a.content.push(countContentsCompletedInRange(ctx.contents,mS,mE));
+    a.memo.push(ctx.memos.filter(inM).length);
+    a.oneline.push(ctx.onelineRows.filter(inM).length);
+    a.ex.push(rb.filter(b=>b.cat==='exercise'&&b.end_time).length);
+    const wk=_rhythmDurByCatWithDays(rb);
+    a.workMin.push(wk.d.work||0);a.workDays.push(wk.dayCount.work||0);
   }
+  ctx._monthAgg=a;
+  return a;
+}
 
-  // 캐시 없음(평소 상태) — 룰 기반 대체 코멘트
+function renderYrSummaryTab(ctx){
+  const el=document.getElementById('yr-summary-body');
+  if(!el)return;
+  el.innerHTML=_yrSummaryHeroHtml(ctx)+_yrSummaryMapHtml(ctx)+_yrSummaryScenesHtml(ctx)+_yrQuarterlyReflectionHtml(ctx);
+}
+
+// 올해 숫자 — 남긴 날 수(메모·수면·리듬 중 하나라도 있는 날) + 메모·하루한줄·완결 콘텐츠·완료한 할 일·운동
+function _yrSummaryHeroHtml(ctx){
+  const days=new Set([...ctx.memos,...ctx.sleepRows,...ctx.rblocks].map(r=>r.date_key).filter(Boolean));
+  const firstAny=_yrFirstDk(ctx.memos,ctx.sleepRows,ctx.rblocks);
+  const m0=firstAny?+firstAny.slice(5,7):1;
+  const months=ctx.elapsedMonths-m0+1;
   const doneTodos=ctx.todos.filter(t=>t.done).length;
-  const contentCount=countContentsCompletedInRange(ctx.contents,`${ctx.y}-01-01`,`${ctx.y}-12-31`);
-  const {d:rhythmByCat}=_rhythmDurByCat(ctx.rblocks);
-  const topRhythm=Object.entries(rhythmByCat).sort((a,b)=>b[1]-a[1])[0];
-  const topRhythmLabel=topRhythm&&RHYTHM_CATS[topRhythm[0]]?RHYTHM_CATS[topRhythm[0]].label:null;
-
-  const text=`아직 ${ctx.elapsedMonths}개월째지만${topRhythmLabel?` ${topRhythmLabel} 중심으로 하루가 채워지는 흐름이 뚜렷해요.`:' 여러 기록이 쌓이고 있어요.'} 그 사이 할 일 ${doneTodos}개를 완료하고 콘텐츠 ${contentCount}개를 감상하는 등 다양한 기록을 놓치지 않았어요. 개월이 쌓이면 이 흐름이 어떻게 이어지는지 함께 지켜봐요.`;
-  el.innerHTML=`<div class="insight-box tone-reflect"><i class="ti ti-quote"></i><div><strong>올해를 돌아보며:</strong> ${text}</div></div>`;
+  const finished=(ctx.contents||[]).filter(c=>c.content_cat!=='music'&&_isContentFinished(c)&&c.end_date&&c.end_date.startsWith(String(ctx.y))).length;
+  const ex=ctx.rblocks.filter(b=>b.cat==='exercise'&&b.end_time).length;
+  const lead=m0>1?`${m0}월에 시작해<br>${days.size}일의 하루를 남겼어요`:`${days.size}일의 하루를<br>남겼어요`;
+  const n=(val,unit,icon,color,lbl)=>`<div class="yv-n"><b>${val}<small>${unit}</small></b><i class="ti ${icon}" style="color:${color};" aria-hidden="true"></i>${lbl}</div>`;
+  return `<div class="bento-item">
+    <div class="yv-hero">
+      <div class="yv-hero-lead"><b>${months}개월의 기록</b>${lead}</div>
+      ${n(ctx.memos.length,'개','ti-notes','var(--pal-orange-text)','메모')}
+      ${n(ctx.onelineRows.length,'일','ti-quote','var(--pal-orange-text)','하루한줄')}
+      ${n(finished,'편','ti-stack-2','var(--pal-pink-text)','완결 콘텐츠')}
+      ${n(doneTodos,'개','ti-checkbox','var(--pal-sky-text)','완료한 할 일')}
+      ${n(ex,'회','ti-run','var(--pal-rose-text)','운동')}
+    </div></div>`;
 }
 
-// 키워드 클라우드 — renderWeekKeywords와 완전히 동일한 방식(_weekKwTokenize, WEEK_KW_COLORS, week-kw-cloud 배치 재사용),
-// 대상 범위만 최근 2주 → 연 누적으로 확장. 개수도 주간탭과 동일하게 6개로 통일(2026-08).
-function renderYrKeywordCloud(ctx){
-  const el=document.getElementById('yr-kw-cloud');
-  const memoText=ctx.memos.map(m=>m.text||'').join(' ');
-  const onelineText=ctx.onelineRows.map(r=>Array.isArray(r.lines)?(r.lines[0]||''):(r.lines||'')).join(' ');
-  const allText=(memoText+' '+onelineText).trim();
-  if(!allText){el.innerHTML='<div class="empty-msg">기록된 메모가 없어요</div>';return;}
-  const tokens=_weekKwTokenize(allText);
-  const freq={};
-  tokens.forEach(t=>{freq[t]=(freq[t]||0)+1;});
-  const top=Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,6);
-  if(!top.length){el.innerHTML='<div class="empty-msg">추출된 키워드가 없어요</div>';return;}
-
-  const maxCnt=top[0][1],minCnt=top[top.length-1][1];
-  const n=top.length;
-  // 주간탭 renderWeekKeywords와 동일한 격자+무작위 오프셋 배치 — 카드형으로 자연스럽게 불규칙해 보이도록.
-  const gridCols=n<=2?n:Math.ceil(n/2);
-  const gridRows=n<=2?1:2;
-  const cellW=100/gridCols,cellH=100/gridRows;
-  const wordsHtml=top.map(([w,c],i)=>{
-    const ratio=maxCnt===minCnt?1:(c-minCnt)/(maxCnt-minCnt);
-    const fontSize=18+ratio*16; // 18px~34px
-    const col=i%gridCols,row=Math.floor(i/gridCols);
-    const rawCx=col*cellW+cellW/2+(Math.random()-0.5)*cellW*0.5;
-    const rawCy=row*cellH+cellH/2+(Math.random()-0.5)*cellH*0.45;
-    const cx=Math.min(88,Math.max(12,rawCx));
-    const cy=Math.min(85,Math.max(15,rawCy));
-    const rotate=(Math.random()-0.5)*24;
-    const color=WEEK_KW_COLORS[i%WEEK_KW_COLORS.length];
-    return `<div class="week-kw-word" style="left:${cx}%;top:${cy}%;font-size:${fontSize}px;color:${color};transform:translate(-50%,-50%) rotate(${rotate}deg);">${escapeHtml(w)}<span class="week-kw-cnt">${c}</span></div>`;
-  }).join('');
-
-  el.innerHTML=`<div class="week-kw-cloud">${wordsHtml}</div>
-    <div class="yr-kw-summary"><i class="ti ti-quote" aria-hidden="true"></i> ${top[0][1]?escapeHtml(top[0][0]):''}${top[1]?', '+escapeHtml(top[1][0]):''}${top[2]?', '+escapeHtml(top[2][0]):''} 같은 단어가 자주 등장했어요.</div>`;
+// 올해의 지도 — 줄마다 그 해 가장 높은 달이 가장 진함(수면은 최저~최고 사이로), 줄을 누르면 그 서브탭으로
+const YR_MAP_ROWS=[
+  {view:'habit',label:'습관',sub:'평균 달성률',icon:'ti-chart-donut',rgb:'--pal-mint-rgb',state:'habit',val:a=>a.habitPct,fmt:v=>v+'%'},
+  {view:'rhythm',label:'리듬',sub:'기록한 날',icon:'ti-rainbow',rgb:'--pal-sky-rgb',state:'rhythm',val:a=>a.rhythmDays,fmt:v=>v+'일'},
+  {view:'sleep',label:'수면',sub:'평균 수면',icon:'ti-moon-stars',rgb:'--pal-lavender-rgb',state:'sleep',val:a=>a.sleepMin,fmt:v=>`${Math.floor(v/60)}:${pad(v%60)}`,range:true},
+  {view:'content',label:'콘텐츠',sub:'완결·음악',icon:'ti-stack-2',rgb:'--pal-pink-rgb',state:'content',val:a=>a.content,fmt:v=>v},
+  {view:'note',label:'기록',sub:'메모·한줄',icon:'ti-notes',rgb:'--pal-orange-rgb',state:'note',val:a=>a.memo.map((v,i)=>v+a.oneline[i]),fmt:v=>v},
+  {view:'body',label:'운동',sub:'운동',icon:'ti-run',rgb:'--pal-rose-rgb',state:'exercise',val:a=>a.ex,fmt:v=>v+'회'}
+];
+function _yrSummaryMapHtml(ctx){
+  const a=_yrMonthAgg(ctx),cur=new Date().getFullYear()===ctx.y?ctx.elapsedMonths-1:-1;
+  let h='<div class="yv-map"><div></div>';
+  for(let m=0;m<12;m++){
+    const off=(ctx.offDays[m]||0)>=YR_OFF_MARK_DAYS?'<i class="ti ti-plane-departure" aria-hidden="true"></i>':'';
+    h+=`<div class="yv-mh${m===cur?' cur':''}">${m+1}${off}</div>`;
+  }
+  h+='<div></div>';
+  YR_MAP_ROWS.forEach(r=>{
+    const vals=r.val(a),st=ctx.states[r.state];
+    const live=vals.filter((v,m)=>v!=null&&(st[m]==='full'||st[m]==='part'));
+    const mx=live.length?Math.max(...live):0,mn=r.range&&live.length?Math.min(...live):0;
+    h+=`<div class="yv-ml" onclick="goYrView('${r.view}')"><i class="ti ${r.icon}" style="color:rgba(var(${r.rgb}),1);" aria-hidden="true"></i>${r.label}<small>${r.sub}</small></div>`;
+    for(let m=0;m<12;m++){
+      const s=st[m],v=vals[m];
+      if(s==='future'){h+='<div class="yv-c future"></div>';continue;}
+      if(s==='none'||v==null){h+='<div class="yv-c none"></div>';continue;}
+      const t=mx>mn?(v-mn)/(mx-mn):1;
+      h+=`<div class="yv-c${s==='part'?' part':''}" style="background:rgba(var(${r.rgb}),${(0.12+t*0.68).toFixed(2)});"><span>${r.fmt(v)}</span></div>`;
+    }
+    h+=`<div class="yv-mgo" onclick="goYrView('${r.view}')"><i class="ti ti-chevron-right" aria-hidden="true"></i></div>`;
+  });
+  h+='</div>';
+  return `<div class="bento-item">
+    <div class="card-lbl"><i class="ti ti-grid-dots" style="color:rgba(var(--pal-mint-rgb),1);" aria-hidden="true"></i>올해의 지도<span class="yv-lbl-note">줄마다 그 해 가장 높은 달이 가장 진해요 · 줄을 누르면 그 서브탭으로</span></div>
+    ${h}
+    <div class="yv-map-foot">
+      <span><i class="sw part"></i>부분 달(시작한 달·진행 중인 달)</span>
+      <span><i class="sw future"></i>아직 안 온 달</span>
+      <span><i class="sw none"></i>기록 전</span>
+      <span><i class="ti ti-plane-departure" aria-hidden="true"></i>오프 ${YR_OFF_MARK_DAYS}일 이상</span>
+    </div></div>`;
 }
 
-// ── 습관별(카테고리 없음, 습관 자체가 4개 구분) 누적 달성률 계산 — 전체요약 요약카드용 독립 헬퍼.
-// renderYrHabitTab의 habitStats 계산과 동일 기준(습관별 최초 기록월부터, 월간 달성률 평균)이지만
-// 전체요약이 습관탭보다 먼저 렌더링되므로 별도로 값만 가볍게 계산.
-// 습관별 월간 흐름 통계 — 요약탭(전체평균/습관별 %)과 습관탭 본문(흐름표/편차/증감)이 동일한 월별 집계
-// 로직을 각자 중복 계산하고 있었던 것을 하나로 통합(2026-08). habitStats에 필요한 모든 필드(seq/stdev/delta
-// 포함)를 여기서 한 번에 만들고, 요약탭은 이 중 overallPct/avgPct만 골라 쓰면 됨.
-// ctx당 1회만 계산되도록 ctx 자체에 캐시(요약탭→습관탭 순으로 이 턴 안에서 두 번 불릴 때 재계산 방지).
-// [2026-09-06] 습관 카탈로그 개편 반영 — 세 가지 개선:
-// 1) daysInMonth(그 달 전체일수) 대신, 그 달 안에서 실제 활성이었던 일수로 나눔(월중 신규/archive 반영)
-// 2) periods(구간 배열) 기준으로 월별 활성 여부(byMonth의 null 판정)를 정확히 계산 — 온오프를 여러 번
-//    반복해도 각 활성 구간이 자연스럽게 반영됨(단일 시작월/종료월 추정 방식 폐기).
+// 올해의 장면 — 기록에서 바로 뽑은 사실만(해석·권유 없이). 후보는 부분 달 제외.
+function _yrSummaryScenesHtml(ctx){
+  const a=_yrMonthAgg(ctx),cards=[];
+  const pick=(states,vals)=>{let best=-1;_yrFullMonths(states).forEach(m=>{if(vals[m]!=null&&vals[m]>0&&(best<0||vals[m]>vals[best]))best=m;});return best;};
+  const card=(view,rgb,txt,k,t,v,unit,s)=>`<div class="yv-scene" style="background:rgba(var(${rgb}),0.13);border-color:rgba(var(${rgb}),0.5);" onclick="goYrView('${view}')">
+      <i class="ti ti-chevron-right go" aria-hidden="true"></i><div class="k" style="color:var(${txt})">${k}</div><div class="t">${t}</div><div class="v">${v}<small>${unit}</small></div><div class="s">${s}</div></div>`;
+  // 1) 가장 바빴던 달 — 업무 시간
+  const wm=pick(ctx.states.rhythm,a.workMin);
+  if(wm>=0)cards.push(card('rhythm','--pal-sky-rgb','--pal-sky-text','가장 바빴던 달',`${wm+1}월`,Math.round(a.workMin[wm]/60),'시간 업무',
+    `업무 기록한 날 ${a.workDays[wm]}일 · 하루 평균 ${_fmtDur(Math.round(a.workMin[wm]/Math.max(1,a.workDays[wm])))}`));
+  // 2) 가장 많이 본 달 — 완결 수(음악 제외)
+  const fin=Array.from({length:12},(_,m)=>(ctx.contents||[]).filter(c=>c.content_cat!=='music'&&_isContentFinished(c)&&c.end_date&&c.end_date.startsWith(`${ctx.y}-${pad(m+1)}`)).length);
+  const cm=pick(ctx.states.content,fin);
+  if(cm>=0){
+    const mins=_yrContentMinutesByMonth(ctx.rblocks,ctx.contents,`${ctx.y}-${pad(cm+1)}`);
+    const tot=mins.drama+mins.book+mins.movie;
+    const top=YR_CONTENT_TIME_CATS.slice().sort((p,q)=>mins[q.key]-mins[p.key])[0];
+    cards.push(card('content','--pal-pink-rgb','--pal-pink-text','가장 많이 본 달',`${cm+1}월`,fin[cm],'편 완결',
+      tot?`감상 ${Math.round(tot/60)}시간${mins[top.key]?` · 그중 ${top.label} ${Math.round(mins[top.key]/60)}시간`:''}`:'감상 시간 기록 없음'));
+  }
+  // 3) 가장 꾸준했던 습관 — 비교 가능한 달(부분 달 제외)이 3달 이상인 습관 중 월별 편차가 가장 적은 것
+  const {habitStats}=_yrHabitOverallStats(ctx);
+  const full=_yrFullMonths(ctx.states.habit);
+  const cand=habitStats.map((hs,i)=>{
+    const h=ctx.habits[i],months=full.filter(m=>hs.seq[m]!=null);
+    if(months.length<3)return null;
+    const counts=months.map(m=>{const mk=`${ctx.y}-${pad(m+1)}`;return _habitCheckCountOf(h,ctx.habitChecks.filter(c=>c.date_key&&c.date_key.startsWith(mk)));});
+    const pcts=months.map(m=>hs.seq[m]),mean=pcts.reduce((s,v)=>s+v,0)/pcts.length;
+    if(!mean)return null;
+    const sd=Math.sqrt(pcts.reduce((s,v)=>s+(v-mean)**2,0)/pcts.length);
+    return {name:hs.name,months,counts,sd};
+  }).filter(Boolean).sort((p,q)=>p.sd-q.sd)[0];
+  if(cand){
+    const lo=Math.min(...cand.counts),hi=Math.max(...cand.counts);
+    const allMonths=cand.counts.every(c=>c>0);
+    cards.push(card('habit','--pal-mint-rgb','--pal-mint-text','가장 꾸준했던 습관',escapeHtml(cand.name),lo===hi?lo:`${lo}~${hi}`,'회 / 달',
+      allMonths?`${cand.months[0]+1}월부터 한 달도 빠짐없이 이어졌어요`:'달마다 달성률 차이가 가장 적어요'));
+  }
+  // 4) 가장 잘 잔 달 — 평균 수면시간
+  const sm=pick(ctx.states.sleep,a.sleepMin);
+  if(sm>=0)cards.push(card('sleep','--pal-lavender-rgb','--pal-lavender-text','가장 잘 잔 달',`${sm+1}월`,`${Math.floor(a.sleepMin[sm]/60)}:${pad(a.sleepMin[sm]%60)}`,'평균',
+    `평균 취침 ${a.bed[sm]!=null?_minToHHMM(a.bed[sm]):'-'} · 기상 ${a.wake[sm]!=null?_minToHHMM(a.wake[sm]):'-'}`));
+  if(!cards.length)return '';
+  return `<div class="bento-item">
+    <div class="card-lbl"><i class="ti ti-bookmark" style="color:rgba(var(--pal-lavender-rgb),1);" aria-hidden="true"></i>올해의 장면</div>
+    <div class="yv-scenes">${cards.join('')}</div></div>`;
+}
+
+// 분기 회고 — 분기 말 AI 문장 캐시(ai_cache quarterly_summary_YYYY-Qn)가 있을 때만 한 칸. 없으면 자리 자체를 두지 않음.
+function _yrQuarterlyReflectionHtml(ctx){
+  const curQ=Math.floor((ctx.elapsedMonths-1)/3)+1;
+  const cached=(ctx.quarterlyCache||[]).find(r=>r.cache_key===`quarterly_summary_${ctx.y}-Q${curQ}`);
+  if(!cached||!cached.content)return '';
+  return `<div class="bento-item"><div class="insight-box tone-reflect" style="margin:0;"><i class="ti ti-quote"></i><div><strong>올해를 돌아보며:</strong> ${escapeHtml(cached.content)}</div></div></div>`;
+}
+
+// ── 습관별 월간 흐름 통계 — 한눈에(지도·장면)와 습관탭이 같은 집계를 쓰도록 ctx당 1회만 계산.
+// 분모는 그 달 안에서 실제 활성이었던 일수(periods 기준, 오프 기간 제외), byMonth의 null은 '그 달엔 추적 대상 아님'(0%와 구분).
+// overallPct는 '시작한 부분 달'을 뺀 활성 달 평균(진행 중인 달은 포함), delta(BEST FLOW)는 부분 달을 모두 뺀
+// 비교 가능한 달들로 '처음 k달 평균 ↔ 최근 k달 평균'(k≤3) — 한 달 튄 값에 순위가 흔들리지 않게.
 function _yrHabitOverallStats(ctx){
   if(ctx._habitStatsCache)return ctx._habitStatsCache;
-  if(!ctx.habits.length)return {avgPct:0,perHabit:[],habitStats:[]};
+  if(!ctx.habits.length)return {avgPct:0,habitStats:[]};
+  const st=ctx.states.habit;
   const byMonth={};
   for(let m=0;m<ctx.elapsedMonths;m++){
     const mk=`${ctx.y}-${pad(m+1)}`;
     const daysInMonth=new Date(ctx.y,m+1,0).getDate();
     const monthStartDk=`${mk}-01`,monthEndDk=`${mk}-${pad(daysInMonth)}`;
-    const checksInMonth=ctx.habitChecks.filter(c=>c.date_key&&c.date_key.startsWith(mk));
+    const checksInMonth=ctx.habitChecks.filter(c=>c.date_key&&c.date_key.startsWith(mk)&&!_isVacationOn(c.date_key,ctx.vacationRanges));
     byMonth[m]={};
     ctx.habits.forEach(h=>{
-      // [2026-09-25] 오프 기간(ctx.vacationRanges)에 해당하는 체크는 분자에서 제외 — 본앱 isVacationDate와 동일 원칙.
-      const checksExcludingVacation=ctx.vacationRanges?checksInMonth.filter(c=>!_isVacationOn(c.date_key,ctx.vacationRanges)):checksInMonth;
-      const cnt=_habitCheckCountOf(h,checksExcludingVacation);
-      const activeDays=_activeHabitDayCount([h],monthStartDk,monthEndDk,ctx.vacationRanges); // 이 습관이 이 달에 실제 활성이었던 일수(오프 기간 제외)만 분모로
-      byMonth[m][h.name]=activeDays>0?Math.round(cnt/activeDays*100):null; // null=이 달엔 아예 추적 대상이 아니었음(0%와 구분)
+      const cnt=_habitCheckCountOf(h,checksInMonth);
+      const activeDays=_activeHabitDayCount([h],monthStartDk,monthEndDk,ctx.vacationRanges);
+      // 기록 전 달(첫 체크 이전)은 periods상 활성이어도 추적 대상 아님 — 0%로 세면 평균이 깎임(예전엔 6월 하드코딩으로 가렸던 부분)
+      byMonth[m][h.name]=activeDays>0&&st[m]!=='none'?Math.round(cnt/activeDays*100):null;
     });
   }
-  // [2026-09-06 periods 전환] 기존엔 "시작월~종료월" 단일 구간만 계산했으나, 습관이 온오프를 여러 번
-  // 반복(periods 여러 구간)할 수 있게 되면서 단일 구간 가정이 더 이상 맞지 않음. byMonth[m][h.name]은
-  // 이미 _isHabitActiveOn(periods 기준)으로 정확히 계산돼 있으므로(null=그 달엔 비활성), 시작/종료월을
-  // 따로 추정하지 않고 null이 아닌 달만 그대로 모으면 온오프를 몇 번 반복해도 정확한 activeSeq가 됨.
+  const isStartPart=m=>st[m]==='part'&&m!==ctx.elapsedMonths-1;
+  const mean=arr=>arr.length?arr.reduce((a,b)=>a+b,0)/arr.length:0;
   const habitStats=ctx.habits.map(h=>{
-    const seq=Array.from({length:ctx.elapsedMonths},(_,m)=>byMonth[m][h.name]); // null 유지(트랙 그래프에서 '추적 안 함' 표시용)
-    // 앱 출시 첫 달(6월, 반달치)은 전체통계(activeSeq)에서 제외(2027-01 결정) — 그 뒤로는 활성인 달만 순서대로 모음.
-    const activeSeq=[];
-    for(let m=YR_FIRST_LAUNCH_MONTH_IDX+1;m<ctx.elapsedMonths;m++){if(byMonth[m][h.name]!=null)activeSeq.push(byMonth[m][h.name]);}
-    const overallPct=activeSeq.length?Math.round(activeSeq.reduce((a,b)=>a+b,0)/activeSeq.length):0;
-    const mean=activeSeq.length?activeSeq.reduce((a,b)=>a+b,0)/activeSeq.length:0;
-    const variance=activeSeq.length?activeSeq.reduce((a,b)=>a+(b-mean)**2,0)/activeSeq.length:0;
-    const stdev=Math.sqrt(variance);
-    const delta=activeSeq.length>=2?activeSeq[activeSeq.length-1]-activeSeq[0]:0; // 실제 시작달 대비 최근달 증감(BEST FLOW용)
-    return {name:h.name,color:h.color,seq,archived:!_isHabitCurrentlyOn(h),activeSeq,overallPct,stdev,delta};
+    const seq=Array.from({length:ctx.elapsedMonths},(_,m)=>byMonth[m][h.name]);
+    const activeSeq=[],compSeq=[];
+    for(let m=0;m<ctx.elapsedMonths;m++){
+      const v=byMonth[m][h.name];if(v==null)continue;
+      if(!isStartPart(m))activeSeq.push(v);
+      if(st[m]==='full')compSeq.push(v);
+    }
+    const overallPct=Math.round(mean(activeSeq));
+    const mu=mean(activeSeq);
+    const stdev=Math.sqrt(mean(activeSeq.map(v=>(v-mu)**2)));
+    const k=Math.min(3,Math.floor(compSeq.length/2));
+    const firstAvg=k?Math.round(mean(compSeq.slice(0,k))):0,lastAvg=k?Math.round(mean(compSeq.slice(-k))):0;
+    return {name:h.name,color:h.color,seq,archived:!_isHabitCurrentlyOn(h),activeSeq,compSeq,overallPct,stdev,k,firstAvg,lastAvg,delta:lastAvg-firstAvg};
   });
-  const perHabit=habitStats.map(({name,color,overallPct,archived})=>({name,color,overallPct,archived}));
-  const avgPct=perHabit.length?Math.round(perHabit.reduce((s,h)=>s+h.overallPct,0)/perHabit.length):0;
-  const result={avgPct,perHabit,habitStats};
-  ctx._habitStatsCache=result;
-  return result;
+  const avgPct=habitStats.length?Math.round(mean(habitStats.map(h=>h.overallPct))):0;
+  ctx._habitStatsCache={avgPct,habitStats};
+  return ctx._habitStatsCache;
 }
 
 // 습관 색상 — 카탈로그 개편(2026-09-06)으로 색상 종류가 4개→7개로 늘어남에 맞춰 확장.
 // (본앱에서 'peach'로 잘못 명명됐던 것을 실제 존재하는 팔레트인 'orange'로 정정한 것과 동일하게 맞춤)
 const YR_HABIT_COLOR_MAP={mint:'rgba(var(--pal-mint-rgb),1)',pink:'rgba(var(--pal-pink-rgb),1)',sky:'rgba(var(--pal-sky-rgb),1)',yellow:'rgba(var(--pal-yellow-rgb),1)',lavender:'rgba(var(--pal-lavender-rgb),1)',orange:'rgba(var(--pal-orange-rgb),1)',warmgray:'rgba(var(--pal-warmgray-rgb),1)',lime:'rgba(var(--pal-lime-rgb),1)'};
 
-function renderYrMetricGrid(ctx){
-  const el=document.getElementById('yr-metric-grid');
-  if(!el)return;
-
-  // 습관 — 전체평균 숫자(좌) + 습관별 4행(우)
-  const {avgPct:habitAvgPct,perHabit}=_yrHabitOverallStats(ctx);
-  const habitRowsHtml=perHabit.map(h=>{
-    const color=YR_HABIT_COLOR_MAP[h.color]||'var(--tm)';
-    return `<div class="yr-sum-habit-row"><span class="yr-sum-habit-dot" style="background:${color};"></span><span class="yr-sum-habit-name">${escapeHtml(h.name)}</span><span class="yr-sum-habit-pct">${h.overallPct}%</span></div>`;
-  }).join('');
-
-  // 콘텐츠 — 분기별 q-card 축소판(기존 renderYrContentTab의 분기 카드와 동일 계산)
-  const curMonth=ctx.elapsedMonths-1;
-  const quarters=listQuartersUpTo(ctx.y,curMonth);
-  const countsByQ=quarters.map(({q,isFuture})=>{
-    if(isFuture)return null;
-    const {startMonth,endMonth}=quarterRangeOf(ctx.y,q);
-    const sDk=`${ctx.y}-${pad(startMonth+1)}-01`;
-    const eDk=`${ctx.y}-${pad(endMonth+1)}-${pad(new Date(ctx.y,endMonth+1,0).getDate())}`;
-    return countContentsCompletedInRange(ctx.contents,sDk,eDk);
-  });
-  const contentCardsHtml=quarters.map(({q,isFuture,isCurrent},i)=>{
-    const range=quarterRangeOf(ctx.y,q).label;
-    const cnt=countsByQ[i];
-    if(isFuture)return `<div class="q-card compact empty future"><div class="q-card-name">${range}</div><div class="q-card-val">–</div></div>`;
-    if(cnt===null)return `<div class="q-card compact empty"><div class="q-card-name">${range}</div><div class="q-card-val">–</div></div>`;
-    return `<div class="q-card compact${isCurrent?' active':''}"><div class="q-card-name">${range}</div><div class="q-card-val">${cnt}<span>개</span></div></div>`;
-  }).join('');
-  // 배너 길이를 늘리지 않고 하단 여백에 "현재 분기 누적량"만 텍스트 한 줄로(2026-08) — 카드 4칸이 이미 분기별 총량을 보여주므로,
-  // 지금 서 있는 분기에 카테고리별로 뭘 얼마나 봤는지(드라마/영화/책/음악)를 짧게 짚어주는 용도.
-  const curQIdx=quarters.findIndex(q=>q.isCurrent);
-  let contentNoteHtml='';
-  if(curQIdx>=0){
-    const {startMonth,endMonth}=quarterRangeOf(ctx.y,quarters[curQIdx].q);
-    const sDk=`${ctx.y}-${pad(startMonth+1)}-01`;
-    const eDk=`${ctx.y}-${pad(endMonth+1)}-${pad(new Date(ctx.y,endMonth+1,0).getDate())}`;
-    // countContentsCompletedInRange와 동일 판정(음악은 start_date=등록일, 나머지는 end_date=완결일)을 카테고리별로.
-    const curQContents=(ctx.contents||[]).filter(c=>
-      c.content_cat==='music'
-        ?(c.start_date&&c.start_date>=sDk&&c.start_date<=eDk)
-        :((_isContentFinished(c))&&c.end_date&&c.end_date>=sDk&&c.end_date<=eDk)
-    );
-    const catUnitLabel={drama:'편',movie:'편',book:'권',music:'곡'};
-    const catOrder=['drama','movie','book','music'];
-    const catParts=catOrder
-      .map(cat=>({cat,cnt:curQContents.filter(c=>c.content_cat===cat).length}))
-      .filter(({cnt})=>cnt>0)
-      .map(({cat,cnt})=>`${CAT_ICON_META[cat].label} <b>${cnt}${catUnitLabel[cat]}</b>`);
-    contentNoteHtml=catParts.length
-      ?`<div class="yr-sum-content-note">이번 분기 ${catParts.join(', ')} 감상했어요.</div>`
-      :`<div class="yr-sum-content-note">이번 분기엔 아직 감상 기록이 없어요.</div>`;
-  }
-
-  // 리듬 — 8대 카테고리 아이콘+시간 그리드(renderYrRhythm9Grid와 동일 계산)
-  const {d:rhythmD,dayCount:rhythmDayCount}=_rhythmDurByCatWithDays(ctx.rblocks);
-  const rhythmItemsHtml=Object.entries(RHYTHM_CATS).map(([k,c])=>{
-    const catDays=rhythmDayCount[k]||0;
-    const avgMin=catDays?Math.round((rhythmD[k]||0)/catDays):0;
-    return `<div class="r9-item"><div class="r9-icon" style="background:${c.color};"><i class="ti ${c.icon}"></i></div><div class="r9-val">${_fmtDur(avgMin)}</div><div class="r9-lbl">${c.label}</div></div>`;
-  }).join('');
-
-  // 수면 — 좌: 총수면시간 평균, 우: 취침·기상 평균 시각, 하단: 수면시간 분포 도넛(수면탭에서 이동)
-  const validSleepRows=ctx.sleepRows.filter(r=>r.sleep_time&&r.wake_time);
-  const sleepStats=validSleepRows.length?_sleepStatsOf(validSleepRows):null;
-  const avgSleepHtml=sleepStats?`${Math.floor(sleepStats.avgMin/60)}<span class="unit">시간</span> ${sleepStats.avgMin%60}<span class="unit">분</span>`:'-';
-  let avgSleepTimeHtml='-',avgWakeTimeHtml='-';
-  if(validSleepRows.length){
-    const sleepMins=validSleepRows.map(r=>_bedAdjMin(r.sleep_time)).filter(v=>v!=null);
-    const wakeMins=validSleepRows.map(r=>_dawnTimeToMin(r.wake_time)).filter(v=>v!=null);
-    if(sleepMins.length)avgSleepTimeHtml=_minToHHMM(sleepMins.reduce((a,b)=>a+b,0)/sleepMins.length);
-    if(wakeMins.length)avgWakeTimeHtml=_minToHHMM(wakeMins.reduce((a,b)=>a+b,0)/wakeMins.length);
-  }
-  let sleepDistHtml='';
-  if(validSleepRows.length){
-    const {buckets,counts,total:distTotal}=_yrSleepDurationBuckets(validSleepRows);
-    const circ=2*Math.PI*32;let cum=0;
-    const order=[3,2,1,0];
-    let donutSegs='';
-    order.forEach(i=>{
-      const b=buckets[i];const len=distTotal?(counts[i]/distTotal*circ):0;
-      donutSegs+=`<circle cx="40" cy="40" r="32" fill="none" stroke="${b.color}" stroke-width="10" stroke-dasharray="${len.toFixed(2)} ${(circ-len).toFixed(2)}" stroke-dashoffset="${-cum.toFixed(2)}" stroke-linecap="round"/>`;
-      cum+=len;
-    });
-    // 시간대별 분배는 일수 대신 퍼센트로(2026-08) — 도넛 자체가 이미 비율을 보여주니 범례도 같은 단위로 맞춤.
-    sleepDistHtml=`
-      <div class="yr-sum-sleep-dist">
-        <div class="mrsl-donut-box"><svg viewBox="0 0 80 80">${donutSegs}</svg></div>
-        <div class="mrsl-legend">${buckets.map((b,i)=>`<div class="mrsl-legend-row"><span class="mrsl-legend-dot" style="background:${b.color};"></span>${b.label} <span class="mrsl-legend-val">${distTotal?Math.round(counts[i]/distTotal*100):0}%</span></div>`).join('')}</div>
-      </div>`;
-  }
-
-  el.innerHTML=`
-    <div class="card yr-sum-banner" data-banner="habit" onclick="switchYrView(document.querySelector('[data-view=habit]'),'habit')">
-      <div class="yr-sum-banner-hdr"><i class="ti ti-chart-donut" aria-hidden="true"></i>습관</div>
-      <div class="yr-sum-habit-split">
-        <div class="yr-sum-habit-avg"><div class="yr-sum-habit-avg-num">${habitAvgPct}<span>%</span></div><div class="yr-sum-habit-avg-lbl">전체 평균</div></div>
-        <div class="yr-sum-habit-list">${habitRowsHtml}</div>
-      </div>
-    </div>
-    <div class="card yr-sum-banner" data-banner="content" onclick="switchYrView(document.querySelector('[data-view=content]'),'content')">
-      <div class="yr-sum-banner-hdr"><i class="ti ti-stack-2" aria-hidden="true"></i>콘텐츠 · 분기별 소비량</div>
-      <div class="yr-sum-content-quarters">${contentCardsHtml}</div>
-      ${contentNoteHtml}
-    </div>
-    <div class="card yr-sum-banner" data-banner="rhythm" onclick="switchYrView(document.querySelector('[data-view=rhythm]'),'rhythm')">
-      <div class="yr-sum-banner-hdr"><i class="ti ti-rainbow" aria-hidden="true"></i>리듬 · 8대 카테고리 일평균</div>
-      <div class="rhythm-9grid">${rhythmItemsHtml}</div>
-    </div>
-    <div class="card yr-sum-banner" data-banner="sleep" onclick="switchYrView(document.querySelector('[data-view=sleep]'),'sleep')">
-      <div class="yr-sum-banner-hdr"><i class="ti ti-moon-stars" aria-hidden="true"></i>수면</div>
-      <div class="yr-sum-sleep-split">
-        <div class="yr-sum-sleep-item"><div class="yr-sum-sleep-lbl">총 수면시간 평균</div><div class="yr-sum-sleep-val">${avgSleepHtml}</div></div>
-        <div class="yr-sum-sleep-item"><div class="yr-sum-sleep-lbl">평균 취침 · 기상</div><div class="yr-sum-sleep-val small">${avgSleepTimeHtml} – ${avgWakeTimeHtml}</div></div>
-      </div>
-      ${sleepDistHtml}
-    </div>`;
-}
-
 // ══════════════════════════════════════════════════════════
 // 습관 — 12개월 흐름 그리드. 현재까지의 달만 값 채움, 이후는 .future
 // ══════════════════════════════════════════════════════════
+// 습관별 최장 연속 체크 일수(올해 안) — 달성률만으로는 안 보이는 이어짐. 오프 날도 끊김으로 봄(본앱 연속일 규칙과 같음).
+function _yrHabitLongestStreak(h,checks){
+  const key=_habitCheckKeyOf(h);
+  const days=[...new Set((checks||[]).filter(c=>c.habit_name===key&&c.date_key).map(c=>c.date_key))].sort();
+  let best=0,run=0,prev=null;
+  days.forEach(dk=>{
+    const t=new Date(dk+'T00:00:00').getTime();
+    run=(prev!=null&&Math.round((t-prev)/864e5)===1)?run+1:1;
+    if(run>best)best=run;prev=t;
+  });
+  return best;
+}
 function renderYrHabitTab(ctx){
   const el=document.getElementById('yr-habit-body');
   if(!ctx.habits.length){el.innerHTML='<div class="empty-msg">등록된 습관이 없어요</div>';return;}
 
-  // 월별 집계·통계는 _yrHabitOverallStats에서 한 번만 계산(요약탭과 공유, 2026-08 중복 제거)
+  // 월별 집계·통계는 _yrHabitOverallStats에서 한 번만 계산(한눈에와 공유)
   const {habitStats}=_yrHabitOverallStats(ctx);
+  const st=ctx.states.habit;
 
   const rowsHtml=ctx.habits.map((h,i)=>{
     const {seq,overallPct}=habitStats[i];
+    const streak=_yrHabitLongestStreak(h,ctx.habitChecks);
     const dotColor=YR_HABIT_COLOR_MAP[h.color]||'var(--pal-mint-text)';
     const cells=[];
     for(let m=0;m<12;m++){
@@ -5096,13 +5095,14 @@ function renderYrHabitTab(ctx){
       const pct=seq[m];
       // pct===null: 이 달엔 습관이 아직 시작 전이었거나 archive 이후라 애초에 추적 대상이 아니었음(0%와 구분)
       if(pct==null){cells.push('<i class="inactive"></i>');continue;}
-      cells.push(pct===0?'<i class="empty"></i>':`<i style="--v:${(pct/100).toFixed(2)};--dot-color:${dotColor};"></i>`);
+      const part=st[m]==='part'?' part':'';
+      cells.push(pct===0?`<i class="empty${part}"></i>`:`<i class="${part.trim()}" style="--v:${(pct/100).toFixed(2)};--dot-color:${dotColor};"></i>`);
     }
     const hIcon=getHabitIcon(h.name);
     return `<div class="yr-habit-row${!_isHabitCurrentlyOn(h)?' archived':''}">
       <div class="habit-name" style="--icon-color:${dotColor};">${hIcon?`<i class="ti ${hIcon}"></i>`:''}<span>${escapeHtml(h.name)}</span>${!_isHabitCurrentlyOn(h)?'<span class="habit-archived-tag">보관됨</span>':''}</div>
       <div class="habit-track">${cells.join('')}</div>
-      <b>${overallPct}%</b>
+      <b>${overallPct}%${streak>=2?`<small>최장 ${streak}일</small>`:''}</b>
     </div>`;
   }).join('');
 
@@ -5126,7 +5126,7 @@ function renderYrHabitScore(ctx,habitStats){
   el.innerHTML=`
     <div class="habit-score">
       <div class="habit-score-main">
-        <div class="habit-overline">${ctx.elapsedMonths}-MONTH AVERAGE</div>
+        <div class="habit-overline">${ctx.states.habit.filter(x=>x==='full'||x==='part').length}-MONTH AVERAGE</div>
         <div class="habit-score-number">${avgPct}<span>%</span></div>
         <div class="habit-score-label">전체 평균 달성률</div>
       </div>
@@ -5155,15 +5155,12 @@ function renderYrHabitInsights(ctx,habitStats){
   if(!el)return;
   if(habitStats.length<2){el.innerHTML='';return;} // 습관이 1개뿐이면 비교 의미가 없어 생략
 
-  const bestFlow=[...habitStats].sort((a,b)=>b.delta-a.delta)[0];
+  // BEST FLOW는 비교 가능한 달(부분 달 제외)이 2달 이상인 습관 중에서 — 처음 k달 평균과 최근 k달 평균(k≤3)의 차이
+  const flowCands=habitStats.filter(h=>h.k>=1);
+  if(!flowCands.length){el.innerHTML='';return;}
+  const bestFlow=[...flowCands].sort((a,b)=>b.delta-a.delta)[0];
   const needsCare=[...habitStats].sort((a,b)=>a.overallPct-b.overallPct)[0];
-  // [2026-09-06 periods 전환] startMonth 필드가 사라졌으므로(온오프 여러 구간 지원), activeSeq[0]에
-  // 해당하는 실제 월을 seq(12개월 전체, null 포함) 안에서 첫 번째 non-null 인덱스로 역산.
-  const firstActiveIdx=bestFlow.seq.findIndex(v=>v!=null);
-  const firstMonthNum=(firstActiveIdx>=0?firstActiveIdx:0)+1;
-  const lastMonthNum=ctx.elapsedMonths;
-  const firstMonthPct=bestFlow.activeSeq[0]||0;
-  const lastMonthPct=bestFlow.activeSeq[bestFlow.activeSeq.length-1]||0;
+  const kTxt=bestFlow.k===1?['첫 달','최근 달']:[`처음 ${bestFlow.k===3?'석':'두'} 달 평균`,`최근 ${bestFlow.k===3?'석':'두'} 달 평균`];
   const bestSpark=_yrSparklineSVG(bestFlow.activeSeq,'#4a8f6a');
   const careSpark=_yrSparklineSVG(needsCare.activeSeq,'#c08a2e');
 
@@ -5173,7 +5170,7 @@ function renderYrHabitInsights(ctx,habitStats){
         <div class="habit-insight-tag">BEST FLOW</div>
         <div class="habit-insight-number">${bestFlow.delta>=0?'+':''}${bestFlow.delta}<span>%</span></div>
         <div class="habit-insight-title">${escapeHtml(bestFlow.name)}</div>
-        <p>${firstMonthNum}월 ${firstMonthPct}%에서 ${lastMonthNum}월 ${lastMonthPct}%로, 가장 크게 ${bestFlow.delta>=0?'올랐어요':'변화했어요'}.</p>
+        <p>${kTxt[0]} ${bestFlow.firstAvg}%에서 ${kTxt[1]} ${bestFlow.lastAvg}%로, 가장 크게 ${bestFlow.delta>=0?'올랐어요':'변화했어요'}.</p>
         ${bestSpark}
       </div>
       <div class="habit-insight yellow">
@@ -5307,7 +5304,7 @@ function renderYrContentGallery(ctx){
 // 각 달 타일: 그 달 완결/등록 콘텐츠 총 개수를 중앙에 크게 표시, 배경은 월별 고정 파스텔색(12색, 앱 내
 // 기존 팔레트 재사용 — 리듬 8색 우선 + 팔레트에서 4색 보충)으로 다채롭게. 클릭하면 아카이브 배너와 동일한
 // 패턴으로, 클릭한 달이 속한 행 바로 아래에 그 달의 목록(포스터+제목)이 펼쳐짐(2026-08).
-// 높이는 아카이브(.yr-cgrid-refcard)를 기준 카드로 삼아 initCgridHeightSync가 실시간 동기화 — 별도 로직 없음.
+// 높이는 아카이브와 같은 고정 높이(CSS .yr-cgrid-refcard,.yr-mgrid-card) + 안쪽 스크롤.
 // ══════════════════════════════════════════════════════════
 
 // 월별 고정 파스텔 12색 — 리듬 8색(RHYTHM_CATS 순서, 앱에서 가장 많이 쓰이는 팔레트)을 우선 사용하고,
@@ -5370,7 +5367,7 @@ function _yrMgridRenderExpandedRow(){
     <div class="yr-mgrid-list">${items.map(c=>_yrMgridItemHtml(c)).join('')}</div>`;
 }
 // 월 타일 클릭 — 아카이브와 동일하게 그리드 자체는 그대로 두고, 클릭한 달이 속한 행 바로 아래에 목록을 펼침(탭 전환 아님).
-// 배너 높이는 initCgridHeightSync가 아카이브(.yr-cgrid-refcard) 실측 높이를 그대로 따라가므로 여기선 건드리지 않음.
+// 카드 높이는 CSS 고정 높이라 여기선 건드리지 않음.
 function toggleYrMonthGrid(m){
   const prevActive=_yrMonthGridActiveM;
   _yrMonthGridActiveM=(_yrMonthGridActiveM===m)?null:m;
@@ -5438,7 +5435,6 @@ function renderYrContentMonthGrid(ctx){
         ${_yrMgridCatSummaryHtml(ctx)}
       </div>
     </div>`;
-  initYrContentHeightSync();
 }
 
 // rhythm_blocks에서 드라마/독서/영화 감상시간(분)을 월별로 집계 — renderTodayReading(오늘탭)과 동일 기준:
@@ -5477,74 +5473,7 @@ const YR_CONTENT_TIME_CATS=[
   {key:'movie',label:'영화',color:'rgba(var(--pal-sky-rgb),0.85)'}
 ];
 
-// 이번달 / 지난달 / 그 이전 평균(전전월~시작월) — 3줄 고정, 개월이 아무리 쌓여도 화면 폭이 늘지 않음.
-// "지난달과 비교해 지금 뭘 더 보고 있나"를 즉시 보여주는 목적이라 라인차트 대신 가로 비중 막대 선택(2026-08).
-function renderYrContentTimeCompare(ctx){
-  const el=document.getElementById('yr-content-time-compare');
-  if(!el)return;
-  const curM=ctx.elapsedMonths-1; // 0-indexed 이번 달
-  if(curM<0){el.innerHTML='';return;}
-
-  const mkOf=m=>`${ctx.y}-${pad(m+1)}`;
-  const curSums=_yrContentMinutesByMonth(ctx.rblocks,ctx.contents,mkOf(curM));
-  const prevSums=curM>=1?_yrContentMinutesByMonth(ctx.rblocks,ctx.contents,mkOf(curM-1)):null;
-
-  let earlierSums=null;
-  if(curM>=2){
-    earlierSums={drama:0,book:0,movie:0};
-    let monthCount=0;
-    for(let m=0;m<=curM-2;m++){
-      const s=_yrContentMinutesByMonth(ctx.rblocks,ctx.contents,mkOf(m));
-      YR_CONTENT_TIME_CATS.forEach(({key})=>{earlierSums[key]+=s[key];});
-      monthCount++;
-    }
-    if(monthCount>0)YR_CONTENT_TIME_CATS.forEach(({key})=>{earlierSums[key]=earlierSums[key]/monthCount;});
-  }
-
-  const rowOf=(label,sums,sub)=>{
-    if(!sums)return '';
-    const total=YR_CONTENT_TIME_CATS.reduce((s,{key})=>s+sums[key],0);
-    if(!total)return `<div class="yr-ctc-row"><div class="yr-ctc-row-lbl">${label}${sub?`<span class="yr-ctc-row-sub">${sub}</span>`:''}</div><div class="yr-ctc-empty">기록 없음</div></div>`;
-    const segsHtml=YR_CONTENT_TIME_CATS.map(({key,color})=>{
-      const pct=Math.round(sums[key]/total*100);
-      return pct>0?`<div class="yr-ctc-seg" style="width:${pct}%;background:${color};"></div>`:'';
-    }).join('');
-    return `<div class="yr-ctc-row">
-      <div class="yr-ctc-row-lbl">${label}${sub?`<span class="yr-ctc-row-sub">${sub}</span>`:''}</div>
-      <div class="yr-ctc-bar">${segsHtml}</div>
-    </div>`;
-  };
-
-  const rowsHtml=[
-    rowOf('이번달',curSums),
-    prevSums?rowOf('지난달',prevSums):'',
-    earlierSums?rowOf('이전 평균',earlierSums,`${curM-1}개월 평균`):''
-  ].join('');
-
-  const legendHtml=YR_CONTENT_TIME_CATS.map(({label,color})=>
-    `<div class="chart-legend-item"><span class="chart-legend-dot" style="background:${color}"></span>${label}</div>`
-  ).join('');
-
-  // 이번달·지난달·이전평균 전부 감상시간 0이면 빈 상태 문구로 대체
-  const allEmpty=YR_CONTENT_TIME_CATS.every(({key})=>!curSums[key])
-    &&(!prevSums||YR_CONTENT_TIME_CATS.every(({key})=>!prevSums[key]))
-    &&(!earlierSums||YR_CONTENT_TIME_CATS.every(({key})=>!earlierSums[key]));
-  if(allEmpty){
-    el.innerHTML='<div class="empty-msg">감상 시간 기록이 부족해요</div>';
-    return;
-  }
-
-  el.innerHTML=`
-    <div class="bento-item bento-full">
-      <div class="bento-lbl">월별 콘텐츠 시간 비중</div>
-      <div class="bento-sub" style="margin-top:0;margin-bottom:12px;">책·드라마·영화에 쓴 시간의 비중을 비교해요.</div>
-      <div class="yr-ctc-wrap">${rowsHtml}</div>
-      <div class="chart-legend" style="margin-top:10px;">${legendHtml}</div>
-    </div>`;
-}
-
 function renderYrContentTab(ctx){
-  const inRange=_mrpContentsInRange(ctx.contents,`${ctx.y}-01-01`,`${ctx.y}-12-31`);
   const totalCount=countContentsCompletedInRange(ctx.contents,`${ctx.y}-01-01`,`${ctx.y}-12-31`);
 
   const introSubEl=document.getElementById('yr-content-intro-sub');
@@ -5552,44 +5481,43 @@ function renderYrContentTab(ctx){
 
   renderYrContentGallery(ctx);
   renderYrContentMonthGrid(ctx);
-  renderYrContentTimeCompare(ctx);
-  renderYrContentCumul(ctx,inRange);
+  renderYrContentTimeBars(ctx);
 }
-
-// 평점/코멘트 요약 — contents 테이블의 실제 필드(stars: 0~5 별점, review: 완결 총평 텍스트) 기준.
-// 카테고리별 누적 감상량 — 드라마/도서/영화 3개 장편 카테고리만 비교(음악은 소비 단위가 달라 제외, 전체요약의 방침과 동일)
-function renderYrContentCumul(ctx,inRange){
-  const el=document.getElementById('yr-content-cumul');
+// 월별 감상 시간(책·드라마·영화) — 리듬 감상 기록 기준(_yrContentMinutesByMonth), 12칸 쌓은 막대.
+// 1년 흐름을 보는 자리라 '이번 달 vs 지난달' 비교는 두지 않음(월간탭의 역할).
+function renderYrContentTimeBars(ctx){
+  const el=document.getElementById('yr-content-time');
   if(!el)return;
-  const cats=['drama','book','movie'];
-  const unitLabel={drama:'편',book:'권',movie:'편'};
-  const counts=cats.map(cat=>inRange.filter(c=>c.content_cat===cat).length);
-  const maxCnt=Math.max(...counts,1);
-  if(counts.every(c=>c===0)){el.innerHTML='';return;}
-
-  const rowsHtml=cats.map((cat,i)=>{
-    const cnt=counts[i];
-    const pct=Math.round(cnt/maxCnt*100);
-    const meta=CAT_ICON_META[cat];
-    return `<div class="cumul-row"><div class="cumul-lbl">${meta.label}</div><div class="cumul-bar-bg"><div class="cumul-bar-fill" style="width:${pct}%; background:${meta.bg};"></div></div><div class="cumul-val">${cnt}${unitLabel[cat]}</div></div>`;
-  }).join('');
-
-  el.innerHTML=`
-    <div class="bento-lbl">카테고리별 누적 감상량</div>
-    <div class="cumul-list">${rowsHtml}</div>`;
+  const st=ctx.states.content;
+  const sums=Array.from({length:12},(_,m)=>(st[m]==='full'||st[m]==='part')?_yrContentMinutesByMonth(ctx.rblocks,ctx.contents,`${ctx.y}-${pad(m+1)}`):null);
+  const tot=s=>s?YR_CONTENT_TIME_CATS.reduce((a,{key})=>a+s[key],0):0;
+  const mx=Math.max(0,...sums.map(tot));
+  if(!mx){el.innerHTML='';return;}
+  const bars=_yr12(ctx,st,m=>{
+    const s=sums[m];
+    if(!s)return '<div class="yr12-v"></div><div class="yr12-stack"></div>';
+    // 아래부터 책 → 드라마 → 영화(범례 순서와 같게)
+    const segs=YR_CONTENT_TIME_CATS.slice().reverse().map(({key,color})=>s[key]>0?`<i style="height:${(s[key]/mx*100).toFixed(1)}%;background:${color};"></i>`:'').join('');
+    const t=tot(s);
+    return `<div class="yr12-v">${t?Math.round(t/60)+'h':''}</div><div class="yr12-stack">${segs}</div>`;
+  });
+  el.innerHTML=`<div class="bento-item bento-full">
+    <div class="bento-lbl">월별 감상 시간</div>
+    <div class="bento-sub" style="margin-top:0;margin-bottom:12px;">리듬에 남긴 감상 기록 기준이에요.</div>
+    ${bars}
+    <div class="chart-legend" style="margin-top:10px;">${YR_CONTENT_TIME_CATS.map(({label,color})=>`<div class="chart-legend-item"><span class="chart-legend-dot" style="background:${color}"></span>${label}</div>`).join('')}</div>
+  </div>`;
 }
+
 
 // ══════════════════════════════════════════════════════════
 // 리듬 — 표준하루밸런스 → 8대카테고리그리드 → 핵심리듬 월별흐름 → 늘고/줄어든 리듬
 // ══════════════════════════════════════════════════════════
 
-// ── 연간탭 공용 그룹핑 헬퍼 (2026-08 정리: 리듬/수면 렌더 함수들에 흩어져 있던 반복 로직 통합) ──
-
-// ctx.rblocks를 연초~elapsedMonths까지 월별로 순회하며 각 달의 rows를 콜백에 넘긴다.
-// 반환값은 콜백 결과를 모은 배열(길이=elapsedMonths) — 월별 라인차트/막대차트 데이터 조립에 공용 사용.
-// rowsOverride를 주면 ctx.rblocks 대신 그 배열을 월별로 나눔(예: validRows만 대상인 수면 차트).
-function _yrByMonth(ctx,mapFn,rowsOverride){
-  const source=rowsOverride||ctx.rblocks;
+// ── 리듬 월별 그룹핑 헬퍼 — ctx.rblocks를 연초~elapsedMonths까지 월별로 나눠 각 달의 블록을 콜백에 넘김.
+// 반환값은 콜백 결과 배열(길이=elapsedMonths) — 핵심 리듬 월별 흐름·늘고 줄어든 리듬이 공용으로 사용.
+function _yrByMonth(ctx,mapFn){
+  const source=ctx.rblocks;
   const out=[];
   for(let m=0;m<ctx.elapsedMonths;m++){
     const mk=`${ctx.y}-${pad(m+1)}`;
@@ -5600,36 +5528,9 @@ function _yrByMonth(ctx,mapFn,rowsOverride){
 }
 
 function renderYrRhythmTab(ctx){
-  renderYrRhythmStandardDay(ctx);
   renderYrRhythm9Grid(ctx);
   renderYrRhythmMonthlyFlow(ctx);
   renderYrRhythmChangeInsights(ctx);
-}
-
-// 표준 하루 밸런스 — 누적 평균 기준 상위 5개 카테고리를 24시간 막대로. 기존 timeline-24h-bar(월간탭) 재사용.
-function renderYrRhythmStandardDay(ctx){
-  const el=document.getElementById('yr-rhythm-standard-day');
-  if(!el)return;
-  const {d,dayCount}=_rhythmDurByCatWithDays(ctx.rblocks);
-  if(!Object.keys(d).length){el.innerHTML='<div class="empty-msg">기록된 리듬이 없어요</div>';return;}
-  const top5=Object.entries(d).sort((a,b)=>b[1]-a[1]).slice(0,5);
-  const dayTotal=top5.reduce((s,[,min])=>s+min,0);
-  const segsHtml=top5.map(([k,min])=>{
-    const c=RHYTHM_CATS[k];if(!c)return'';
-    const pct=dayTotal?Math.round(min/dayTotal*100):0;
-    const catDays=dayCount[k]||1;
-    const avgMin=Math.round(min/catDays);
-    return `<div class="tl-seg" style="width:${pct}%;background:${c.color};">${_fmtDur(avgMin)}</div>`;
-  }).join('');
-  const legendHtml=top5.map(([k])=>{
-    const c=RHYTHM_CATS[k];if(!c)return'';
-    return `<div class="chart-legend-item"><span class="chart-legend-dot" style="background:${c.color}"></span>${c.label}</div>`;
-  }).join('');
-  el.innerHTML=`
-    <div class="timeline-24h-wrap" style="padding-bottom:0;">
-      <div class="timeline-24h-bar">${segsHtml}</div>
-    </div>
-    <div class="chart-legend" style="margin-top:14px;">${legendHtml}</div>`;
 }
 
 // 8대 카테고리 일평균 밸런스 — RHYTHM_CATS 8개 전부, 아이콘/색 그대로 재사용.
@@ -5664,9 +5565,12 @@ function renderYrRhythmMonthlyFlow(ctx){
     const c=RHYTHM_CATS[k];
     const monthVals=byMonth.map(d=>d[k]||0);
     const maxVal=Math.max(...monthVals)||1;
+    // 부분 달·오프가 긴 달은 흐리게 — 줄어든 게 여행 때문인지 바로 보이게
     const barsHtml=monthVals.map((v,i)=>{
       const pct=Math.round(v/maxVal*100);
-      return `<div class="r-sm-bar-col"><div class="r-sm-bar" style="height:${pct}%;background:${c.color}"></div><div class="r-sm-lbl">${i+1}월</div></div>`;
+      const dim=ctx.states.rhythm[i]==='part'||(ctx.offDays[i]||0)>=YR_OFF_MARK_DAYS;
+      const off=(ctx.offDays[i]||0)>=YR_OFF_MARK_DAYS?'<i class="ti ti-plane-departure" aria-hidden="true"></i>':'';
+      return `<div class="r-sm-bar-col${dim?' dim':''}"><div class="r-sm-bar" style="height:${pct}%;background:${c.color}"></div><div class="r-sm-lbl">${i+1}월${off}</div></div>`;
     }).join('');
     return `<div class="r-sm-card">
       <div class="r-sm-hdr"><div class="r-sm-title"><i class="ti ${c.icon}" style="color:${c.color}"></i>${c.label}</div></div>
@@ -5675,8 +5579,10 @@ function renderYrRhythmMonthlyFlow(ctx){
   }).join('');
 
   // 인사이트 — 마지막 달이 그 전달보다 늘어난 카테고리가 있으면 언급
-  const lastIdx=ctx.elapsedMonths-1;
-  const risingCats=top4.filter(k=>lastIdx>0&&(byMonth[lastIdx][k]||0)>(byMonth[lastIdx-1][k]||0));
+  // 마지막 온전한 달과 그 전달 비교 — 진행 중인 부분 달은 아직 덜 쌓여서 항상 줄어든 것처럼 보이므로 제외
+  const fullIdx=_yrFullMonths(ctx.states.rhythm);
+  const lastIdx=fullIdx[fullIdx.length-1];
+  const risingCats=top4.filter(k=>fullIdx.length>=2&&(byMonth[lastIdx][k]||0)>(byMonth[lastIdx-1][k]||0));
   const risingText=risingCats.length
     ?`${risingCats.map(k=>RHYTHM_CATS[k].label).join('·')}${risingCats.length>1?'는':'은'} 최근 달에도 계속 늘어나는 중이라, 최근 들어 자리잡은 흐름으로 보여요.`
     :'월별로 큰 변화 없이 비슷한 패턴이 이어지고 있어요.';
@@ -5710,21 +5616,21 @@ function renderYrRhythmChangeInsights(ctx){
   const cats=Object.keys(RHYTHM_CATS).filter(k=>k!=='appointment');
 
   const stats=cats.map(k=>{
-    const seq=byMonth.map(m=>m[k]?m[k].avgMin:null); // 기록 없는 달은 null(0으로 두면 "그 달엔 0분씩 했다"는 것과 헷갈림)
-    const daysSeq=byMonth.map(m=>m[k]?m[k].days:0);
-    let firstIdx=seq.findIndex(v=>v!=null);
-    if(firstIdx===-1)return null; // 기록이 아예 없는 카테고리는 후보에서 제외
-    // 앱 출시 첫 달(6월, 반달치)은 표본이 적어 우연히 튄 값이 "추세의 시작점"으로 오인될 수 있어
-    // 비교 기준점에서 제외 — 습관탭 전체통계와 동일 원칙(2027-01, 봄이님 결정). YR_FIRST_LAUNCH_MONTH_IDX 참고.
-    if(firstIdx<=YR_FIRST_LAUNCH_MONTH_IDX)firstIdx=YR_FIRST_LAUNCH_MONTH_IDX+1;
-    if(firstIdx>=seq.length)return null; // 7월 이후 데이터가 아직 없으면(예: 6월까지만 경과) 후보에서 제외
+    // 부분 달(시작한 달·진행 중인 달)은 표본이 적어 튄 값이 추세의 시작·끝으로 오인될 수 있어 비교에서 제외(공통 규칙 _yrMonthStates).
+    // 기록 없는 달·부분 달은 null(0으로 두면 "그 달엔 0분씩 했다"는 것과 헷갈림)
+    const full=i=>ctx.states.rhythm[i]==='full';
+    const seq=byMonth.map((m,i)=>full(i)&&m[k]?m[k].avgMin:null);
+    const daysSeq=byMonth.map((m,i)=>full(i)&&m[k]?m[k].days:0);
+    const firstIdx=seq.findIndex(v=>v!=null);
+    if(firstIdx===-1)return null; // 비교할 기록이 없는 카테고리는 후보에서 제외
     const activeSeq=seq.slice(firstIdx);
     const activeDaysSeq=daysSeq.slice(firstIdx);
     const validActive=activeSeq.filter(v=>v!=null);
     if(validActive.length<2)return null; // 비교할 달이 1개뿐이면 증감 의미 없음
     const firstAvg=validActive[0],lastAvg=validActive[validActive.length-1];
     const delta=lastAvg-firstAvg; // 일평균 기준 증감(분)
-    const firstDays=activeDaysSeq[0],lastDays=activeDaysSeq[activeDaysSeq.length-1];
+    const lastRel=activeSeq.length-1-[...activeSeq].reverse().findIndex(v=>v!=null); // 마지막으로 값이 있는 달(뒤쪽 부분 달 건너뜀)
+    const firstDays=activeDaysSeq[0],lastDays=activeDaysSeq[lastRel];
     const daysDelta=lastDays-firstDays; // 기록일수 증감(빈도 변화 참고용)
     return {key:k,label:RHYTHM_CATS[k].label,icon:RHYTHM_CATS[k].icon,color:RHYTHM_CATS[k].color,
       activeSeq,firstIdx,delta,firstDays,lastDays,daysDelta};
@@ -5774,16 +5680,6 @@ function renderYrRhythmChangeInsights(ctx){
 // ══════════════════════════════════════════════════════════
 // 수면 — 목표 달성률, 수면시간 분포, 코어 회복구간
 // ══════════════════════════════════════════════════════════
-function _yrSleepDurationBuckets(validRows){
-  const buckets=[
-    {key:'u5',label:'5시간 미만',min:0,max:300,color:'rgba(255,205,150,0.85)'},
-    {key:'5to6',label:'5~6시간',min:300,max:360,color:'rgba(190,225,205,0.85)'},
-    {key:'6to7',label:'6~7시간',min:360,max:420,color:'rgba(150,190,215,0.85)'},
-    {key:'o7',label:'7시간 이상',min:420,max:100000,color:'rgba(216,190,225,0.85)'}
-  ];
-  const counts=buckets.map(b=>validRows.filter(r=>{const m=_sleepDurMinOf(r);return m>=b.min&&m<b.max;}).length);
-  return {buckets,counts,total:validRows.length};
-}
 function _yrCoreWindowStat(validRows){
   // 코어 회복구간 23:00~02:00 — sleep_time을 새벽 4시 컷 기준으로 보정(toDawnAdjustedMin, 기존 DAWN_CUTOFF_MIN 관례와 동일)한 뒤 판정.
   // cutoff=240(04:00) 기준: 00:00~03:59는 +1440(1440~1679)으로, 04:00~23:59는 그대로(240~1439)로 이동.
@@ -5834,7 +5730,7 @@ function renderYrSleepTab(ctx){
 
   document.getElementById('yr-sleep-summary').innerHTML=`
     <div class="bento-grid-3 compact-3">
-      <div class="bento-item"><div class="bento-lbl">평균 수면시간</div><div class="bento-val">${Math.floor(avgMin/60)}.${Math.round((avgMin%60)/60*10)}<span>h</span></div></div>
+      <div class="bento-item"><div class="bento-lbl">평균 수면시간</div><div class="bento-val">${(avgMin/60).toFixed(1)}<span>h</span></div></div>
       <div class="bento-item"><div class="bento-lbl">평균 컨디션</div><div class="bento-val">${avgScore!=null?avgScore:'-'}<span>점</span></div></div>
       <div class="bento-item"><div class="bento-lbl">목표 달성률</div><div class="bento-val">${goalPct}<span>%</span></div></div>
     </div>`;
@@ -5884,101 +5780,39 @@ function renderYrSleepTab(ctx){
       <div><strong>추세:</strong> 취침 시각으로 보면 ${validRows.length}일 중 ${core.inCore}일(${core.pct}%)이 코어 회복 구간(23:00~02:00) 안에 들어왔어요.${coreComment?' '+coreComment:''}</div>
     </div>`;
 
-  renderYrSleepQuarterTime(ctx,validRows);
-  renderYrSleepConditionFlow(ctx,validRows);
+  renderYrSleepStrip(ctx);
   renderYrSleepConditionTrace(ctx,validRows);
 }
 
-// 분기별 평균 취침·기상 시각 — 완결된 분기까지만(진행중 분기는 그 시점까지 데이터로 계산해 포함).
-// 총 수면시간은 이미 상단 요약(전체 평균)에서 다루므로 여기선 시각의 변화에만 집중.
-function renderYrSleepQuarterTime(ctx,validRows){
-  const el=document.getElementById('yr-sleep-quarter-time');
+// 월별 수면 띠 — 막대 위가 평균 취침, 아래가 평균 기상(세로축 23:00→10:00), 밑 숫자가 평균 수면시간.
+// 막대를 누르면 그 달 평균 컨디션·기록일이 아래 한 줄로(기본은 가장 최근의 온전한 달). 예전 분기 4칸·월별 컨디션 막대를 대체.
+const YR_SLEEP_AXIS=[23*60,34*60]; // 23:00 ~ 다음날 10:00(분, 자정 넘김은 +1440)
+let _yrSleepSel=null;
+function renderYrSleepStrip(ctx){
+  const el=document.getElementById('yr-sleep-strip');
   if(!el)return;
-  const curMonth=ctx.elapsedMonths-1;
-  const quarters=listQuartersUpTo(ctx.y,curMonth);
-  if(quarters.length<1){el.innerHTML='';return;}
-
-  const cardsHtml=quarters.map(({q,isFuture})=>{
-    const range=quarterRangeOf(ctx.y,q).label;
-    if(isFuture)return `<div class="ysqt-card empty"><div class="ysqt-range">${range}</div><div class="ysqt-empty">–</div></div>`;
-    const {startMonth,endMonth}=quarterRangeOf(ctx.y,q);
-    const sDk=`${ctx.y}-${pad(startMonth+1)}-01`;
-    const eDk=`${ctx.y}-${pad(Math.min(endMonth,curMonth)+1)}-${pad(new Date(ctx.y,Math.min(endMonth,curMonth)+1,0).getDate())}`;
-    const rowsInQ=validRows.filter(r=>r.date_key&&r.date_key>=sDk&&r.date_key<=eDk);
-    if(!rowsInQ.length)return `<div class="ysqt-card empty"><div class="ysqt-range">${range}</div><div class="ysqt-empty">기록 없음</div></div>`;
-
-    const sleepMins=rowsInQ.map(r=>_bedAdjMin(r.sleep_time)).filter(v=>v!=null);
-    const wakeMins=rowsInQ.map(r=>_dawnTimeToMin(r.wake_time)).filter(v=>v!=null);
-    const sleepAvg=sleepMins.length?sleepMins.reduce((a,b)=>a+b,0)/sleepMins.length:null;
-    const wakeAvg=wakeMins.length?wakeMins.reduce((a,b)=>a+b,0)/wakeMins.length:null;
-
-    // 24시간 축 위 점 — 22시~다음날14시 범위(16시간 폭)로 그려 취침·기상이 한 화면에 자연스럽게 들어오게 함.
-    const axisStart=22*60,axisSpan=16*60; // 22:00 시작, 16시간 폭(22:00~14:00)
-    const posOf=min=>{
-      if(min==null)return null;
-      const adjusted=min>=axisStart?min-axisStart:min+(1440-axisStart);
-      return Math.min(100,Math.max(0,adjusted/axisSpan*100));
-    };
-    const sleepPos=posOf(sleepAvg),wakePos=posOf(wakeAvg);
-    const dotsHtml=(sleepPos!=null?`<div class="ysqt-dot sleep" style="left:${sleepPos}%;"></div>`:'')
-      +(wakePos!=null?`<div class="ysqt-dot wake" style="left:${wakePos}%;"></div>`:'');
-
-    return `<div class="ysqt-card">
-      <div class="ysqt-range">${range}</div>
-      <div class="ysqt-axis">${dotsHtml}</div>
-      <div class="ysqt-times">
-        <span class="ysqt-time sleep">${sleepAvg!=null?_minToHHMM(sleepAvg):'-'}</span>
-        <span class="ysqt-time wake">${wakeAvg!=null?_minToHHMM(wakeAvg):'-'}</span>
-      </div>
-    </div>`;
-  }).join('');
-
-  el.innerHTML=`
-    <div class="bento-item bento-full">
-      <div class="bento-lbl">분기별 취침 · 기상 시각</div>
-      <div class="bento-sub" style="margin-top:0;margin-bottom:12px;">분기가 바뀌며 잠들고 일어나는 시각이 어떻게 움직였는지예요.</div>
-      <div class="ysqt-grid">${cardsHtml}</div>
-      <div class="chart-legend" style="margin-top:12px;">
-        <div class="chart-legend-item"><span class="chart-legend-dot" style="background:var(--pal-lavender-text);border-radius:50%;"></span>취침</div>
-        <div class="chart-legend-item"><span class="chart-legend-dot" style="background:var(--pal-orange-border);border-radius:50%;"></span>기상</div>
-      </div>
-    </div>`;
+  const a=_yrMonthAgg(ctx),st=ctx.states.sleep;
+  const live=st.map((s,m)=>(s==='full'||s==='part')&&a.sleepMin[m]!=null?m:-1).filter(m=>m>=0);
+  if(!live.length){el.innerHTML='';return;}
+  if(_yrSleepSel==null||!live.includes(_yrSleepSel)){const full=_yrFullMonths(st).filter(m=>a.sleepMin[m]!=null);_yrSleepSel=full.length?full[full.length-1]:live[live.length-1];}
+  const [A0,A1]=YR_SLEEP_AXIS,pos=v=>Math.min(100,Math.max(0,(v-A0)/(A1-A0)*100));
+  const bars=_yr12(ctx,st,m=>{
+    if(a.bed[m]==null||a.wake[m]==null)return '<div class="yr12-track"></div><div class="yr12-d"></div>';
+    // 취침은 _bedAdjMin(자정 넘김 보정) 기준이라 이미 1440+ 값, 기상은 다음날이므로 +1440
+    const top=pos(a.bed[m]),bot=pos(a.wake[m]+1440);
+    return `<div class="yr12-track"><div class="yr12-sbar" style="top:${top.toFixed(1)}%;height:${Math.max(2,bot-top).toFixed(1)}%;"></div>
+      <span class="yr12-t b" style="top:${top.toFixed(1)}%">${_minToHHMM(a.bed[m])}</span><span class="yr12-t w" style="top:${bot.toFixed(1)}%">${_minToHHMM(a.wake[m])}</span></div>
+      <div class="yr12-d">${Math.floor(a.sleepMin[m]/60)}:${pad(a.sleepMin[m]%60)}</div>`;
+  },{cls:'yr12-sleep',onClick:'yrSleepPick',selected:_yrSleepSel});
+  const m=_yrSleepSel;
+  el.innerHTML=`<div class="bento-item bento-full">
+    <div class="bento-lbl">월별 수면 띠</div>
+    <div class="bento-sub" style="margin-top:0;margin-bottom:12px;">막대 위가 평균 취침, 아래가 평균 기상, 밑 숫자가 평균 수면시간이에요. 막대를 누르면 그 달 컨디션이 보여요.</div>
+    ${bars}
+    <div class="yr12-detail"><b>${m+1}월</b><span>평균 컨디션 ${a.sleepScore[m]!=null?a.sleepScore[m]+'점':'-'}</span><span>수면 기록 ${a.sleepDays[m]}일</span><span class="ax">세로축 23:00 → 10:00</span></div>
+  </div>`;
 }
-
-// 월별 수면 컨디션 흐름 — 컨디션 점수(sleep.score)만 단독으로. 콤보차트(수면시간+컨디션 결합, 삭제됨)와
-// 달리 컨디션 자체의 흐름에만 집중. 라인차트 대신 막대(앱 톤 유지 원칙)로 표현.
-function renderYrSleepConditionFlow(ctx,validRows){
-  const el=document.getElementById('yr-sleep-condition-flow');
-  if(!el)return;
-  const scoredRows=validRows.filter(r=>r.score!=null&&!isNaN(r.score));
-  if(scoredRows.length<2){el.innerHTML='';return;}
-
-  const monthly=_yrByMonth(ctx,rowsInMonth=>{
-    const scored=rowsInMonth.filter(r=>r.score!=null&&!isNaN(r.score));
-    return scored.length?Math.round(scored.reduce((a,r)=>a+r.score,0)/scored.length):null;
-  },scoredRows);
-
-  const validMonthly=monthly.filter(v=>v!=null);
-  if(validMonthly.length<2){el.innerHTML='';return;}
-
-  const maxScore=Math.max(...validMonthly,1);
-  const barsHtml=monthly.map((v,i)=>{
-    if(v==null)return `<div class="c-bar-col"><div class="c-val">-</div><div class="c-bar" style="height:0%"></div></div>`;
-    const pct=Math.round(v/maxScore*100);
-    return `<div class="c-bar-col"><div class="c-val">${v}점</div><div class="c-bar" style="height:${pct}%;background:rgba(190,225,205,0.75);"></div></div>`;
-  }).join('');
-  const labelsHtml=monthly.map((_,i)=>`<span>${i+1}월</span>`).join('');
-
-  el.innerHTML=`
-    <div class="bento-item bento-full">
-      <div class="bento-lbl">월별 수면 컨디션 흐름</div>
-      <div class="bento-sub" style="margin-top:0;">그달의 평균 컨디션 점수예요.</div>
-      <div class="combo-wrap" style="height:120px;">
-        <div class="combo-bars">${barsHtml}</div>
-        <div class="combo-labels">${labelsHtml}</div>
-      </div>
-    </div>`;
-}
+function yrSleepPick(m){_yrSleepSel=m;if(_yrCtx)renderYrSleepStrip(_yrCtx);}
 
 // 컨디션 낮은 날, 전날의 공통점 — 단일 원인으로 단정하지 않고 여러 요인(업무·외출·휴식시간, 취침시각,
 // 전날 컨디션)을 동시에 계산해 유의미하게 차이나는 것만 전부 나열. 하나만 골라 "이것 때문"이라고 말하는 건
@@ -6112,6 +5946,91 @@ function renderYrSleepConditionTrace(ctx,validRows){
         <div><strong>관찰:</strong> ${observeText} 하나가 직접적인 원인이라 단정할 순 없지만, 여러 요인이 겹쳐 나타난다는 점은 참고할 만해요.</div>
       </div>
     </div>`;
+}
+
+// ══════════════════════════════════════════════════════════
+// 기록 (2026-12 신설) — 월별 메모 수 + 하루한줄 쓴 날 %(오프 날은 분모에서 제외), 올해의 키워드(고정 배치),
+// 월 칸을 누르면 그 달 가장 길게 쓴 메모 한 줄 — 그 해에 무슨 생각을 했는지 다시 읽는 자리
+// ══════════════════════════════════════════════════════════
+let _yrNoteSel=null;
+function renderYrNoteTab(ctx){
+  const a=_yrMonthAgg(ctx);
+  const titleEl=document.getElementById('yr-note-title');
+  if(titleEl){
+    const months=ctx.states.note.filter(s=>s==='full'||s==='part').length;
+    titleEl.innerHTML=ctx.memos.length||ctx.onelineRows.length
+      ?`${months}개월 동안 <b>메모 ${ctx.memos.length}개</b>,<br>하루한줄은 ${ctx.onelineRows.length}일을 적었어요`
+      :'올해는 아직<br><b>기록</b>이 없어요';
+  }
+  renderYrNoteMonthly(ctx,a);
+  renderYrNoteKeywords(ctx);
+}
+// 하루한줄 쓴 날 % — 분모는 그 달(진행 중이면 오늘까지, 시작한 달이면 첫 기록일부터)에서 오프 날을 뺀 날 수
+function _yrOnelineDenom(ctx,m){
+  const now=new Date(),isCur=now.getFullYear()===ctx.y&&m===now.getMonth();
+  const first=_yrFirstDk(ctx.memos,ctx.onelineRows);
+  const dim=new Date(ctx.y,m+1,0).getDate();
+  const from=first&&first.startsWith(`${ctx.y}-${pad(m+1)}`)?+first.slice(8,10):1;
+  const to=isCur?now.getDate():dim;
+  let n=0;for(let d=from;d<=to;d++)if(!_isVacationOn(`${ctx.y}-${pad(m+1)}-${pad(d)}`,ctx.vacationRanges))n++;
+  return n;
+}
+function renderYrNoteMonthly(ctx,a){
+  const el=document.getElementById('yr-note-monthly');
+  if(!el)return;
+  const st=ctx.states.note,mx=Math.max(1,...a.memo);
+  const live=_yrFullMonths(st).concat(st.map((s,m)=>s==='part'?m:-1).filter(m=>m>=0)).sort((p,q)=>p-q);
+  if(!live.length){el.innerHTML='';return;}
+  if(_yrNoteSel!=null&&!live.includes(_yrNoteSel))_yrNoteSel=null;
+  const bars=_yr12(ctx,st,m=>{
+    if(st[m]==='none'||st[m]==='future')return '<div class="yr12-v"></div><div class="yr12-stack"></div><div class="yr12-ring empty"></div>';
+    const den=_yrOnelineDenom(ctx,m),pct=den?Math.min(100,Math.round(a.oneline[m]/den*100)):0;
+    return `<div class="yr12-v">${a.memo[m]}</div><div class="yr12-stack"><i style="height:${(a.memo[m]/mx*100).toFixed(1)}%;background:rgba(var(--pal-orange-rgb),0.7);"></i></div>
+      <div class="yr12-ring" style="--p:${pct}"><b>${pct}</b></div>`;
+  },{cls:'yr12-note',onClick:'yrNotePick',selected:_yrNoteSel});
+  // 선택한 달의 가장 긴 메모(같은 길이면 먼저 쓴 것)
+  let detail='<div class="yr12-detail muted">월 칸을 누르면 그 달 가장 길게 쓴 메모를 보여줘요</div>';
+  if(_yrNoteSel!=null){
+    const mk=`${ctx.y}-${pad(_yrNoteSel+1)}`;
+    const longest=ctx.memos.filter(r=>r.date_key&&r.date_key.startsWith(mk)&&r.text)
+      .sort((p,q)=>q.text.length-p.text.length||p.date_key.localeCompare(q.date_key))[0];
+    detail=longest
+      ?`<div class="yr12-memo"><div class="yr12-memo-hd"><b>${_yrNoteSel+1}월</b>에 가장 길게 쓴 메모 · ${_bodyMd(longest.date_key)}</div><div class="yr12-memo-txt">${escapeHtml(longest.text)}</div></div>`
+      :`<div class="yr12-detail muted">${_yrNoteSel+1}월엔 메모가 없어요</div>`;
+  }
+  el.innerHTML=`<div class="bento-item bento-full">
+    <div class="bento-lbl"><i class="ti ti-notes" style="color:rgba(var(--pal-orange-rgb),1);" aria-hidden="true"></i>월별 메모와 하루한줄</div>
+    ${bars}
+    <div class="chart-legend" style="margin-top:10px;">
+      <div class="chart-legend-item"><span class="chart-legend-dot" style="background:rgba(var(--pal-orange-rgb),0.7)"></span>메모 수</div>
+      <div class="chart-legend-item"><span class="chart-legend-dot" style="background:conic-gradient(rgba(var(--pal-orange-rgb),0.95) 70%,rgba(var(--pal-warmgray-rgb),0.25) 0);border-radius:50%;"></span>하루한줄 쓴 날 %(오프 날 제외)</div>
+    </div>
+    ${detail}
+  </div>`;
+}
+function yrNotePick(m){_yrNoteSel=_yrNoteSel===m?null:m;if(_yrCtx)renderYrNoteMonthly(_yrCtx,_yrMonthAgg(_yrCtx));}
+// 올해의 키워드 — 메모+하루한줄(_weekKwTokenize, 주간탭과 같은 토크나이저) 상위 6개를 많이 나온 순으로 고정 배치
+// (예전엔 무작위 위치·기울기라 들어올 때마다 모양이 달라졌음)
+function renderYrNoteKeywords(ctx){
+  const el=document.getElementById('yr-note-keywords');
+  if(!el)return;
+  const memoText=ctx.memos.map(m=>m.text||'').join(' ');
+  const onelineText=ctx.onelineRows.map(r=>Array.isArray(r.lines)?(r.lines[0]||''):(r.lines||'')).join(' ');
+  const allText=(memoText+' '+onelineText).trim();
+  const freq={};
+  if(allText)_weekKwTokenize(allText).forEach(t=>{freq[t]=(freq[t]||0)+1;});
+  const top=Object.entries(freq).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,6);
+  const body=top.length
+    ?(()=>{const mx=top[0][1],mn=top[top.length-1][1];
+      return `<div class="yr-kw-row">${top.map(([w,c],i)=>{
+        const r=mx===mn?1:(c-mn)/(mx-mn);
+        return `<span style="font-size:${(18+r*14).toFixed(0)}px;color:${WEEK_KW_COLORS[i%WEEK_KW_COLORS.length]};">${escapeHtml(w)}<small>${c}</small></span>`;
+      }).join('')}</div>`;})()
+    :'<div class="empty-msg">추출된 키워드가 없어요</div>';
+  el.innerHTML=`<div class="bento-item bento-full">
+    <div class="bento-lbl"><i class="ti ti-hash" style="color:rgba(var(--pal-pink-text-rgb),0.85);" aria-hidden="true"></i>올해의 키워드</div>
+    ${body}
+  </div>`;
 }
 
 // ══════════════════════════════════════════════════════════

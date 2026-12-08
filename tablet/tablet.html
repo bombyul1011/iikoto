@@ -74,7 +74,7 @@
   --tod-night-1-rgb:225,215,250;--tod-night-2-rgb:255,210,230;--tod-night-border-rgb:210,195,240;
   --tod-dawn-1-rgb:210,200,235;--tod-dawn-2-rgb:235,215,235;--tod-dawn-border-rgb:200,185,225;
 
-  /* 연간탭(yr-hero 등 bento 카드) 전용 보더/잉크 톤 — 예전엔 var(--border)처럼
+  /* 연간탭(bento 카드) 전용 보더/잉크 톤 — 예전엔 var(--border)처럼
      실제 정의 없는 변수에 fallback hex만 물려 사실상 리터럴로 동작하던 것을 정식 변수로 승격. */
   --border:#e4e0d8;
   --ink:#2d2c29;
@@ -82,7 +82,6 @@
   /* 완결/달성 강조용 진한 골드·올리브 텍스트 — 공용 팔레트(--pal-yellow-text 등)보다 더 진하게 조정한 별도 톤이라
      흡수하지 않고 전용 변수로 분리. --accent-gold는 "완결" 배지·라벨 6곳이 공유(중복 리터럴 통합). */
   --accent-gold:#8a6c20;
-  --accent-gold-deep:#7a5c20; /* yr-hero-line 전용, gold보다 살짝 더 짙은 변형 */
   --chip-text-book:#7a5c00; /* --pal-yellow-bg 칩 위 대비 텍스트 — --pal-yellow-text보다 진하게 조정 */
   --chip-text-music:#4f6620; /* --pal-lime-bg 칩 위 대비 텍스트 — --pal-lime-text보다 진하게 조정 */
 }
@@ -98,7 +97,6 @@
   --glass-chip-bg:rgba(255,253,248,0.55);
   --sleep-b:rgba(255,253,248,0.50);--sleep-bb:rgba(95,115,170,0.55); /* 본앱 글라스 테마 수면배너 배경/보더 그대로 이식 */
 }
-.yr-sum-banner[data-banner="content"]{border-color:rgba(var(--pal-pink-rgb),0.5)!important;}
 
 *{box-sizing:border-box;margin:0;padding:0;}
 html{height:100%;min-height:calc(100% + env(safe-area-inset-top));background:var(--bg);} /* overflow:hidden을 여기 걸지 않아야 늘어난 min-height 영역(노치 위 배경)이 실제로 노출됨 — 본앱과 동일 구조, 스크롤 잠금은 body에서 담당 */
@@ -494,8 +492,8 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .tl-meal-pill-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
 /* 끼니 표시(촬영·외식·음주) — 본앱 .wl-tg와 같은 모양·색 */
 .tl-meal-tg{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:6px;font-size:11px;margin-left:5px;flex-shrink:0;}
-.tl-meal-tg.out{background:rgba(var(--pal-sky-rgb),0.4);color:var(--pal-sky-text);}
-.tl-meal-tg.al{background:rgba(var(--pal-lavender-rgb),0.45);color:var(--pal-lavender-text);}
+.tl-meal-tg.out{background:rgba(var(--pal-orange-rgb),0.4);color:var(--pal-orange-text);}
+.tl-meal-tg.al{background:rgba(var(--pal-rose-rgb),0.35);color:var(--pal-rose-text);}
 .tl-meal-tg.sh{background:rgba(var(--pal-pink-rgb),0.4);color:var(--pal-pink-text);}
 .tl-event-dot-sm{background:rgba(var(--pal-lavender-rgb),1);width:9px;height:9px;}
 .tl-todo-body{min-width:0;}
@@ -629,9 +627,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .cgrid-detail-note-date{flex-shrink:0;width:32px;text-align:right;color:var(--tm);font-weight:600;font-variant-numeric:tabular-nums;font-size:10.5px;padding-right:9px;border-right:1px dashed rgba(var(--divider-rgb),0.5);align-self:stretch;display:flex;align-items:flex-start;justify-content:flex-end;padding-top:1px;}
 .cgrid-detail-note-log{font-size:10.5px;color:rgba(190,130,70,0.85);margin-bottom:3px;}
 /* ── "올해의 키워드"(연간탭) 워드클라우드 배치 — 주간탭 "주간 키워드"에서 쓰던 클래스를 그대로 이식해 사용 중 ── */
-.week-kw-cloud{position:relative;width:100%;min-height:90px;overflow:hidden;}
-.week-kw-word{position:absolute;font-weight:700;white-space:nowrap;line-height:1;transform-origin:center;cursor:default;}
-.week-kw-word .week-kw-cnt{font-size:0.5em;font-weight:600;opacity:0.7;margin-left:3px;vertical-align:super;}
+
 /* ── 주간탭 "이번 주 독서" — 본앱 rd-top-*/rd-progress-* 스타일 그대로 이식(2026-08-26) ── */
 .week-reading-inner{border-radius:14px;background:linear-gradient(135deg,#fdeee8,#fdf3e2);padding:14px 16px 16px;}
 .week-reading-main{display:flex;align-items:center;gap:11px;margin-bottom:12px;}
@@ -783,7 +779,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .cgrid-detail-artist{font-size:var(--fs-sm);color:var(--tp);font-weight:600;}
 .pl-item-play{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;}
 .pl-item-play i{font-size:13px;}
-
 
 /* ── 리포트 오버레이 패널 ── */
 .report-overlay{position:fixed;inset:0;background:rgba(60,45,40,0.35);display:none;align-items:center;justify-content:center;z-index:200;}
@@ -1143,15 +1138,14 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 
   /* 2단 배너 전부 1열 스택 — 값은 그대로 두고 컬럼 수만 줄임. 아래 각 탭 섹션에서 이 클래스를 쓰는
      요소에 order만 추가로 매기는 곳도 있고, grid-template-columns는 여기서 이미 처리되므로 중복 지정하지 않음. */
-  .grid2,.top-row,.month-top-grid,.mrp-grid2,.mrsl-top,
-  .yr-hero-kw-row,.yr-sum-grid,.yr-sum-sleep-split,.yr-sleep-half-row{
+  .grid2,.top-row,.month-top-grid,.mrp-grid2,.mrsl-top,.yr-sleep-half-row{
     grid-template-columns:1fr!important;
     height:auto!important; /* month-top-grid의 고정 270px 해제 — 세로에서 내용 잘림 방지 */
   }
   .month-top-left{height:auto;}
   .month-top-left .card{flex:none;} /* 고정 높이(.month-top-grid) 기준으로 반반 나눠 갖던 flex:1을 해제, 세로에선 내용 높이만큼만 */
-  /* 연간탭 — 전체요약/리듬/수면의 소형 4칸 그리드는 세로 폭에서 2칸으로(2026-08, 4칸 그대로면 셀이 너무 좁아져 숫자·라벨이 눌려 보임) */
-  .yr-sum-content-quarters,.rhythm-9grid,.ysqt-grid{
+  /* 연간탭 — 리듬의 8칸 그리드는 세로 폭에서 2칸으로(2026-08, 4칸 그대로면 셀이 너무 좁아져 숫자·라벨이 눌려 보임) */
+  .rhythm-9grid{
     grid-template-columns:repeat(2,1fr)!important;
   }
   /* 감상 아카이브(포스터 그리드)는 기본 CSS(.yr-cgrid-grid-4col의 min-width:0 + width:100%)만으로
@@ -1160,13 +1154,10 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   /* 콘텐츠탭 상단 1:1 분할(아카이브+월별 그리드)은 세로 폭에서 1열 스택으로(2026-08) — 반반이면 각 칸이 너무 좁아짐 */
   .yr-content-toprow{flex-direction:column;}
   .bento-half{margin-bottom:14px;}
-  /* 월별 감상 그리드 — 세로(모바일)에서는 .yr-content-toprow가 1열 스택이 되어 아카이브와 높이를 맞출
-     필요가 없어짐(desktop 전용 JS 동기화 대상에서도 제외됨, syncYrContentHeight 참고). overflow:hidden도
-     해제해 카드 자체가 내용 높이만큼 자연스럽게 늘어나게 함 — 월간탭 .cgrid-card와 동일 패턴.
-     월그리드는 12칸 고정이라 스크롤 자체가 필요 없어 별도 max-height 처리 불필요.
-     아카이브는 데스크탑과 동일하게 자체 max-height(420px)를 그대로 유지(별도 재지정 불필요). */
+  /* 콘텐츠탭 상단 두 카드 — 세로(1열 스택)에서는 고정 높이를 풀고 내용 높이대로, 아카이브만 자체 스크롤 상한 유지 */
+  .yr-cgrid-refcard,.yr-mgrid-card{height:auto!important;}
+  .yr-cgrid-scroll{max-height:420px;}
   .yr-mgrid-card{overflow:visible!important;}
-  .yr-sum-sleep-split .yr-sum-sleep-item:last-child::before{display:none;} /* 좌우 분리선 — 1열 스택에서는 의미 없어져 숨김 */
 
   /* ══════════════════════════════════════════════════════
      오늘탭 — 좌우 반반(리듬트랙 / 일정·메모·할일 등)을 세로 스택으로 전환.
@@ -1202,7 +1193,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
      3번째 칸(다음 줄 시작)에도 그려져 어색함 — 세로에서는 구분선 없이 위아래 여백으로만 구분. */
   .wsleep2-grid{grid-template-columns:repeat(2,1fr)!important;row-gap:18px;}
   .wsleep2-item::before,.wsleep2-item:not(:first-child)::before{display:none;}
-
 
   /* ══════════════════════════════════════════════════════
      월간탭
@@ -1255,11 +1245,9 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 /* 공용 카드 */
 .card{background:var(--card);border:1px solid var(--card-b);border-radius:15px;padding:16px 18px;box-shadow:0 2px 14px rgba(0,0,0,0.05);margin-bottom:13px;}
 /* 히어로 요약 카드 */
-.yr-hero{border-radius:20px;background:linear-gradient(120deg,rgba(250,215,100,0.28),rgba(255,235,170,0.22));border:1px solid rgba(250,205,90,0.5);box-shadow:0 2px 20px rgba(200,150,50,0.10),inset 0 1px 0 rgba(var(--card-rgb),0.6);padding:20px 22px;margin-bottom:14px;}
-.yr-hero-line{font-size:var(--fs-lg);font-weight:600;color:var(--accent-gold-deep);line-height:1.5;margin-bottom:10px;}
-.yr-hero-line b{font-weight:700;color:var(--accent-gold);}
+
 /* 키워드 요약문장 */
-.yr-kw-summary{font-size:var(--fs-sm);color:var(--ts);line-height:1.6;margin-top:10px;padding-top:10px;border-top:1px dashed rgba(var(--divider-rgb),0.3);}
+
 .mrsl-half-card{border:1px solid var(--card-b);border-radius:14px;padding:14px;background:var(--card);}
 .mrsl-half-title{font-size:var(--fs-sm);font-weight:600;color:var(--ts);}
 /* =========================================================
@@ -1276,118 +1264,18 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .yr-tab-chip{transition:transform .18s ease,background .18s ease;}
 .yr-tab-chip.on{transform:translateY(-1px);}
 /* ---------- common card reset ---------- */
-.yr-hero,
+
 .card{border-radius:22px!important;}
 /* ---------- HERO: poster-like annual cover ---------- */
-.yr-hero{min-height:0!important;
-  padding:26px 26px 24px!important;
-  display:flex!important;
-  flex-direction:column!important;
-  justify-content:space-between!important;
-  gap:20px!important;
-  position:relative!important;
-  overflow:hidden!important;
-  border:1px solid var(--border)!important;
-  box-shadow:none!important;
-  background:var(--card)!important;}
-.yr-hero-top{position:relative;z-index:1;}
-.yr-hero-period{font-size:var(--fs-sm);letter-spacing:.12em;font-weight:700;color:var(--tm);text-transform:uppercase;margin-bottom:10px;}
+
 /* 숫자·단위는 요약탭 습관 전체평균(.habit-score-number/span)과 동일 사이즈로 통일(2026-08) */
-.yr-hero-num{font-size:52px!important;font-weight:750!important;letter-spacing:-.08em;line-height:1;color:var(--ink);}
-.yr-hero-num-unit{font-size:17px!important;font-weight:600;color:var(--ts);margin-left:4px;letter-spacing:0;}
-.yr-hero-line-num{display:flex;align-items:baseline;gap:0;margin-top:4px;}
-.yr-hero-tags{display:flex;flex-wrap:wrap;gap:8px;position:relative;z-index:1;}
-.yr-hero-tag{display:flex;align-items:center;gap:5px;font-size:var(--fs-sm);font-weight:600;color:var(--tp);background:rgba(255,255,255,0.65);border:1px solid var(--border);border-radius:20px;padding:6px 12px;}
-.yr-hero-tag i{font-size:var(--fs-body);color:var(--pal-orange-border,#e07b22);}
-.yr-hero:before{content:"";
-  position:absolute;
-  width:250px;height:250px;
-  right:-70px;top:-75px;
-  border-radius:50%;
-  background:rgba(255,190,90,.13);
-  box-shadow:
-    -65px 90px 0 rgba(125,180,210,.08),
-    -110px 30px 0 rgba(220,110,130,.07);}
-.yr-hero:after{content:"";
-  position:absolute;
-  right:24px;bottom:16px;
-  width:145px;height:1px;
-  background:var(--border);
-  transform:rotate(-35deg);
-  transform-origin:right center;}
-.yr-hero-line{position:relative!important;
-  z-index:1;
-  max-width:600px!important;
-  font-size:var(--fs-body)!important;
-  line-height:1.5!important;
-  letter-spacing:-.02em!important;
-  font-weight:500!important;
-  color:var(--ts)!important;}
-.yr-hero-line b:not(.yr-hero-num){font-size:1.2em!important;}
+
 /* ---------- SECTION HEADERS ---------- */
 .card-lbl{letter-spacing:.02em!important;
   text-transform:none!important;
   font-size:var(--fs-title)!important;
   font-weight:650!important;}
-.week-kw-cloud{flex:1!important;
-  height:auto!important;
-  overflow:hidden!important;
-  margin:0!important;
-  border-radius:18px!important;
-  background:transparent!important;}
-.week-kw-cloud:before{display:none!important;}
-.week-kw-cloud span{letter-spacing:-.055em!important;
-  line-height:1!important;}
-.yr-kw-summary{margin-top:13px!important;
-  padding:13px 2px 0!important;}
-/* 전체요약: 히어로 배너 + 키워드 카드 1:1 반반 배치 */
-.yr-hero-kw-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:stretch;margin-bottom:14px;}
-.yr-hero-kw-row .yr-hero,
-.yr-hero-kw-row .card{margin-bottom:0;height:100%;}
-/* 전체요약: 올해의 키워드 — 주간탭 week-kw-cloud 스타일 재사용(무작위 카드형 배치), 6개로 축소(2026-08) */
-.yr-hero{min-height:0!important;
-    padding:20px 20px 18px!important;}
-.yr-hero-line{font-size:var(--fs-lg)!important;}
-.yr-hero:before{width:160px;height:160px;}
 
-/* 전체요약 — 파트별 요약카드 4개 (습관/콘텐츠/리듬/수면, 2026-08 재구성: 세로진입구 목록 대체) */
-.yr-sum-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-bottom:13px;}
-.yr-sum-banner{cursor:pointer;transition:transform .15s;}
-.yr-sum-banner:active{transform:scale(0.98);}
-.yr-sum-banner-hdr{display:flex;align-items:center;gap:7px;font-size:var(--fs-title);font-weight:700;color:var(--tp);margin-bottom:12px;}
-.yr-sum-banner-hdr i{font-size:var(--fs-lg);color:var(--pal-orange-border,#e07b22);}
-/* 습관 요약카드 — 좌: 전체평균 숫자, 우: 습관별 4행 */
-.yr-sum-habit-split{display:flex;gap:16px;align-items:center;}
-.yr-sum-habit-avg{flex-shrink:0;text-align:center;padding-right:16px;border-right:1px solid rgba(var(--divider-rgb),0.25);}
-.yr-sum-habit-avg-num{font-size:30px;font-weight:700;color:var(--tp);font-family:'DM Sans',sans-serif;letter-spacing:-.04em;}
-.yr-sum-habit-avg-num span{font-size:var(--fs-sm);font-weight:500;color:var(--ts);}
-.yr-sum-habit-avg-lbl{font-size:var(--fs-xs);color:var(--ts);margin-top:3px;white-space:nowrap;}
-.yr-sum-habit-list{flex:1;display:flex;flex-direction:column;gap:7px;min-width:0;}
-.yr-sum-habit-row{display:flex;align-items:center;gap:7px;font-size:var(--fs-sm);}
-.yr-sum-habit-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
-.yr-sum-habit-name{color:var(--tp);font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.yr-sum-habit-pct{color:var(--ts);font-weight:600;flex-shrink:0;}
-/* 콘텐츠 요약카드 — 분기 4칸(q-card 축소판) + 하단 현재분기 누적량 한 줄(2026-08) */
-.yr-sum-content-quarters{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}
-.q-card.compact{padding:10px 6px;}
-.q-card.compact .q-card-name{font-size:var(--fs-xs);}
-.q-card.compact .q-card-val{font-size:var(--fs-body);margin-top:5px;}
-.yr-sum-content-note{font-size:var(--fs-sm);color:var(--ts);margin-top:10px;padding-top:10px;border-top:1px dashed rgba(var(--divider-rgb),0.3);}
-.yr-sum-content-note b{color:var(--tp);font-weight:700;}
-/* 수면 요약카드 — 좌우 1:1(총수면시간 / 취침·기상) */
-.yr-sum-sleep-split{display:grid;grid-template-columns:1fr 1fr;}
-.yr-sum-sleep-item{text-align:center;padding:0 8px;position:relative;}
-.yr-sum-sleep-item:last-child::before{content:'';position:absolute;left:0;top:4px;bottom:4px;width:1px;background:rgba(var(--divider-rgb),0.3);}
-.yr-sum-sleep-lbl{font-size:var(--fs-sm);color:var(--ts);margin-bottom:6px;}
-.yr-sum-sleep-val{font-size:20px;font-weight:700;color:var(--tp);font-family:'DM Sans',sans-serif;}
-.yr-sum-sleep-val .unit{font-size:var(--fs-xs);font-weight:500;color:var(--ts);}
-.yr-sum-sleep-val.small{font-size:var(--fs-lg);}
-/* 수면 요약카드 하단 — 수면시간 분포 도넛(수면탭에서 이동, 상단 2칸 여백 채움용). 도넛 크기를 기본(96px)보다
-   키워 배너 여백을 채움(2026-08, 이전엔 64px로 줄여놔서 아래쪽이 휑했음). */
-.yr-sum-sleep-dist{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:14px;padding-top:14px;border-top:1px solid rgba(var(--divider-rgb),0.25);}
-.yr-sum-sleep-dist .mrsl-donut-box{width:108px;height:108px;flex-shrink:0;}
-.yr-sum-sleep-dist .mrsl-legend{gap:7px;align-items:flex-end;}
-.yr-sum-sleep-dist .mrsl-legend-row{font-size:var(--fs-sm);}
 
 /* intro */
 .habit-intro{padding:8px 2px 22px;}
@@ -1450,7 +1338,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 /* main flow board */
 .habit-pulse-card{padding:21px 18px 18px!important;}
 .habit-months{display:grid;
-  grid-template-columns:112px 1fr 31px;
+  grid-template-columns:112px 1fr 58px;
   gap:0;
   align-items:end;
   margin:2px 0 12px;
@@ -1462,11 +1350,11 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .habit-months-track{display:grid;
   grid-template-columns:repeat(12,1fr);}
 .habit-flow{position:relative;}
-/* 연간탭 습관 흐름표 행 — 라벨 112px + 트랙 1fr + 퍼센트 31px, .habit-months와 동일한 폭 기준으로
+/* 연간탭 습관 흐름표 행 — 라벨 112px + 트랙 1fr + 퍼센트·최장 연속 58px, .habit-months와 동일한 폭 기준으로
    맞춰야 12개월 그리드가 어긋나지 않음. 클래스명은 오늘탭의 .habit-row(flex, 습관 체크용)와
    충돌해서 yr-habit-row로 분리(2026-08 수정) */
 .yr-habit-row{display:grid;
-  grid-template-columns:112px 1fr 31px;
+  grid-template-columns:112px 1fr 58px;
   align-items:center;
   min-height:53px;
   border-top:1px solid rgba(var(--divider-rgb),.22);}
@@ -1582,14 +1470,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .insight-box.tone-reflect{border-style:solid; border-color:rgba(var(--pal-lavender-rgb),0.5); background:rgba(var(--pal-lavender-rgb),0.10); font-style:italic;}
 .insight-box.tone-reflect i{color:var(--pal-lavender-text);}
 .insight-box.tone-reflect strong{color:var(--pal-lavender-text); font-style:normal;}
-/* 분기 카드 (전체요약 콘텐츠 요약카드에서 축소판으로 사용) */
-.q-card{border:1px solid var(--card-b); border-radius:14px; padding:13px 10px; text-align:center; background:var(--card);}
-.q-card.active{border-color:rgba(var(--pal-pink-rgb),0.6); background:rgba(var(--pal-pink-rgb),0.12);}
-.q-card.empty:not(.active){opacity:0.55;}
-.q-card.future{opacity:0.4;}
-.q-card-name{font-size:var(--fs-body); font-weight:700; color:var(--tp);}
-.q-card-val{font-size:var(--fs-lg); font-weight:700; color:var(--tp); font-family:'DM Sans',sans-serif; margin-top:8px;}
-.q-card-val span{font-size:var(--fs-xs); font-weight:500; color:var(--ts);}
+
 /* 콘텐츠탭: 올해의 감상 아카이브 — 라벨 옆 전체수량 배지, 필터칩, 4열 그리드 + 높이 고정 스크롤(2026-08, 4→5→4: 한 줄 4개로 축소해 옆에 월별 그리드 배너를 위한 공간 확보) */
 .bento-lbl-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;}
 .bento-lbl-row .bento-lbl{margin-bottom:0;}
@@ -1600,20 +1481,15 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .yr-cgrid-grid-4col .cgrid-thumb-wrap{width:100%;max-width:100px;}
 .yr-cgrid-grid-4col .cgrid-title{width:100%;max-width:100px;text-align:center;}
 
-/* 콘텐츠탭: 올해의 감상 아카이브 + 월별 감상 그리드 1:1 분할, 높이 동기화(2026-08) — 월간탭
-   감상달력(.wcal-card)/콘텐츠모아보기(.cgrid-card) 패턴을 그대로 이식하되 핵심 차이 하나 반영:
-   월간탭 wcal-card(기준)는 애초에 내부 스크롤이 없는 카드라 자연 높이=콘텐츠 높이가 그대로 성립했지만,
-   아카이브(기준)는 자체적으로 개수가 많아지므로 자기 스스로 상한(max-height:420px)을 가진 스크롤 영역을
-   품은 채로 "그 상태의 전체 카드 높이"가 기준이 됨 — 그래서 .yr-cgrid-scroll은 flex:1이 아니라 고정
-   max-height(스스로 상한을 정함), 카드 자체는 JS height 강제 없이 자연 높이(스크롤 포함 높이까지만).
-   .yr-mgrid-card(월그리드)는 JS(syncYrContentHeight, ResizeObserver 기반)가 기준 카드의 실측 높이를
-   .style.height로 그대로 박아넣음 — 월그리드는 항상 12칸 고정이라 내부 스크롤 없이 꽉 채워 보여줌. */
+/* 콘텐츠탭: 올해의 감상 아카이브 + 월별 감상 그리드 1:1 분할 — 두 카드 모두 같은 고정 높이 + 안쪽 스크롤
+   (2026-12, 예전 JS 실측 높이 동기화 대체 — 높이가 어긋나는 일 자체를 없앰) */
 .yr-content-toprow{display:flex;gap:14px;align-items:start;margin-bottom:14px;}
 .yr-content-toprow>div{flex:1 1 0;min-width:0;}
 .bento-half{flex:1 1 0;min-width:0;margin-bottom:0;}
+.yr-cgrid-refcard,.yr-mgrid-card{height:540px;}
 .yr-cgrid-refcard{display:flex;flex-direction:column;min-height:0;}
 .yr-mgrid-card{display:flex;flex-direction:column;min-height:0;overflow:hidden;}
-.yr-cgrid-scroll{max-height:420px;overflow-y:auto;overflow-x:hidden;margin-top:4px;padding-right:2px;}
+.yr-cgrid-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin-top:4px;padding-right:2px;}
 .yr-mgrid-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin-top:4px;padding-right:2px;}
 
 /* 콘텐츠탭: 월별 감상 그리드 — 연력 스타일 3x4(한 줄 4개) 타일. 배경은 월별 고정 파스텔색(다채로움을 위해
@@ -1655,12 +1531,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .yr-mgrid-list-detail-wrap.on{display:block;}
 
 /* 콘텐츠탭: 카테고리별 누적 감상량 막대 (목업엔 있었으나 이식 시 누락됐던 부분, 이번에 추가) */
-.cumul-list{display:flex;flex-direction:column;gap:12px;}
-.cumul-row{display:flex;align-items:center;gap:12px;}
-.cumul-lbl{width:42px;font-size:13px;font-weight:600;color:var(--ts);}
-.cumul-bar-bg{flex:1;height:8px;background:var(--graph-track-color);border-radius:4px;overflow:hidden;}
-.cumul-bar-fill{height:100%;border-radius:4px;}
-.cumul-val{width:36px;text-align:right;font-size:13px;font-weight:700;color:var(--tp);}
+
 .donut-stat-wrap{display:flex; align-items:center; gap:20px; margin-top:16px;}
 .donut-svg-box{width:90px; height:90px; position:relative; flex-shrink:0;}
 .donut-svg-box svg{width:100%; height:100%; transform:rotate(-90deg);}
@@ -1673,9 +1544,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
    ══════════════════════════════════════════════════════════ */
 
 /* 리듬탭: 8대 카테고리 그리드 / 요일 라인 seg / 월별 미니카드 */
-.timeline-24h-wrap{position:relative;}
-.timeline-24h-bar{display:flex;height:34px;border-radius:12px;overflow:hidden;background:var(--graph-track-color);}
-.tl-seg{height:100%;display:flex;align-items:center;justify-content:center;font-size:11px;color:rgba(0,0,0,0.55);font-weight:700;white-space:nowrap;overflow:hidden;padding:0 2px;}
+
 .rhythm-9grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px;}
 .r9-item{background:rgba(255,255,255,0.5);border:1px solid rgba(var(--divider-rgb),0.2);border-radius:12px;padding:12px;text-align:center;}
 .r9-icon{width:28px;height:28px;border-radius:8px;margin:0 auto 8px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;}
@@ -1691,12 +1560,8 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .r-sm-lbl{font-size:12px;color:var(--tm);}
 
 /* 수면탭: 콤보차트(수면시간 막대 + 컨디션 점수 도트) */
-.combo-wrap{position:relative;height:150px;margin-top:10px;border-bottom:1px solid rgba(var(--divider-rgb),0.2);}
-.combo-bars{display:flex;justify-content:space-around;align-items:flex-end;position:absolute;inset:0 0 20px 0;}
-.c-bar-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;width:40px;position:relative;z-index:1;}
+
 .c-bar{width:24px;background:rgba(var(--pal-sky-rgb),0.5);border-radius:6px 6px 2px 2px;}
-.c-val{font-size:13px;color:var(--ts);margin-bottom:4px;}
-.combo-labels{display:flex;justify-content:space-around;position:absolute;bottom:0;left:0;right:0;font-size:13px;color:var(--tm);}
 
 /* 수면탭: 콤보차트/취침기상 범례 (공용 chart-legend, 습관탭 등과 무관) */
 .chart-legend{display:flex;justify-content:center;gap:14px;margin-top:16px;flex-wrap:wrap;}
@@ -1704,13 +1569,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .chart-legend-dot{width:8px;height:8px;border-radius:3px;}
 
 /* 콘텐츠탭: 월별 콘텐츠 시간 비중(이번달/지난달/이전평균 3줄 고정 가로막대) */
-.yr-ctc-wrap{display:flex;flex-direction:column;gap:12px;}
-.yr-ctc-row{display:flex;align-items:center;gap:12px;}
-.yr-ctc-row-lbl{flex-shrink:0;width:64px;font-size:13px;font-weight:600;color:var(--tp);}
-.yr-ctc-row-sub{display:block;font-size:10.5px;font-weight:500;color:var(--tm);margin-top:1px;}
-.yr-ctc-bar{flex:1;display:flex;height:20px;border-radius:8px;overflow:hidden;background:rgba(var(--divider-rgb),0.15);}
-.yr-ctc-seg{height:100%;transition:width .3s ease;}
-.yr-ctc-empty{flex:1;font-size:12px;color:var(--tm);}
 
 /* 수면탭: 코어 구간 점유율 + 수면 규칙성 — 1:1 반반 배치(2026-08, 기존엔 절반 카드 하나만 전체폭에 놓여 오른쪽이 텅 비어 보였음) */
 .yr-sleep-half-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch;}
@@ -1724,21 +1582,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .yr-reg-detail-row{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--tm);}
 .yr-reg-detail-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
 
-/* 수면탭: 분기별 취침·기상 시각 (4칸 카드, 22시~다음날14시 축 위 점 2개) */
-.ysqt-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}
-.ysqt-card{border:1px solid var(--card-b);border-radius:14px;padding:12px 8px;background:var(--card);}
-.ysqt-card.empty{opacity:0.5;}
-.ysqt-range{font-size:11.5px;font-weight:700;color:var(--tp);text-align:center;margin-bottom:10px;}
-.ysqt-empty{font-size:12px;color:var(--tm);text-align:center;padding:14px 0;}
-.ysqt-axis{position:relative;height:6px;border-radius:3px;background:rgba(var(--divider-rgb),0.2);margin-bottom:10px;}
-.ysqt-dot{position:absolute;top:50%;width:11px;height:11px;border-radius:50%;transform:translate(-50%,-50%);border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,0.15);}
-.ysqt-dot.sleep{background:var(--pal-lavender-text);}
-.ysqt-dot.wake{background:var(--pal-orange-border);}
-.ysqt-times{display:flex;flex-direction:column;gap:3px;align-items:center;}
-.ysqt-time{font-size:12px;font-weight:600;}
-.ysqt-time.sleep{color:var(--pal-lavender-text);}
-.ysqt-time.wake{color:var(--pal-orange-border);}
-
 /* 수면탭: 컨디션 낮은 날 전날의 공통점 (복합요인 리스트, 2026-08 재설계 — 단일원인 단정 대신 여러 요인 동시 나열) */
 .yr-ctrace-list{display:flex;flex-direction:column;gap:14px;}
 .yr-ctrace-row{display:flex;align-items:center;gap:12px;}
@@ -1751,7 +1594,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 /* ══ 글라스 테마 개별 규칙 — 파일 안 라이트 원본 규칙보다 항상 뒤(=아래)에 위치시켜서
    !important 동률 시에도 CSS 캐스케이드상 이 블록이 확실히 이기도록 함. 새 glass 규칙은
    항상 이 블록 안에만 추가할 것(위쪽에 흩어놓으면 원본이 나중에 로드되어 도로 묻힐 수 있음). ══ */
-[data-theme="glass"] .card,[data-theme="glass"] .todo-card,[data-theme="glass"] .event-card,[data-theme="glass"] .mrp-contents-card,[data-theme="glass"] .side-hcard,[data-theme="glass"] .mrsl-half-card,[data-theme="glass"] .q-card,[data-theme="glass"] .r-sm-card,[data-theme="glass"] .ysqt-card{
+[data-theme="glass"] .card,[data-theme="glass"] .todo-card,[data-theme="glass"] .event-card,[data-theme="glass"] .mrp-contents-card,[data-theme="glass"] .side-hcard,[data-theme="glass"] .mrsl-half-card,[data-theme="glass"] .r-sm-card{
   border-width:1.4px;box-shadow:0 1.5px 1.5px rgba(255,255,255,0.9) inset,0 -8px 14px -10px rgba(120,110,95,0.15) inset,0 5px 14px rgba(150,140,120,0.08);
 }
 [data-theme="glass"] .mrp-hero{background:rgba(255,253,248,0.45)!important;box-shadow:0 2px 12px rgba(150,180,130,0.10);}
@@ -1806,10 +1649,106 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .wl-iv-ft .thin{margin-left:auto;color:var(--tm);}
 .wl-pill{display:inline-flex;align-items:center;gap:3px;border-radius:9px;padding:1px 7px;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:600;margin-right:4px;}
 .wl-pill i{font-size:12px;}
-.wl-pill.out{background:rgba(var(--pal-sky-rgb),0.45);color:var(--pal-sky-text);}
-.wl-pill.al{background:rgba(var(--pal-lavender-rgb),0.45);color:var(--pal-lavender-text);}
+.wl-pill.out{background:rgba(var(--pal-orange-rgb),0.4);color:var(--pal-orange-text);}
+.wl-pill.al{background:rgba(var(--pal-rose-rgb),0.35);color:var(--pal-rose-text);}
 .wl-pill.ex{background:rgba(var(--pal-pink-rgb),0.35);color:var(--pal-pink-text);}
 @media(max-width:640px){.wl-hero,.wl-iv-g{grid-template-columns:1fr 1fr;}}
+
+/* ══ 연간탭 재개편(2026-12) — 한눈에·12칸 월 축·기록 서브탭 ══ */
+.yv-yearnav{display:inline-flex;align-items:center;gap:6px;margin-left:4px;font-family:'DM Sans',sans-serif;font-size:var(--fs-body);color:var(--ts);}
+.yr-hdr .yv-yearnav i{font-size:16px;opacity:.6;cursor:pointer;color:var(--tm);}
+.yr-hdr .yv-yearnav i.off{opacity:.2;cursor:default;}
+/* 한눈에 — 올해 숫자 */
+.yv-hero{display:grid;grid-template-columns:1.25fr repeat(5,1fr);gap:10px;align-items:end;}
+.yv-hero-lead{font-size:var(--fs-sm);color:var(--ts);line-height:1.5;}
+.yv-hero-lead b{display:block;font-size:24px;color:var(--tp);letter-spacing:-.04em;font-weight:700;margin-bottom:4px;}
+.yv-n{font-size:var(--fs-xs);color:var(--ts);}
+.yv-n b{display:block;font-family:'DM Sans',sans-serif;font-size:26px;color:var(--tp);font-weight:700;letter-spacing:-.02em;margin-bottom:2px;}
+.yv-n b small{font-size:12px;color:var(--ts);font-weight:500;margin-left:2px;}
+.yv-n i{font-size:14px;margin-right:3px;vertical-align:-2px;}
+.yv-lbl-note{margin-left:auto;font-size:var(--fs-xs);color:var(--ts);font-weight:400;}
+/* 한눈에 — 올해의 지도 */
+.yv-map{display:grid;grid-template-columns:104px repeat(12,1fr) 18px;gap:4px;align-items:center;}
+.yv-mh{font-family:'DM Sans',sans-serif;font-size:11px;color:var(--tm);text-align:center;}
+.yv-mh.cur{color:var(--tp);font-weight:700;}
+.yv-mh i{font-size:10px;margin-left:1px;color:var(--pal-sky-text);}
+.yv-ml{font-size:var(--fs-sm);color:var(--tp);display:flex;align-items:center;gap:5px;flex-wrap:wrap;cursor:pointer;}
+.yv-ml i{font-size:15px;}
+.yv-ml small{flex-basis:100%;font-size:10.5px;color:var(--tm);margin-left:20px;margin-top:-3px;}
+.yv-c{height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-family:'DM Sans',sans-serif;font-size:11.5px;font-weight:600;color:var(--tp);}
+.yv-c.none{background:rgba(var(--pal-warmgray-rgb),0.08);}
+.yv-c.future{background:transparent;border:1px dashed rgba(195,175,168,0.35);}
+.yv-c.part{outline:1.5px dashed rgba(160,130,120,0.55);outline-offset:-2px;opacity:.75;}
+.yv-mgo{color:var(--tm);font-size:14px;text-align:center;cursor:pointer;}
+.yv-map-foot{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:var(--fs-xs);color:var(--tm);}
+.yv-map-foot span{display:inline-flex;align-items:center;gap:5px;}
+.yv-map-foot i.sw{width:14px;height:10px;border-radius:3px;display:inline-block;}
+.yv-map-foot i.sw.part{outline:1.5px dashed rgba(160,130,120,0.55);outline-offset:-2px;background:rgba(var(--pal-warmgray-rgb),0.2);}
+.yv-map-foot i.sw.future{border:1px dashed rgba(195,175,168,0.6);}
+.yv-map-foot i.sw.none{background:rgba(var(--pal-warmgray-rgb),0.12);}
+.yv-map-foot .ti{font-size:12px;color:var(--pal-sky-text);}
+/* 한눈에 — 올해의 장면 */
+.yv-scenes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}
+.yv-scene{border-radius:16px;padding:14px 14px 12px;border:1px solid;cursor:pointer;position:relative;}
+.yv-scene .k{font-size:11px;letter-spacing:.08em;font-weight:700;opacity:.8;}
+.yv-scene .t{font-size:var(--fs-body);color:var(--tp);font-weight:600;margin:8px 0 2px;}
+.yv-scene .v{font-family:'DM Sans',sans-serif;font-size:22px;font-weight:700;color:var(--tp);letter-spacing:-.02em;}
+.yv-scene .v small{font-size:12px;font-weight:500;color:var(--ts);margin-left:2px;}
+.yv-scene .s{font-size:var(--fs-xs);color:var(--ts);margin-top:4px;line-height:1.45;}
+.yv-scene i.go{position:absolute;right:12px;top:12px;font-size:14px;color:var(--tm);}
+@media(max-width:760px){
+  .yv-hero{grid-template-columns:repeat(3,1fr);}
+  .yv-hero-lead{grid-column:1/-1;}
+  .yv-map{grid-template-columns:70px repeat(12,1fr) 0;}
+  .yv-c span,.yv-ml small{display:none;}
+  .yv-mgo{visibility:hidden;overflow:hidden;} /* 칸 수가 어긋나지 않게 자리만 남김 */
+  .yv-scenes{grid-template-columns:1fr 1fr;}
+}
+/* 12칸 월 축(_yr12) — 수면 띠·감상 시간·기록 막대가 같은 칸 폭 */
+.yr12{display:grid;grid-template-columns:repeat(12,1fr);gap:6px;align-items:end;}
+.yr12-col{display:flex;flex-direction:column;align-items:center;min-width:0;}
+.yr12-col.part{opacity:.55;}
+.yr12-col.sel .yr12-m{color:var(--tp);font-weight:700;}
+.yr12-col[onclick]{cursor:pointer;}
+.yr12-m{font-size:11px;color:var(--tm);margin-top:5px;white-space:nowrap;}
+.yr12-off{font-size:10px;margin-left:1px;color:var(--pal-sky-text);}
+.yr12-v{font-family:'DM Sans',sans-serif;font-size:11px;color:var(--ts);margin-bottom:3px;min-height:14px;}
+.yr12-stack{width:62%;height:110px;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;}
+.yr12-stack i{display:block;border-radius:4px;}
+.yr12-col.future .yr12-stack,.yr12-col.none .yr12-stack{border-bottom:1px dashed rgba(195,175,168,0.5);}
+/* 수면 띠 */
+.yr12-track{position:relative;width:100%;height:150px;border-radius:10px;background:rgba(var(--pal-warmgray-rgb),0.08);}
+.yr12-col.future .yr12-track{background:transparent;border:1px dashed rgba(195,175,168,0.35);box-sizing:border-box;}
+.yr12-col.sel .yr12-track{box-shadow:inset 0 0 0 1.5px rgba(var(--pal-lavender-rgb),0.9);}
+.yr12-sbar{position:absolute;left:28%;right:28%;border-radius:7px;background:linear-gradient(rgba(var(--pal-lavender-rgb),0.95),rgba(var(--pal-sky-rgb),0.75));}
+.yr12-t{position:absolute;left:0;right:0;text-align:center;font-family:'DM Sans',sans-serif;font-size:10px;color:var(--ts);transform:translateY(-120%);}
+.yr12-t.w{transform:translateY(20%);}
+.yr12-d{font-family:'DM Sans',sans-serif;font-size:12px;font-weight:700;color:var(--tp);margin-top:6px;min-height:15px;}
+.yr12-detail{display:flex;gap:14px;flex-wrap:wrap;align-items:baseline;margin-top:12px;padding-top:11px;border-top:1px solid rgba(var(--divider-rgb),0.22);font-size:var(--fs-sm);color:var(--ts);}
+.yr12-detail b{color:var(--tp);}
+.yr12-detail .ax{margin-left:auto;font-size:var(--fs-xs);color:var(--tm);}
+.yr12-detail.muted{font-size:var(--fs-xs);color:var(--tm);}
+/* 기록 — 하루한줄 쓴 날 % 링 */
+.yr12-ring{--p:0;width:30px;height:30px;border-radius:50%;margin-top:7px;background:conic-gradient(rgba(var(--pal-orange-rgb),0.95) calc(var(--p)*1%),rgba(var(--pal-warmgray-rgb),0.2) 0);display:flex;align-items:center;justify-content:center;position:relative;}
+.yr12-ring::before{content:'';position:absolute;inset:4px;border-radius:50%;background:var(--card);}
+.yr12-ring b{position:relative;font-family:'DM Sans',sans-serif;font-size:10px;color:var(--tp);}
+.yr12-ring.empty{background:transparent;}
+.yr12-ring.empty::before{display:none;}
+.yr12-col.sel .yr12-stack i{box-shadow:0 0 0 1.5px rgba(var(--pal-orange-rgb),0.9);}
+.yr12-memo{margin-top:12px;padding:12px 14px;border-radius:14px;background:rgba(var(--pal-orange-rgb),0.08);border:1px solid rgba(var(--pal-orange-rgb),0.3);}
+.yr12-memo-hd{font-size:var(--fs-xs);color:var(--ts);margin-bottom:6px;}
+.yr12-memo-hd b{color:var(--tp);}
+.yr12-memo-txt{font-size:var(--fs-body);color:var(--tp);line-height:1.6;white-space:pre-wrap;}
+/* 기록 — 올해의 키워드(많이 나온 순 고정 배치) */
+.yr-kw-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;}
+.yr-kw-row span{font-weight:700;letter-spacing:-.02em;}
+.yr-kw-row small{font-family:'DM Sans',sans-serif;font-size:11px;color:var(--tm);font-weight:500;margin-left:3px;}
+/* 습관 흐름표 — 부분 달 점은 흐리게, 퍼센트 아래 최장 연속 */
+.habit-track i.part{opacity:.5;}
+.yr-habit-row>b small{display:block;font-size:10.5px;font-weight:500;color:var(--tm);margin-top:1px;white-space:nowrap;}
+/* 리듬 월별 흐름 — 부분 달·오프가 긴 달은 흐리게 */
+.r-sm-bar-col.dim .r-sm-bar{opacity:.4;}
+.r-sm-lbl i{font-size:10px;margin-left:1px;color:var(--pal-sky-text);}
 </style>
 <script>(function(){try{var s=localStorage.getItem('textScale');s=s?JSON.parse(s):0;var base={'-1':{title:15,body:14},'0':{title:16,body:15},'1':{title:17,body:16}}[String(s)]||{title:16,body:15};document.documentElement.style.setProperty('--fs-title',base.title+'px');document.documentElement.style.setProperty('--fs-body',base.body+'px');document.documentElement.style.setProperty('--main-text-size',base.body+'px');document.documentElement.style.setProperty('--dow-label-size',(base.body-1.5)+'px');}catch(e){}})();</script>
 </head>
@@ -2014,19 +1953,21 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
       <div class="yr-main">
         <div class="yr-hdr">
           <span class="yr-title">연간</span>
+          <span class="yv-yearnav" id="yr-yearnav"></span>
         </div>
         <div class="yr-period-label" id="yr-period-label"></div>
 
         <div class="yr-tabs">
-          <div class="yr-tab-chip on" data-view="summary" onclick="switchYrView(this,'summary')"><i class="ti ti-sparkles" aria-hidden="true"></i>전체요약</div>
+          <div class="yr-tab-chip on" data-view="summary" onclick="switchYrView(this,'summary')"><i class="ti ti-sparkles" aria-hidden="true"></i>한눈에</div>
           <div class="yr-tab-chip" data-view="habit" onclick="switchYrView(this,'habit')"><i class="ti ti-chart-donut" aria-hidden="true"></i>습관</div>
-          <div class="yr-tab-chip" data-view="content" onclick="switchYrView(this,'content')"><i class="ti ti-stack-2" aria-hidden="true"></i>콘텐츠</div>
           <div class="yr-tab-chip" data-view="rhythm" onclick="switchYrView(this,'rhythm')"><i class="ti ti-rainbow" aria-hidden="true"></i>리듬</div>
           <div class="yr-tab-chip" data-view="sleep" onclick="switchYrView(this,'sleep')"><i class="ti ti-moon-stars" aria-hidden="true"></i>수면</div>
+          <div class="yr-tab-chip" data-view="content" onclick="switchYrView(this,'content')"><i class="ti ti-stack-2" aria-hidden="true"></i>콘텐츠</div>
+          <div class="yr-tab-chip" data-view="note" onclick="switchYrView(this,'note')"><i class="ti ti-notes" aria-hidden="true"></i>기록</div>
           <div class="yr-tab-chip" data-view="body" onclick="switchYrView(this,'body')"><i class="ti ti-plant-2" aria-hidden="true"></i>몸 · 식사</div>
         </div>
 
-        <!-- 전체요약 -->
+        <!-- 한눈에 -->
         <div class="yr-view on" id="view-summary">
           <div id="yr-summary-body"></div>
         </div>
@@ -2065,8 +2006,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
             <div id="yr-content-gallery"></div>
             <div id="yr-content-monthgrid"></div>
           </div>
-          <div id="yr-content-time-compare"></div>
-          <div class="bento-item bento-full" id="yr-content-cumul"></div>
+          <div id="yr-content-time"></div>
         </div>
 
         <!-- 리듬 -->
@@ -2074,11 +2014,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
           <div class="tab-intro">
             <div class="tab-intro-kicker">RHYTHM & BALANCE</div>
             <div class="tab-intro-title">나의 <b>시간표</b>는<br>어떻게 변화하고 있을까요?</div>
-          </div>
-
-          <div class="bento-item bento-full">
-            <div class="bento-lbl">표준 하루 밸런스 (누적 평균 분배량)</div>
-            <div id="yr-rhythm-standard-day"></div>
           </div>
 
           <div class="bento-item bento-full">
@@ -2102,10 +2037,19 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
             <div class="tab-intro-title">더 나은 내일을 위한<br><b>수면의 질</b> 변화</div>
           </div>
           <div id="yr-sleep-summary"></div>
-          <div id="yr-sleep-quarter-time"></div>
+          <div id="yr-sleep-strip"></div>
           <div class="bento-item bento-full" id="yr-sleep-distribution"></div>
-          <div id="yr-sleep-condition-flow"></div>
           <div id="yr-sleep-condition-trace"></div>
+        </div>
+
+        <!-- 기록 (2026-12 신설) — 메모·하루한줄·키워드 -->
+        <div class="yr-view" id="view-note">
+          <div class="tab-intro">
+            <div class="tab-intro-kicker">WRITING / <span id="yr-note-year"></span></div>
+            <div class="tab-intro-title" id="yr-note-title"></div>
+          </div>
+          <div id="yr-note-monthly"></div>
+          <div id="yr-note-keywords"></div>
         </div>
 
         <!-- 몸 · 식사 (본앱 웰니스 허브 연동, 2026-12-07) -->
@@ -2200,6 +2144,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   </div>
 </div>
 
-<script src="tablet.js?v=1796602532"></script>
+<script src="tablet.js?v=1796714381"></script>
 </body>
 </html>
