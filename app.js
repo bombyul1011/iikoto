@@ -4747,7 +4747,17 @@ function pushDelPendingAwareUpTask(upTasks,pendingKey,delType,dk,upFn){
     upTasks.push(upFn().then(ok=>{if(ok)S.set(pendingKey,false);}));
   }
 }
-async function syncAll(){
+// 겹침 방지 — 돌고 있는 중에 또 불리면 기다렸다가 끝난 뒤 한 번만 최신 상태로 다시 돌림(요청 병합, 결과 공유 아님)
+let _syncAllRun=null,_syncAllAgain=false;
+function syncAll(){
+  if(_syncAllRun){_syncAllAgain=true;return _syncAllRun;}
+  _syncAllRun=(async()=>{
+    try{do{_syncAllAgain=false;await _syncAllOnce();}while(_syncAllAgain);}
+    finally{_syncAllRun=null;}
+  })();
+  return _syncAllRun;
+}
+async function _syncAllOnce(){
   if(!navigator.onLine)return;
   if(window._restoring)return; // 복구 중엔 sync 차단
   const dk=dateKey(currentDate),mk=monthKey(currentDate),now=new Date(),wk=weekKey(now);
@@ -4799,11 +4809,16 @@ async function syncAll(){
     ...Array.from({length:5},(_, i)=>i+1).map(i=>syncContentsDown(monthKey(new Date(now.getFullYear(),now.getMonth()-i,1)))),
     syncQuotesDownAll(),
     ...weekOnelines,
-    ...weekRblockDks.map(rdk=>syncRhythmBlocksDown(rdk))
+    ...weekRblockDks.map(rdk=>syncRhythmBlocksDown(rdk)),
+    // 웰니스 작은 표 3종(신체·식재료·메뉴 보관함) — 예전엔 앱 시작·웰니스 열 때만 받아서 다른 기기 변경이 늦게 보였음
+    syncRowsDown('body'),syncRowsDown('pantry'),syncRowsDown('menulib'),
+    syncMealsDown(dateKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()+1))) // 웰니스 '내일 메뉴'용
   ]);
   loadDaily();
   refreshIfTabOpen('v-weekly',loadWeekly);
   refreshIfTabOpen('v-monthly',loadMonthly);
+  // 웰니스가 열려 있으면 지금 보는 탭을 다시 그림(입력 중·끌기 중이면 건너뜀 — _wlOnDown 안에서 확인)
+  if(document.getElementById('wellness-ov').classList.contains('on'))_wlOnDown(_wlTab);
   if(_rhythmTrackEl&&document.body.contains(_rhythmTrackEl))refreshRhythmTrack();
   // 홈이 열려 있으면 동기화로 받아온 최신 데이터(기상·식사·리듬·할 일 등)와 시간대로 홈을 다시 그림 — 시간대(아침/오후/저녁/새벽) 공통
   refreshHomeIfOpen();
@@ -4811,11 +4826,21 @@ async function syncAll(){
   syncAppleCalendar({silent:true});
 }
 window.addEventListener('online',()=>syncAll());
-document.addEventListener('visibilitychange',()=>{
+// 돌아왔을 때 받아오기 — 폰은 앱 복귀(visibilitychange), PC는 창을 클릭·전환(focus)할 때.
+// PC 창은 다른 기기를 쓰는 동안에도 '보이는 상태'라 visibilitychange가 안 걸려서 focus를 함께 씀.
+// 둘이 동시에 오거나 주기 타이머와 겹쳐도 15초 안에는 한 번만 돌림(syncAll 자체도 겹침 방지가 있음).
+let _lastReturnSync=0;
+function syncOnReturn(){
   if(document.hidden)return;
-  refreshHomeIfOpen(); // 앱으로 돌아온 즉시 로컬 데이터 기준으로 시계·시간대부터 맞춤(오프라인이어도 동작)
-  if(navigator.onLine)setTimeout(syncAll,300);
-});
+  refreshHomeIfOpen(); // 돌아온 즉시 로컬 데이터 기준으로 시계·시간대부터 맞춤(오프라인이어도 동작)
+  if(!navigator.onLine||Date.now()-_lastReturnSync<15000)return;
+  _lastReturnSync=Date.now();
+  setTimeout(syncAll,300);
+}
+document.addEventListener('visibilitychange',syncOnReturn);
+window.addEventListener('focus',syncOnReturn);
+// 두 기기를 다 켜 둔 채 클릭 없이 볼 때를 위해, 화면이 보이는 동안만 3분마다 한 번 더 받아옴
+setInterval(()=>{if(!document.hidden&&Date.now()-_lastReturnSync>=180000)syncOnReturn();},60000);
 // ── 남은 업로드 대기 전부 재시도(감사 P1-4, 5단계 5-2) ──
 // 예전엔 syncAll이 '지금 보고 있는 날짜·달·주'의 대기만 다시 올려서, 다른 날짜에서 실패한 수정(예: 어제 오프라인으로 고친 할일,
 // 감상 진행률 로그)은 그 날짜를 다시 열기 전까지 영영 안 올라갔음. 기기에 남은 대기 표시를 전부 훑어 날짜와 상관없이 다시 올림.
@@ -11855,7 +11880,7 @@ function closeModal(id,e){if(!e||e.target===document.getElementById(id)){documen
 const ROW_STORES={
   menulib:{table:'menu_library',key:'name',ls:'menu_library',order:'updated_at.desc',cols:['status','recipe','use_count','last_used'],
     def:{status:'wish',recipe:'',use_count:0,last_used:''},
-    onDown(){const p=document.getElementById('meal-library-panel');if(p&&p.style.display!=='none')renderMealLibrary();}},
+    onDown(){const p=document.getElementById('meal-library-panel');if(p&&p.style.display!=='none'&&!(document.activeElement&&p.contains(document.activeElement)))renderMealLibrary();}},
   body:{table:'body_records',key:'date_key',ls:'wl_body',order:'date_key.asc',cols:['weight','fat_pct','fat_kg','muscle','waist','memo'],def:{},onDown(){_wlOnDown('body');}},
   pantry:{table:'pantry_items',key:'cid',ls:'wl_pantry',order:'created_at.asc',cols:['name','qty','zone','status','last_used','last_bought','prio','sort'],def:{},onDown(){_wlOnDown('pantry');}}
 };
