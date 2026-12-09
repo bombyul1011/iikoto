@@ -4811,14 +4811,13 @@ async function _syncAllOnce(){
     ...weekOnelines,
     ...weekRblockDks.map(rdk=>syncRhythmBlocksDown(rdk)),
     // 웰니스 작은 표 3종(신체·식재료·메뉴 보관함) — 예전엔 앱 시작·웰니스 열 때만 받아서 다른 기기 변경이 늦게 보였음
-    syncRowsDown('body'),syncRowsDown('pantry'),syncRowsDown('menulib'),
-    syncMealsDown(dateKey(new Date(now.getFullYear(),now.getMonth(),now.getDate()+1))) // 웰니스 '내일 메뉴'용
+    syncRowsDown('body'),syncRowsDown('pantry'),syncRowsDown('menulib')
   ]);
   loadDaily();
   refreshIfTabOpen('v-weekly',loadWeekly);
   refreshIfTabOpen('v-monthly',loadMonthly);
   // 웰니스가 열려 있으면 지금 보는 탭을 다시 그림(입력 중·끌기 중이면 건너뜀 — _wlOnDown 안에서 확인)
-  if(document.getElementById('wellness-ov').classList.contains('on'))_wlOnDown(_wlTab);
+  if(document.getElementById('wellness-ov').classList.contains('on')){_wlOnDown(_wlTab);_wlSync7();}
   if(_rhythmTrackEl&&document.body.contains(_rhythmTrackEl))refreshRhythmTrack();
   // 홈이 열려 있으면 동기화로 받아온 최신 데이터(기상·식사·리듬·할 일 등)와 시간대로 홈을 다시 그림 — 시간대(아침/오후/저녁/새벽) 공통
   refreshHomeIfOpen();
@@ -12959,7 +12958,15 @@ function openWellness(tab){
   document.getElementById('wellness-ov').classList.add('on');
   _wlFormDk=null;
   wlTab(tab||'week');
-  syncRowsDown('body');syncRowsDown('pantry');_wlLoadGoal();
+  syncRowsDown('body');syncRowsDown('pantry');_wlLoadGoal();_wlSync7();
+}
+// 이번 주 탭의 '최근 7일 표'·내일 메뉴용 — 그 기간의 수면·식사·리듬을 한 번에 묶어 받아 기기마다 같은 표가 나오게
+// (예전엔 기기에 남아 있는 사본으로만 그려서 PC·폰 표가 서로 달랐음). 업로드 대기 중인 날짜는 덮지 않음.
+async function _wlSync7(){
+  if(!navigator.onLine)return;
+  const dks=_wl7Days(),t=new Date(),tm=dateKey(new Date(t.getFullYear(),t.getMonth(),t.getDate()+1));
+  await Promise.all([syncSleepDownMany(dks),syncMealsDownMany([...dks,tm]),syncRhythmBlocksDownMany(dks)]);
+  if(document.getElementById('wellness-ov').classList.contains('on'))_wlOnDown(_wlTab);
 }
 // 고정 위치 칩 팝업은 화면을 굴리면 닫음
 document.getElementById('wellness-ov').addEventListener('scroll',()=>{if(document.getElementById('meal-flag-pop'))closeMealFlagPop();},{passive:true});
