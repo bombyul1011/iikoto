@@ -13046,8 +13046,11 @@ function makeWellnessRemind(){
 // 이번 주 탭 — 오늘·내일 메뉴(내일은 채워져 있으면 접어 두는 한 줄) · 측정 안내 · 최근 7일 표 · 먼저 먹을 재료와 장보기
 let _wlTmrOpen=false;
 function wlTmrToggle(){_wlTmrOpen=!_wlTmrOpen;renderWlWeek();}
+// 메뉴가 적힌 끼니만 보여줌(빈 끼니 줄은 아예 안 띄움). 하나도 없으면 한 줄 안내
 function _wlMenuRows(m){
-  return MEAL_KEYS.map(k=>`<div class="wl-ml"><em>${MEAL_LABELS[k]}</em><span${m[k]?'':' class="empty"'}>${m[k]?escapeHtml(m[k]):'—'}${m[k]&&m[k+'_time']?`<span class="wl-t">${m[k+'_time']}</span>`:''}${m[k]?_wlMealTags(m,k):''}</span></div>`).join('');
+  const ks=MEAL_KEYS.filter(k=>m[k]);
+  if(!ks.length)return '<div class="wl-ml"><em></em><span class="empty">아직 적힌 메뉴가 없어요</span></div>';
+  return ks.map(k=>`<div class="wl-ml"><em>${MEAL_LABELS[k]}</em><span>${escapeHtml(m[k])}${m[k+'_time']?`<span class="wl-t">${m[k+'_time']}</span>`:''}${_wlMealTags(m,k)}</span></div>`).join('');
 }
 function _wl7Days(){
   const t=new Date();
