@@ -11876,13 +11876,13 @@ function closeModal(id,e){if(!e||e.target===document.getElementById(id)){documen
 // ── 행 단위 작은 표 공용 저장(메뉴 보관함·몸 측정·식재료) ──
 // 로컬 사본(배열) + "바뀐 칸만" 올리는 대기열(<ls>_pending: 키→칸 목록) + 삭제 대기열(<ls>_del).
 // 바뀐 칸만 올려서 다른 기기가 고친 다른 칸을 덮어쓰지 않음. 대기열이 남으면 2분 재시도 타이머가 다시 올림.
-// def: 서버 null을 로컬에 둘 기본값(없으면 null). onDown: 내려받은 뒤 화면 갱신.
+// def: 서버 null을 로컬에 둘 기본값(없으면 null). req: 새 행을 처음 넣을 때 꼭 있어야 하는 칸(서버 NOT NULL). onDown: 내려받은 뒤 화면 갱신.
 const ROW_STORES={
-  menulib:{table:'menu_library',key:'name',ls:'menu_library',order:'updated_at.desc',cols:['status','recipe','use_count','last_used'],
+  menulib:{table:'menu_library',key:'name',ls:'menu_library',order:'updated_at.desc',cols:['status','recipe','use_count','last_used'],req:['status','use_count'],
     def:{status:'wish',recipe:'',use_count:0,last_used:''},
     onDown(){const p=document.getElementById('meal-library-panel');if(p&&p.style.display!=='none'&&!(document.activeElement&&p.contains(document.activeElement)))renderMealLibrary();}},
   body:{table:'body_records',key:'date_key',ls:'wl_body',order:'date_key.asc',cols:['weight','fat_pct','fat_kg','muscle','waist','memo'],def:{},onDown(){_wlOnDown('body');}},
-  pantry:{table:'pantry_items',key:'cid',ls:'wl_pantry',order:'created_at.asc',cols:['name','qty','zone','status','last_used','last_bought','prio','sort'],def:{},onDown(){_wlOnDown('pantry');}}
+  pantry:{table:'pantry_items',key:'cid',ls:'wl_pantry',order:'created_at.asc',cols:['name','qty','zone','status','last_used','last_bought','prio','sort'],def:{},req:['name','zone','status'],onDown(){_wlOnDown('pantry');}}
 };
 function rowGet(n){return S.get(ROW_STORES[n].ls)||[];}
 function rowFind(n,id){const k=ROW_STORES[n].key;return rowGet(n).find(x=>x[k]===id);}
@@ -11914,6 +11914,14 @@ function rowDel(n,id){
   S.set(st.ls+'_del',[...new Set([..._rowDels(n),id])]);
   syncRowsUp(n);
 }
+// 바뀐 칸만 고치고 고쳐진 행을 돌려받음 — 빈 배열이면 서버에 그 행이 아직 없다는 뜻, null이면 실패
+async function _supaPatchRows(path,body){
+  try{
+    const res=await _fetchWithTimeout(SUPA_URL+'/rest/v1/'+path,{method:'PATCH',headers:supaHeaders({'Content-Type':'application/json','Prefer':'return=representation'}),body:JSON.stringify(body)},20000);
+    if(!res.ok){console.warn('supa patch err:',path,await res.text());return null;}
+    return await res.json();
+  }catch(e){return null;}
+}
 const _rowSyncing={},_rowAgain={};
 async function syncRowsUp(n){
   if(!navigator.onLine)return;
@@ -11929,9 +11937,17 @@ async function syncRowsUp(n){
     for(const id of Object.keys(pend)){
       const r=rowFind(n,id);
       if(!r){const c=_rowPend(n);delete c[id];S.set(st.ls+'_pending',c);continue;}
-      const fields=[...pend[id]],row={[st.key]:id,updated_at:new Date().toISOString()};
+      const fields=[...pend[id]],row={updated_at:new Date().toISOString()};
       fields.forEach(c=>{const v=r[c];row[c]=v==null||v===''?null:v;});
-      if(!await supaUpsert(st.table,st.key,[row]))continue;
+      // 이미 서버에 있는 행이면 바뀐 칸만 고침(PATCH). upsert는 내부적으로 '새로 넣기'부터 검사해서,
+      // 필수 칸(식재료 이름 등)이 빠진 일부 칸 수정이 통째로 거절되던 문제가 있었음(순서·먼저 먹기·소진이 다른 기기에 안 감).
+      // 서버에 아직 없는 새 행일 때만 필수 칸을 채워 새로 넣음.
+      const upd=await _supaPatchRows(`${st.table}?${st.key}=eq.${encodeURIComponent(id)}`,row);
+      if(upd===null)continue;
+      if(!upd.length){
+        const full={[st.key]:id,...row};(st.req||[]).forEach(c=>{if(full[c]==null&&r[c]!=null&&r[c]!=='')full[c]=r[c];});
+        if(!await supaUpsert(st.table,st.key,[full]))continue;
+      }
       // 올리는 사이에 같은 칸을 또 고쳤으면 그 칸의 대기 표시는 유지
       const cur=_rowPend(n),now=rowFind(n,id);
       cur[id]=(cur[id]||[]).filter(c=>!(now&&fields.includes(c)&&_rowVal(st,now,c)===_rowVal(st,r,c)));
