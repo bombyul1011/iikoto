@@ -606,13 +606,22 @@ async function scheduleExerciseStatAlert(blockCid){
   const alertAt=new Date(Date.now()+10*60*1000); // 종료 10분 후
   scheduleAlertAt('exercise_stat',blockCid,alertAt,title,body);
 }
+// 리듬바 × — 지운 뒤 5초 동안 되돌리기 토스트(실수로 누른 경우 대비). 되돌리면 같은 cid로 같은 자리에 다시 넣음
+// (서버에서 이미 지워졌어도 다음 업로드 때 같은 막대로 다시 만들어짐 — 메모 되돌리기와 같은 방식)
 function deleteRhythmBlock(idx){
-  const blocks=getRhythmBlocks(_rhythmDk);
-  const b=blocks[idx];
-  if(b)addDelPending('rblocks',_rhythmDk,b.cid);
+  const dk=_rhythmDk,blocks=getRhythmBlocks(dk);
+  const b=blocks[idx];if(!b)return;
+  addDelPending('rblocks',dk,b.cid);
   blocks.splice(idx,1);
-  saveRhythmBlocks(_rhythmDk,blocks);
+  saveRhythmBlocks(dk,blocks);
   refreshRhythmTrack();
+  const cat=RHYTHM_CATS[b.cat],what=[cat?cat.label:'막대',b.start&&b.end?b.start+'–'+b.end:b.start].filter(Boolean).join(' ');
+  showUndoAction(`'${escapeHtml(what)}' 막대를 지웠어요`,()=>{
+    removeDelPending('rblocks',dk,b.cid);
+    const cur=getRhythmBlocks(dk);
+    if(!cur.some(x=>x.cid===b.cid)){cur.splice(Math.min(idx,cur.length),0,b);saveRhythmBlocks(dk,cur);}
+    if(_rhythmDk===dk)refreshRhythmTrack();
+  });
 }
 
 // ══════════════════════════════════════════════════════════
@@ -3161,6 +3170,20 @@ function toSortKey(t){
 }
 function genCid(){
   return Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+}
+// 되돌리기 버튼이 있는 토스트 공용 — 한 번에 하나만(새로 띄우면 앞의 되돌리기 기회는 끝남)
+let _undoActTimer=null,_undoActFn=null;
+function showUndoAction(msgHtml,onUndo,ms=5000){
+  let t=document.getElementById('act-undo-toast');
+  if(!t){t=document.createElement('div');t.id='act-undo-toast';t.className='undo-toast';document.body.appendChild(t);}
+  t.innerHTML=`${msgHtml} <span class="undo-btn" onclick="runUndoAction()">되돌리기</span>`;
+  _undoActFn=onUndo;t.classList.add('on');clearTimeout(_undoActTimer);
+  _undoActTimer=setTimeout(()=>{t.classList.remove('on');_undoActFn=null;},ms);
+}
+function runUndoAction(){
+  const f=_undoActFn;_undoActFn=null;clearTimeout(_undoActTimer);
+  const t=document.getElementById('act-undo-toast');if(t)t.classList.remove('on');
+  if(f)f();
 }
 let _toastTimer=null;
 function showToast(msg){
@@ -13193,24 +13216,15 @@ function wlPantryAct(cid,act){
   if(act!=='prio'||!_wlPanOrd)_wlPanSel=null;
   renderWlPantry();
 }
-// 순서 편집 중 × — 확인창 없이 바로 지우고, 4초 동안 되돌리기 토스트(지운 행을 그대로 다시 만듦)
-let _wlUndoTimer=null,_wlUndoRow=null;
+// 순서 편집 중 × — 확인창 없이 바로 지우고, 되돌리기 토스트(지운 행을 그대로 다시 만듦)
 function wlPanQuickDel(cid){
   const x=rowFind('pantry',cid);if(!x)return;
-  _wlUndoRow={...x};rowDel('pantry',cid);renderWlPantry();
-  let t=document.getElementById('wl-undo-toast');
-  if(!t){t=document.createElement('div');t.id='wl-undo-toast';t.className='undo-toast';document.body.appendChild(t);}
-  t.innerHTML=`'${escapeHtml(x.name)}' 지웠어요 <span class="undo-btn" onclick="wlPanUndo()">되돌리기</span>`;
-  t.classList.add('on');clearTimeout(_wlUndoTimer);
-  _wlUndoTimer=setTimeout(()=>{t.classList.remove('on');_wlUndoRow=null;},4000);
-}
-function wlPanUndo(){
-  if(!_wlUndoRow)return;
-  const r=_wlUndoRow,st=ROW_STORES.pantry,p={};st.cols.forEach(c=>{p[c]=r[c];});
-  S.set(st.ls+'_del',_rowDels('pantry').filter(x=>x!==r.cid)); // 아직 못 올린 삭제면 대기열에서 빼고, 이미 지워졌으면 다시 만듦
-  rowPut('pantry',r.cid,p);_wlUndoRow=null;
-  clearTimeout(_wlUndoTimer);const t=document.getElementById('wl-undo-toast');if(t)t.classList.remove('on');
-  renderWlPantry();
+  const r={...x};rowDel('pantry',cid);renderWlPantry();
+  showUndoAction(`'${escapeHtml(x.name)}' 지웠어요`,()=>{
+    const st=ROW_STORES.pantry,p={};st.cols.forEach(c=>{p[c]=r[c];});
+    S.set(st.ls+'_del',_rowDels('pantry').filter(id=>id!==r.cid)); // 아직 못 올린 삭제면 대기열에서 빼고, 이미 지워졌으면 다시 만듦
+    rowPut('pantry',r.cid,p);renderWlPantry();
+  },4000);
 }
 function wlPanOrder(z){_wlPanOrd=_wlPanOrd===z?null:z;_wlPanSel=_wlPanEdit=null;renderWlPantry();}
 // 순서 편집 — 타일을 끌면 손가락을 따라 떠다니고, 빈자리(점선)가 놓일 곳을 보여줌. 놓으면 그 칸 재고 전체의 sort를 0부터 다시 매김
