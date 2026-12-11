@@ -794,7 +794,8 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .day-btn.fut .day-hb span{background:rgba(195,175,168,0.15);}
 .week-strip{margin-bottom:10px;}
 
-.td-strip{padding:6px;display:flex;align-items:center;gap:4px;margin-bottom:8px;}
+.td-strip{padding:6px;display:flex;align-items:center;gap:4px;margin-bottom:8px;border-radius:12px;border:1px solid rgba(255,210,200,.28);background:rgba(255,250,240,.5);} /* 날짜칩(.day-btn)과 같은 미색 */
+#td-sec-meal .card{box-shadow:none;border-radius:20px;} /* 수면카드처럼 그림자 없이 */
 .td-cell{flex:1;min-width:0;text-align:center;padding:5px 2px;border-radius:10px;cursor:pointer;}
 .td-cell .t{display:flex;align-items:center;justify-content:center;gap:3px;font-size:10.5px;color:var(--ts);}
 .td-cell .t i{font-size:12px;}
@@ -1885,7 +1886,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 [data-theme="glass"] .rd-top-inner{background:linear-gradient(rgba(253,251,245,0.78),rgba(253,251,245,0.78));}
 [data-theme="glass"] .wcal-rainbow-inner{background-color:var(--card);}
 /* 작은 면(상단 날짜·탭·요일 버튼) — 약한 흐림 + 윗면 하이라이트 */
-[data-theme="glass"] .date-pill,[data-theme="glass"] .vtab,[data-theme="glass"] .day-btn,[data-theme="glass"] .mh-chip,[data-theme="glass"] .mh-memo-box,[data-theme="glass"] .mh-memo-row{-webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.9),0 2px 8px rgba(150,140,120,0.08);}
+[data-theme="glass"] .date-pill,[data-theme="glass"] .vtab,[data-theme="glass"] .day-btn,[data-theme="glass"] .td-strip,[data-theme="glass"] .mh-chip,[data-theme="glass"] .mh-memo-box,[data-theme="glass"] .mh-memo-row{-webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.9),0 2px 8px rgba(150,140,120,0.08);}
 [data-theme="glass"] .vtab.on{box-shadow:inset 0 1.5px 1px #fff,0 4px 12px rgba(235,180,20,0.12);}
 /* 시트·모달 — 프로스트 유리 */
 [data-theme="glass"] .bsheet{border-radius:28px 28px 0 0;border:1.4px solid rgba(255,255,255,0.85);border-bottom:0;-webkit-backdrop-filter:blur(28px) saturate(170%);backdrop-filter:blur(28px) saturate(170%);box-shadow:inset 0 1.5px 1px #fff,0 -10px 40px rgba(120,110,95,0.14);}
@@ -1895,7 +1896,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 [data-theme="glass"] .bsheet .card,[data-theme="glass"] .modal .card{-webkit-backdrop-filter:none;backdrop-filter:none;}
 /* 투명도 줄이기 설정이면 블러를 끄고 불투명하게 */
 @media (prefers-reduced-transparency:reduce){
-  [data-theme="glass"] .card,[data-theme="glass"] .sleep-card,[data-theme="glass"] .habit-check-box,[data-theme="glass"] .mh-card,[data-theme="glass"] .mh-box,[data-theme="glass"] .dw-page,[data-theme="glass"] .wcal-rainbow-inner,[data-theme="glass"] .home-hcard,[data-theme="glass"] .date-pill,[data-theme="glass"] .vtab,[data-theme="glass"] .day-btn,[data-theme="glass"] .mh-chip,[data-theme="glass"] .mh-memo-box,[data-theme="glass"] .mh-memo-row,[data-theme="glass"] .bsheet,[data-theme="glass"] .modal{-webkit-backdrop-filter:none;backdrop-filter:none;}
+  [data-theme="glass"] .card,[data-theme="glass"] .sleep-card,[data-theme="glass"] .habit-check-box,[data-theme="glass"] .mh-card,[data-theme="glass"] .mh-box,[data-theme="glass"] .dw-page,[data-theme="glass"] .wcal-rainbow-inner,[data-theme="glass"] .home-hcard,[data-theme="glass"] .date-pill,[data-theme="glass"] .vtab,[data-theme="glass"] .day-btn,[data-theme="glass"] .td-strip,[data-theme="glass"] .mh-chip,[data-theme="glass"] .mh-memo-box,[data-theme="glass"] .mh-memo-row,[data-theme="glass"] .bsheet,[data-theme="glass"] .modal{-webkit-backdrop-filter:none;backdrop-filter:none;}
   [data-theme="glass"]{--card:rgba(255,253,248,0.88);--sheet:#f8f5ee;--modal:#f8f5ee;}
 }
 </style>
@@ -1995,7 +1996,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 
     <!-- DAILY -->
     <div class="view on" id="v-daily">
-      <div class="card td-strip" id="td-strip"></div>
+      <div class="td-strip" id="td-strip"></div>
       <div class="slabel-row" id="sleep-label">
         <span class="slabel">수면</span>
         <button class="slabel-search-btn" id="sleep-manual-collapse-btn" onclick="toggleSleepCollapse(event)" aria-label="수면카드 접기" title="접기">
@@ -2128,9 +2129,9 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
         </div>
         <div class="goal-wrap" id="weekly-goal-wrap"></div>
       </div>
-      <div id="weekly-stat-bar"></div>
       <div class="slabel" style="margin-top:20px;">리듬 모아보기</div>
       <div class="card" id="weekly-rhythm-bars"></div>
+      <div id="weekly-stat-bar"></div>
     </div>
 
     <!-- MONTHLY -->
@@ -3102,7 +3103,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261211h"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261211i"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>
