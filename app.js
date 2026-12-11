@@ -5175,6 +5175,7 @@ function applySleepCollapseState(){
   // 펼친 상태: 라벨 노출 + 우측 접기 버튼 노출
   if(label)label.style.display=collapsed?'none':'';
   if(collapseBtn)collapseBtn.style.display=collapsed?'none':'';
+  if(typeof renderTodayStrip==='function')renderTodayStrip();
 }
 function toggleSleepCollapse(e){
   if(e)e.stopPropagation(); // 라벨의 접기 버튼과 collapsed-row 클릭이 겹치지 않도록
@@ -9241,25 +9242,74 @@ function _rhythmRingSvg(dk,dateNum,isToday){
   });
   return '<div class="ring-wrap"><svg viewBox="0 0 34 34" width="34" height="34">'+circles+'</svg><span class="ring-num'+(isToday?' today-num':'')+'">'+dateNum+'</span></div>';
 }
+// 주간탭 날짜칩(2026-12-11 개편) — 기존 리듬 링 칩 그대로 + 아래 해빗 점. 누르면 그날을 선택(아래 카드), '이 날로 가기'로 오늘탭 이동
+let _wkSelDk=null;
+function _wkSelKey(){
+  const mon=getWeeklyMon();const dks=[];for(let i=0;i<7;i++){const d=new Date(mon);d.setDate(mon.getDate()+i);dks.push(dateKey(d));}
+  if(_wkSelDk&&dks.includes(_wkSelDk))return _wkSelDk;
+  const t=dateKey(new Date());
+  if(dks.includes(t))return t;
+  return t<dks[0]?dks[0]:dks[6];
+}
+function _habitOnDate(h,dOrDk){
+  const d=typeof dOrDk==='string'?parseDk(dOrDk):dOrDk;
+  return !!getHabitChecks(weekKey(d))[h.id+'-'+monIdx(d)];
+}
 function buildWeekStrip(){
   const now=new Date();
   const mon=getWeeklyMon();
   const strip=document.getElementById('week-strip');if(!strip)return;
+  const sel=_wkSelKey();const tdk=dateKey(now);
+  const habits=getActiveHabits();
   strip.innerHTML='';
   for(let i=0;i<7;i++){
     const d=new Date(mon);d.setDate(mon.getDate()+i);
     const today=d.toDateString()===now.toDateString();
     const dk=dateKey(d);
-    const el=document.createElement('div');el.className='day-btn'+(today?' today':'');
-    el.innerHTML=_rhythmRingSvg(dk,d.getDate(),today)+`<div class="day-name">${DAYS[d.getDay()]}</div>`;
+    const el=document.createElement('div');el.className='day-btn'+(today?' today':'')+(dk===sel?' sel':'')+(dk>tdk?' fut':'');
+    const dots=habits.map(h=>'<span'+(_habitOnDate(h,d)?' style="background:rgba(var(--pal-'+(h.color||'pink')+'-rgb),0.95)"':'')+'></span>').join('');
+    el.innerHTML=_rhythmRingSvg(dk,d.getDate(),today)+`<div class="day-name">${DAYS[d.getDay()]}</div>`+(habits.length?`<div class="day-hb">${dots}</div>`:'');
     el.addEventListener('click',()=>{
-      currentDate=new Date(d);
-      document.querySelectorAll('.vtab').forEach(t=>t.classList.toggle('on',t.dataset.v==='daily'));
-      document.querySelectorAll('.view').forEach(vw=>vw.classList.toggle('on',vw.id==='v-daily'));
-      updateDateUI();document.querySelector('.scroll').scrollTop=0;
+      const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#wk-day-card'))ae.blur();
+      _wkSelDk=dk;buildWeekStrip();renderDailyOneLineWeek();
     });
     strip.appendChild(el);
   }
+}
+function wkGoDay(dk){
+  currentDate=parseDk(dk);
+  document.querySelectorAll('.vtab').forEach(t=>t.classList.toggle('on',t.dataset.v==='daily'));
+  document.querySelectorAll('.view').forEach(vw=>vw.classList.toggle('on',vw.id==='v-daily'));
+  updateDateUI();document.querySelector('.scroll').scrollTop=0;
+}
+// 선택한 날의 해빗 특징 한 줄 — 여러 개면 우선순위: 전부 달성 > 오랜만에 다시 > 3일+ 연속 > 이번 주 N번째 > 오래 쉬는 중 > 단순 달성
+function _habitDayMsg(dk){
+  const habits=getActiveHabits();if(!habits.length)return '';
+  const d0=parseDk(dk);
+  if(dk>dateKey(new Date()))return '';
+  const nm=h=>`<b style="color:${getHabitColorText(h.color)}">${escapeHtml(h.name)}</b>`;
+  const back=(n)=>{const d=new Date(d0);d.setDate(d0.getDate()-n);return d;};
+  const done=habits.filter(h=>_habitOnDate(h,d0));
+  if(done.length===habits.length&&habits.length>1)return '오늘 해빗 모두 달성했어요'.replace('오늘',dk===dateKey(new Date())?'오늘':'이날');
+  const info=habits.map(h=>{
+    const on=_habitOnDate(h,d0);
+    let streak=0;if(on){while(streak<60&&_habitOnDate(h,back(streak)))streak++;}
+    let gap=null;for(let n=1;n<=60;n++){if(_habitOnDate(h,back(n))){gap=n;break;}} // 그 전 마지막 체크까지 며칠
+    let wcnt=0;if(on){for(let n=0;n<=monIdx(d0);n++)if(_habitOnDate(h,back(n)))wcnt++;}
+    return {h,on,streak,gap,wcnt};
+  });
+  const pick=(arr,k)=>arr.sort((a,b)=>b[k]-a[k])[0];
+  let c=info.filter(x=>x.on&&x.gap&&x.gap>=7);
+  if(c.length){const x=pick(c,'gap');return `${nm(x.h)} · ${x.gap}일 만에 다시 했어요`;}
+  c=info.filter(x=>x.on&&x.streak>=3);
+  if(c.length){const x=pick(c,'streak');return `${nm(x.h)} · ${x.streak}일 연속 달성 중이에요`;}
+  c=info.filter(x=>x.on&&x.wcnt>=2);
+  if(c.length){const x=pick(c,'wcnt');return `${nm(x.h)} · 이번 주 ${x.wcnt}번째예요`;}
+  c=info.filter(x=>!x.on&&(x.gap===null||x.gap>=7));
+  if(c.length&&!done.length){const x=c.sort((a,b)=>(b.gap===null?99:b.gap)-(a.gap===null?99:a.gap))[0];
+    const g=x.gap;return `${nm(x.h)} · ${g===null?'한동안':g>=14?Math.floor(g/7)+'주째':'일주일째'} 쉬고 있어요`;}
+  if(done.length)return `${nm(done[0].h)} 달성`+(done.length>1?` 외 ${done.length-1}개`:'');
+  return '쉬어간 날이에요';
 }
 
 // ══════════════════════════════════════════════════════════
@@ -11266,41 +11316,39 @@ function saveDailyOneLine(dk,text){
   gpendUpAndClear(S.key('oneline',dk));
 }
 function renderDailyOneLineWeek(){
-  const el=document.getElementById('daily-oneline-list');if(!el)return;
+  const el=document.getElementById('wk-day-card');if(!el)return;
   const now=new Date();
-  const mon=getWeeklyMon();
-  el.innerHTML='';
-  for(let i=0;i<7;i++){
-    const d=new Date(mon);d.setDate(mon.getDate()+i);
-    const dk=dateKey(d);
-    const isToday=d.toDateString()===now.toDateString();
-    const row=document.createElement('div');
-    row.className='oneline-row'+(isToday?' oneline-today':'');
-    const dayWrap=document.createElement('div');dayWrap.className='oneline-day-wrap';
-    const dayEl=document.createElement('span');dayEl.className='oneline-day';
-    dayEl.textContent=DAYS[d.getDay()];
-    dayWrap.appendChild(dayEl);
-    const divider=document.createElement('div');divider.className='oneline-divider';
+  const dk=_wkSelKey();const d=parseDk(dk);
+  const isToday=dk===dateKey(now);
+  const text=getDailyOneLine(dk);
+  const msg=_habitDayMsg(dk);
+  el.innerHTML=`<div class="wkd-hd"><span>${d.getMonth()+1}월 ${d.getDate()}일 (${DAYS[d.getDay()]})</span><span class="wkd-go">이 날로 가기 →</span></div><div class="wkd-ol"></div>`+(msg?`<div class="wkd-hb">${msg}</div>`:'');
+  el.querySelector('.wkd-go').addEventListener('click',()=>wkGoDay(dk));
+  const row=el.querySelector('.wkd-ol');
+  const edit=()=>{
+    row.innerHTML='';
     const inp=document.createElement('input');
-    inp.type='text';inp.className='oneline-inp';
-    inp.value=getDailyOneLine(dk);
-    inp.placeholder=isToday?'오늘 하루 한 줄...':'';
-    inp.autocomplete='off';
-    inp.addEventListener('blur',()=>saveDailyOneLine(dk,inp.value.trim()));
-    inp.addEventListener('compositionend',()=>{}); // 한글 IME 안전
+    inp.type='text';inp.value=getDailyOneLine(dk);inp.autocomplete='off';
+    inp.placeholder=isToday?'오늘 하루 한 줄...':'이날의 한 줄...';
+    inp.addEventListener('blur',()=>{saveDailyOneLine(dk,inp.value.trim());setTimeout(()=>{if(!row.isConnected)return;const ae=document.activeElement;if(ae&&row.parentNode.contains(ae))return;if(!row.parentNode.querySelector('.od-box'))renderDailyOneLineWeek();},150);});
     inp.addEventListener('keydown',e=>{if(e.key==='Enter')inp.blur();});
-    row.appendChild(dayWrap);row.appendChild(divider);row.appendChild(inp);
-    // 하루한줄 초안(2026-12-01) — 21시 이후, 오늘 칸이 비어 있을 때만 '초안' 버튼
+    row.appendChild(inp);
+    // 하루한줄 초안 — 21시 이후, 오늘 칸이 비어 있을 때만
     if(isToday&&now.getHours()>=21&&!inp.value&&getClaudeKey()){
       const btn=document.createElement('span');
       btn.className='od-btn';
       btn.innerHTML='<i class="ti ti-sparkles" aria-hidden="true"></i>초안';
+      btn.addEventListener('mousedown',e=>e.preventDefault());
       btn.addEventListener('click',()=>openOnelineDrafts(dk,row,inp,btn));
       inp.addEventListener('input',()=>{btn.style.display=inp.value?'none':'';});
       row.appendChild(btn);
     }
-    el.appendChild(row);
-  }
+    return inp;
+  };
+  if(text){
+    row.innerHTML=`<span class="hl">${escapeHtml(text)}</span>`;
+    row.addEventListener('click',()=>{const inp=edit();inp.focus();const n=inp.value.length;try{inp.setSelectionRange(n,n);}catch(e){}},{once:true});
+  }else edit();
 }
 // ── 하루한줄 초안 (2026-12-01) ──
 // 그날 기록(식사·리듬·메모·끝낸 할 일·일정·컨디션)과 최근 하루한줄 말투를 보고 AI가 초안 3개를 제안.
@@ -11462,6 +11510,7 @@ function renderTodayMeal(){
     html+=`<div class="cal-detail-row"><span class="cal-detail-time${m[k+'_shoot']?' shoot':''}${m[k+'_out']?' out':''}">${m[k+'_out']?'외식':MEAL_LABELS[k]}</span><span class="cal-detail-text" style="flex:1;">${escapeHtml(m[k])}${memoHtml}</span>${timeHtml}</div>`;
   });
   el.innerHTML=html||'<div style="font-size:var(--dow-label-size);color:var(--tm);text-align:center;padding:8px 0;">주간 메뉴판에서 적어보세요</div>';
+  renderTodayStrip();
 }
 function recordMealTime(dk,k){
   const now=new Date();
@@ -11517,10 +11566,43 @@ function renderDailyHabitCheck(){
     });
     el.appendChild(col);
   });
+  renderTodayStrip();
+}
+
+// ── 오늘탭 상태 한 줄(2026-12-11 시험) — 수면·다음 끼니·해빗 세 칸. 칸을 누르면 바로 아래 해당 카드가 펼쳐지고, 다시 누르면 접힘 ──
+let _tdOpen=null;
+const TD_CELLS={sleep:{icon:'ti-moon-stars',pal:'lavender'},meal:{icon:'ti-tools-kitchen-3',pal:'orange'},habit:{icon:'ti-circle-check',pal:'mint'}};
+function tdToggle(k){_tdOpen=_tdOpen===k?null:k;if(k==='sleep'&&_tdOpen)_sleepCollapseOverride=false;applySleepCollapseState();}
+function _tdApplySections(){
+  const lab=document.getElementById('sleep-label'),card=document.getElementById('sleep-card');
+  if(lab)lab.style.display='none'; // 수면 라벨·접기 버튼은 상태 줄이 대신함
+  if(card)card.style.display=_tdOpen==='sleep'?'':'none';
+  const m=document.getElementById('td-sec-meal'),h=document.getElementById('td-sec-habit');
+  if(m)m.style.display=_tdOpen==='meal'?'':'none';
+  if(h)h.style.display=_tdOpen==='habit'?'':'none';
+}
+function renderTodayStrip(){
+  const el=document.getElementById('td-strip');if(!el)return;
+  const dk=dateKey(currentDate);
+  const sl=getSleep(dk);
+  let sv='—',su='';
+  if(sl.sleep&&sl.wake){const mm=sleepDurMin({sleep:sl.sleep,wake:sl.wake});if(mm>0){sv=(Math.round(mm/6)/10).toFixed(1);su='h';}}
+  const meals=getMeals(dk);
+  const ks=MEAL_KEYS.filter(k=>meals[k]);
+  const nk=ks.find(k=>!meals[k+'_time'])||null;
+  const ml=nk?(meals[nk+'_out']?'외식':MEAL_LABELS[nk]):'식사';
+  const mv=nk?escapeHtml(meals[nk]):(ks.length?'다 먹었어요':'—');
+  const habits=getActiveHabits();
+  const checks=getHabitChecks(weekKey(currentDate)),dow=monIdx(currentDate);
+  const hd=habits.filter(h=>checks[h.id+'-'+dow]).length;
+  const cell=(k,lab,val)=>{const c=TD_CELLS[k];const on=_tdOpen===k;
+    return `<div class="td-cell" onclick="tdToggle('${k}')" style="${on?`background:rgba(var(--pal-${c.pal}-rgb),0.18);`:''}"><div class="t"><i class="ti ${c.icon}" style="color:var(--pal-${c.pal}-text)" aria-hidden="true"></i>${lab}</div><div class="v">${val}</div></div>`;};
+  el.innerHTML=cell('sleep','수면',`${sv}<small>${su}</small>`)+'<span class="td-sep"></span>'+cell('meal',ml,mv)+'<span class="td-sep"></span>'+cell('habit','해빗',habits.length?`${hd}<small>/${habits.length}</small>`:'—');
+  _tdApplySections();
 }
 // ── 오늘탭 전체 로드 진입점 + 주간탭용 리듬바 계산 ──
 function loadDaily(){
-  _sleepCollapseOverride=null; // 오늘탭 재진입(다시 누르기 포함) 시 사용자가 펼쳐뒀던 상태를 초기화 — 시간대 기준 자동판단으로 되돌아감
+  _tdOpen=null;_sleepCollapseOverride=null; // 오늘탭 재진입(다시 누르기 포함) 시 사용자가 펼쳐뒀던 상태를 초기화 — 시간대 기준 자동판단으로 되돌아감
   _todayBannerMode=null; // 오늘탭 재진입(다시 누르기 포함) 시 일정/시간표 수동전환 기록도 초기화 — 자동판단으로 되돌아감
   loadSleep();renderTodos();renderMemos();renderTodayMeal();renderDailyHabitCheck();
   const dk=dateKey(currentDate);
@@ -11704,38 +11786,11 @@ function loadWeekly(){
   renderWeeklyHabitBox();
   syncWeeklyViewData(); // 이번 주가 아닐 때만 동작
 }
+// 주간 해빗 박스는 날짜칩 해빗 점 + 날짜 카드 문구로 대체(2026-12-11) — 기존 호출부 호환용으로 이름 유지
 function renderWeeklyHabitBox(){
-  const el=document.getElementById('weekly-habit-box');if(!el)return;
-  const hl=document.getElementById('weekly-habit-label');
-  if(hl){const o=weeklyWeekOffset();hl.textContent=o===0?'이번주 해빗':o===-1?'지난주 해빗':o===1?'다음주 해빗':'해빗';}
-  const habits=getActiveHabits();
-  if(!habits.length){el.innerHTML='<div style="font-size:var(--dow-label-size);color:var(--tm);text-align:center;padding:8px 0;">습관을 추가해보세요</div>';return;}
-  const now=new Date();
-  const wk=weekKey(getWeeklyBase());
-  const mon=getWeeklyMon();
-  const todayDow=weeklyWeekOffset()===0?monIdx(now):-1; // 다른 주에는 "오늘" 강조 없음
-  const checks=getHabitChecks(wk);
-  let html='<div class="hw-daylabels">'+DAYS_MON.map(d=>'<span>'+d+'</span>').join('')+'</div>';
-  habits.forEach(function(h){
-    const rgbaBg=getHabitColorSoft(h.color);
-    const rgbaBorder=getHabitColorBorder(h.color);
-    const rgbaText=getHabitColorText(h.color);
-    let cnt=0,offCnt=0,dotsHtml='';
-    for(let d=0;d<7;d++){
-      const dDate=new Date(mon);dDate.setDate(mon.getDate()+d);
-      const dDk=dateKey(dDate);
-      const isVac=isVacationDate(dDk);
-      const on=!!checks[h.id+'-'+d]; // 오프 날도 체크 기록이 있으면 색은 보여줌(월간 히트맵과 동일) — 단 흐리게 표시하고 카운트·분모에서는 제외
-      if(isVac)offCnt++;else if(on)cnt++;
-      const isToday=d===todayDow;
-      const borderColor=on?rgbaBorder:'rgba(var(--divider-rgb),0.5)';
-      const borderWidth=isToday?'2px':'1.3px';
-      const bg=on?rgbaBg:'none';
-      dotsHtml+='<div class="hw-dot-wrap"'+(isVac?' style="opacity:0.4;"':'')+'><div class="hw-dot" style="background:'+bg+';border-color:'+borderColor+';border-width:'+borderWidth+';"></div></div>';
-    }
-    html+='<div class="hw-row"><div class="hw-name"><span class="hw-name-dot" style="background:'+rgbaBg+';"></span>'+escapeHtml(h.name)+'</div><div class="hw-dots">'+dotsHtml+'</div><div class="hw-streak">'+(offCnt>=7?'–':cnt+'/'+(7-offCnt))+'</div></div>';
-  });
-  el.innerHTML=html;
+  if(!document.getElementById('week-strip'))return;
+  const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#wk-day-card'))return;
+  buildWeekStrip();renderDailyOneLineWeek();
 }
 // ── 애플 캘린더 → iikoto 동기화 ──
 // 애플 캘린더(iCloud 공개 링크 3개)가 원본이고 iikoto는 한 방향으로 따라간다(애플 쪽은 절대 안 건드림).
@@ -12756,7 +12811,7 @@ function openTimeModalForHabitGoal(){
 // 설정탭은 보통 다른 탭 위에 오버레이로 뜨므로, 닫은 뒤 뒤 화면이 바로 최신 상태를 보여주게 함.
 function refreshHabitUIEverywhere(){
   if(document.getElementById('daily-habit-box'))renderDailyHabitCheck();
-  if(document.getElementById('weekly-habit-box'))renderWeeklyHabitBox();
+  if(document.getElementById('week-strip'))renderWeeklyHabitBox();
   if(document.getElementById('habit-monthly'))renderHabitMonthly();
 }
 function closeSettings(){document.getElementById('settings-ov').classList.remove('on');}

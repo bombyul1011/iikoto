@@ -787,6 +787,32 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .ring-wrap{position:relative;width:34px;height:34px;}
 .ring-num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:calc(var(--dow-label-size) + 1px);color:var(--tp);}
 .ring-num.today-num{color:rgba(180,90,90,0.90);font-weight:500;}
+.day-btn.sel{background:rgba(255,236,170,.35);border:1.5px solid rgba(235,180,20,0.55);}
+.day-btn.fut{opacity:.6;}
+.day-btn{padding-bottom:6px;}
+.day-hb{display:flex;gap:3px;margin-top:3px;}
+.day-hb span{width:6px;height:6px;border-radius:50%;background:rgba(195,175,168,0.3);}
+.day-btn.fut .day-hb span{background:rgba(195,175,168,0.15);}
+.week-strip{margin-bottom:10px;}
+
+.td-strip{padding:6px;display:flex;align-items:center;gap:4px;margin-bottom:8px;}
+.td-cell{flex:1;min-width:0;text-align:center;padding:5px 2px;border-radius:10px;cursor:pointer;}
+.td-cell .t{display:flex;align-items:center;justify-content:center;gap:3px;font-size:10.5px;color:var(--ts);}
+.td-cell .t i{font-size:12px;}
+.td-cell .v{font-size:15px;font-weight:500;color:var(--tp);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.td-cell .v small{font-size:11px;color:var(--ts);font-weight:400;}
+.td-sep{width:1px;align-self:stretch;background:rgba(195,175,168,0.3);}
+.td-sec{margin-bottom:6px;}
+.wk-day-card{padding:12px 14px;margin-bottom:14px;}
+.wkd-hd{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ts);margin-bottom:6px;}
+.wkd-go{color:rgba(170,125,0,0.95);cursor:pointer;}
+.wkd-ol{font-size:14.5px;color:var(--tp);line-height:1.7;cursor:text;display:flex;align-items:center;gap:6px;}
+.wkd-ol .hl{background:linear-gradient(transparent 55%,rgba(255,215,90,0.55) 55%,rgba(255,215,90,0.55) 92%,transparent 92%);padding:0 3px;-webkit-box-decoration-break:clone;box-decoration-break:clone;}
+.wkd-ol input{flex:1;min-width:0;background:none;border:none;outline:none;font-family:inherit;font-size:14.5px;color:var(--tp);padding:2px 0;-webkit-appearance:none;}
+.wkd-ol input::placeholder{color:var(--tm);}
+.wkd-hb{margin-top:9px;padding-top:8px;border-top:1px dashed rgba(195,175,168,0.35);font-size:12.5px;color:var(--ts);line-height:1.6;}
+.wkd-hb b{font-weight:500;}
+
 
 /* ── HABIT ── */
 
@@ -1998,6 +2024,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 
     <!-- DAILY -->
     <div class="view on" id="v-daily">
+      <div class="card td-strip" id="td-strip"></div>
       <div class="slabel-row" id="sleep-label">
         <span class="slabel">수면</span>
         <button class="slabel-search-btn" id="sleep-manual-collapse-btn" onclick="toggleSleepCollapse(event)" aria-label="수면카드 접기" title="접기">
@@ -2065,6 +2092,8 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
         </div>
         </div>
       </div>
+      <div class="td-sec" id="td-sec-meal" style="display:none;"><div class="card s" id="daily-meal-card"></div></div>
+      <div class="td-sec" id="td-sec-habit" style="display:none;"><div class="habit-check-box" id="daily-habit-box"></div></div>
       <div id="event-section" style="display:none;">
         <div class="slabel-row">
           <div class="slabel" id="event-section-label" onclick="toggleTodayBannerMode()">오늘 일정</div>
@@ -2114,18 +2143,12 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
           <button class="send-btn send-btn-sm" onclick="submitMemoInline()" title="메모 등록"><i class="ti ti-arrow-up ico-sz-14" style="color:var(--ts);" aria-hidden="true"></i></button>
         </div>
       </div>
-      <div class="slabel-row">
-        <span class="slabel">오늘 뭐 먹지</span>
-        <button class="slabel-search-btn" onclick="openWellness('meal')" title="식단"><i class="ti ti-tools-kitchen-3 ico-sz-14" aria-hidden="true"></i></button>
-      </div>
-      <div class="card s" id="daily-meal-card"></div>
-      <div class="slabel">해빗</div>
-      <div class="habit-check-box" id="daily-habit-box"></div>
     </div>
 
     <!-- WEEKLY -->
     <div class="view" id="v-weekly">
       <div class="week-strip" id="week-strip"></div>
+      <div class="card wk-day-card" id="wk-day-card"></div>
       <!-- 주간 목표 카드 — 일반 공용 .card 클래스 사용(id=wchallenge-card). 배경 진하기는 --card 변수(라이트테마 0.60) -->
       <div class="card" id="wchallenge-card" style="padding:14px 15px 10px;margin-bottom:7px;">
         <div style="display:flex;align-items:center;justify-content:space-between;">
@@ -2135,14 +2158,8 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
         <div class="goal-wrap" id="weekly-goal-wrap"></div>
       </div>
       <div id="weekly-stat-bar"></div>
-      <div class="slabel">하루 한 줄</div>
-      <div class="card" id="daily-oneline-card">
-        <div id="daily-oneline-list"></div>
-      </div>
       <div class="slabel" style="margin-top:20px;">리듬 모아보기</div>
       <div class="card" id="weekly-rhythm-bars"></div>
-      <div class="slabel" id="weekly-habit-label" style="margin-top:20px;">이번주 해빗</div>
-      <div class="habit-week-box" id="weekly-habit-box"></div>
     </div>
 
     <!-- MONTHLY -->
@@ -3114,7 +3131,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261211e"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261211f"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>
