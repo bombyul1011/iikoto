@@ -13636,29 +13636,47 @@ function renderWlChart(){
   lg.innerHTML=series.length>1?series.map(s=>`<span><i style="background:${s.c}"></i>${s.name}</span>`).join(''):'';
 }
 
-// ── 설정/콘텐츠 허브 엣지 스와이프 뒤로가기 ──
+// ── 허브(설정·웰니스·콘텐츠) 스와이프 — 본 화면 탭 스와이프와 같은 규칙 ──
+// 왼쪽으로 밀면 다음 탭, 오른쪽으로 밀면 이전 탭, 첫 탭에서 오른쪽(또는 왼쪽 가장자리에서 오른쪽)이면 허브 닫기.
+// 입력칸·가로로 스크롤되는 줄(식단표·책장 등)·식재료 순서 편집·끌기 중에는 동작 안 함.
 (function(){
-  let sx=null,sy=null,active=false;
+  const CH_TABS=['now','log','arch','quote'];
+  let sx=0,sy=0,ov=null,edge=false;
+  function hScrollable(el,root){
+    for(let n=el;n&&n!==root;n=n.parentElement){
+      if(n.scrollWidth>n.clientWidth+4){const ox=getComputedStyle(n).overflowX;if(ox==='auto'||ox==='scroll')return true;}
+    }
+    return false;
+  }
   document.addEventListener('touchstart',function(e){
-    const ov=document.querySelector('.settings-ov.on,.content-hub-ov.on');
-    if(!ov){active=false;return;}
-    if(document.querySelector('.overlay.on,.modal-ov.on')){active=false;return;} // 시트/모달 열려있으면 무시
+    ov=null;
+    if(e.touches.length!==1)return;
+    const o=document.querySelector('.settings-ov.on,.content-hub-ov.on');if(!o)return;
+    if(document.querySelector('.overlay.on,.modal-ov.on'))return; // 시트/모달 열려있으면 무시
     const t=e.touches[0];
-    if(t.clientX>24){active=false;return;} // 왼쪽 가장자리에서 시작할 때만
-    sx=t.clientX;sy=t.clientY;active=true;
+    edge=t.clientX<=24;
+    if(!edge){
+      const tg=e.target;
+      if(tg.closest('input,textarea,select,.wl-list.ord,.wl-tile.drag,[contenteditable="true"]'))return;
+      if(hScrollable(tg,o))return;
+    }
+    if(typeof _wlDrag!=='undefined'&&_wlDrag)return;
+    sx=t.clientX;sy=t.clientY;ov=o;
   },{passive:true});
   document.addEventListener('touchend',function(e){
-    if(!active)return;
-    active=false;
+    const o=ov;ov=null;if(!o||!o.classList.contains('on'))return;
     const t=e.changedTouches[0];
     const dx=t.clientX-sx,dy=t.clientY-sy;
-    if(dx>80&&Math.abs(dy)<60){
-      const ov=document.querySelector('.settings-ov.on,.content-hub-ov.on');
-      if(!ov)return;
-      if(ov.id==='settings-ov')closeSettings();
-      else if(ov.id==='content-hub-ov')closeContentHub();
-      else if(ov.id==='wellness-ov')closeWellness();
-    }
+    if(Math.abs(dx)<70||Math.abs(dx)<Math.abs(dy)*1.3)return; // 세로 스크롤 의도는 무시
+    const close=()=>{if(o.id==='settings-ov')closeSettings();else if(o.id==='content-hub-ov')closeContentHub();else if(o.id==='wellness-ov')closeWellness();};
+    if(edge&&dx>0){close();return;}
+    let tabs=null,cur=null,go=null;
+    if(o.id==='content-hub-ov'){tabs=CH_TABS;cur=_chTabNow;go=chTab;}
+    else if(o.id==='wellness-ov'){tabs=WL_TABS;cur=_wlTab;go=wlTab;}
+    if(!tabs){if(dx>0)close();return;} // 설정은 탭이 없어 오른쪽으로 밀면 닫기만
+    const i=tabs.indexOf(cur);
+    if(dx<0){if(i>=0&&i<tabs.length-1)go(tabs[i+1]);}
+    else{if(i>0)go(tabs[i-1]);else close();}
   },{passive:true});
 })();
 // 독서 쪽 화면 갱신 — 독서 허브가 콘텐츠 통합 허브로 합쳐진 뒤로는 '지금' 카드와 문장 탭을 다시 그림
