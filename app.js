@@ -4101,7 +4101,7 @@ async function syncQuoteUp(cid){
   const q=getQuotes().find(x=>x.cid===cid);
   if(!q)return false;
   const sent=JSON.stringify(q);
-  const ok=await supaUpsert('reading_quotes','cid',[{cid:q.cid,book_cid:q.bookCid,text:q.text,created:q.created,comment:q.comment||''}]);
+  const ok=await supaUpsert('reading_quotes','cid',[{cid:q.cid,book_cid:q.bookCid,text:q.text,created:q.created,comment:q.comment||'',fav:!!q.fav}]);
   if(ok&&JSON.stringify(getQuotes().find(x=>x.cid===cid)||null)===sent)S.set('quote_pending_'+cid,false);
   return !!ok;
 }
@@ -4113,14 +4113,14 @@ async function syncQuotesDownAll(){
   local.forEach(q=>{localByCid[q.cid]=q;});
   const merged=rows.map(r=>{
     if(S.get('quote_pending_'+r.cid)&&localByCid[r.cid])return localByCid[r.cid]; // 업로드 대기중이면 로컬 우선
-    return {cid:r.cid,bookCid:r.book_cid,text:r.text,created:r.created,comment:r.comment||''};
+    return {cid:r.cid,bookCid:r.book_cid,text:r.text,created:r.created,comment:r.comment||'',fav:!!r.fav};
   });
   // 서버에 아직 없지만 로컬에 pending중인 신규 문장도 보존
   local.forEach(q=>{
     if(S.get('quote_pending_'+q.cid)&&!merged.find(m=>m.cid===q.cid))merged.push(q);
   });
   saveQuotesLocal(merged);
-  renderRdQuotes();
+  renderChQuotes();
 }
 // book shape를 다시 contents 필드로 되돌려 저장. cid로 항목을 찾아 반영하고, 없으면(완전 신규 책) 새 contents 항목 생성.
 function upsertBookLocal(book){
@@ -4182,18 +4182,6 @@ function markReadingActivityToday(){
   const arr=getGoal(key).filter(l=>l&&l.trim());
   const today=dateKey(getLogicalDate()); // 새벽 4시 기준(7단계 P3-4 통일) — 새벽 1시에 읽어도 전날 독서로 기록
   if(!arr.includes(today)){arr.push(today);saveGoal(key,arr);}
-}
-function getReadingStreak(){
-  const arr=getGoal('reading_dates').filter(l=>l&&l.trim()).sort();
-  if(!arr.length)return 0;
-  let streak=0;
-  let cur=getLogicalDate(); // 기록과 같은 새벽 4시 기준
-  for(let i=0;i<arr.length+1;i++){
-    const dk=dateKey(cur);
-    if(arr.includes(dk)){streak++;cur.setDate(cur.getDate()-1);}
-    else break;
-  }
-  return streak;
 }
 function getHabits(){return S.get('habits')||DEFAULT_HABITS;}
 function saveHabits(v){S.set('habits',v);markGPending('habits');autoSync('habits',null);}
@@ -7328,8 +7316,8 @@ function makeEveningContentRow(){
   const book=(_swRunning&&_swBookCid&&readingBooks.find(b=>b.cid===_swBookCid))||readingBooks[0];
   const bookLive=!!(book&&_swRunning&&_swBookCid===book.cid);
   list.appendChild(book
-    ?_evContentRow({poster:book.poster,icon:'ti-book',pal1:'sky',pal2:'lavender',kicker:'독서'+(book.author?' · '+book.author:''),title:book.title,pct:getBookProgressPct(book),btn:bookLive?'독서 중':'이어 읽기',live:bookLive,liveKind:'read',btnPal:'sky',onclick:()=>openReading()})
-    :_evContentRow({icon:'ti-book',pal1:'sky',pal2:'lavender',kicker:'독서',title:'새 책 찾기',btn:'책 고르기',btnPal:'sky',onclick:()=>openReading()}));
+    ?_evContentRow({poster:book.poster,icon:'ti-book',pal1:'sky',pal2:'lavender',kicker:'독서'+(book.author?' · '+book.author:''),title:book.title,pct:getBookProgressPct(book),btn:bookLive?'독서 중':'이어 읽기',live:bookLive,liveKind:'read',btnPal:'sky',onclick:()=>openContentHub()})
+    :_evContentRow({icon:'ti-book',pal1:'sky',pal2:'lavender',kicker:'독서',title:'새 책 찾기',btn:'책 고르기',btnPal:'sky',onclick:()=>openContentHub()}));
   // 시청 스톱워치가 돌고 있으면 그 작품을 이 줄에 올리고(여러 편이어도), 버튼은 '시청 중' 라이브 표시로 바꿈
   const ongoingW=_getOngoingWatchingWithCid();
   const watching=(_cswRunning&&_cswCid&&ongoingW.find(c=>c.cid===_cswCid))||ongoingW[0];
@@ -7537,7 +7525,7 @@ function _dwQuoteHtml(dk){
   const src=book?`<div class="dw-quote-src"><i class="ti ti-book" aria-hidden="true"></i>${escapeHtml(book.title)}${book.author?'<span>·</span>'+escapeHtml(book.author):''}</div>`:'';
   return `<div class="dw-sec"><div class="dw-label dw-label-row"><span><i class="ti ti-quote" aria-hidden="true"></i> 오늘의 문장</span>
       <span class="dw-share" onclick="shareQuoteCard('${q.cid}')" title="공유 이미지"><i class="ti ti-share-2" aria-hidden="true"></i></span></div>
-    <div class="dw-quote" onclick="openReading()"><span class="dw-quote-ribbon"></span><div class="dw-quote-text">${escapeHtml(q.text)}</div>${src}</div></div>`;
+    <div class="dw-quote" onclick="openContentHub();chTab('quote')"><span class="dw-quote-ribbon"></span><div class="dw-quote-text">${escapeHtml(q.text)}</div>${src}</div></div>`;
 }
 // 한 번 만든 문구는 그날 안에서 고정(하루의 모양·마무리 문구·오늘의 문장). 홈을 여러 번 열어도 바뀌지 않게 기기 저장소에 보관, 날이 바뀌면 새로 만든다.
 const DW_FIX_KEY='iikoto_dw_fix';
@@ -10131,7 +10119,7 @@ const _cswSw=createInstantCommitStopwatch({
     const list=getContents(st.mk);
     const idx=list.findIndex(x=>x.cid===st.cid);
     if(idx>=0){list[idx].lastActivityAt=Date.now();saveContents(st.mk,list);}
-    document.querySelectorAll('.hub-icon-btn').forEach(el=>el.classList.add('cwatch-active'));
+    document.querySelector('.reading-icon-btn')?.classList.add('sw-active');
     if(_chArchiveMk)chExpandMonth(_chArchiveMk);
     _cswSyncMirror(st);
     renderCwatchMainCard();
@@ -10140,13 +10128,13 @@ const _cswSw=createInstantCommitStopwatch({
   onRestored:function(st,saved){
     // restoreFromStorage()가 st.running=true 등을 이미 확정한 뒤 호출 — 여기선 저장해둔 부가데이터만 채우고 렌더링.
     st.cat=saved.cat;st.title=saved.title||'';st.mk=saved.mk||null;
-    document.querySelectorAll('.hub-icon-btn').forEach(el=>el.classList.add('cwatch-active'));
+    document.querySelector('.reading-icon-btn')?.classList.add('sw-active');
     _cswSyncMirror(st);
     renderCwatchMainCard();
     _refreshEveningContentRow();
   },
   onStop:function(st,info){
-    document.querySelectorAll('.hub-icon-btn').forEach(el=>el.classList.remove('cwatch-active'));
+    document.querySelector('.reading-icon-btn')?.classList.remove('sw-active');
     const minutesWatched=Math.round(info.seconds/60);
     if(_chArchiveMk)chExpandMonth(_chArchiveMk);
     _cswSyncMirror(st);
@@ -10156,7 +10144,7 @@ const _cswSw=createInstantCommitStopwatch({
     openContentProgressModal(info.cid,minutesWatched,info.seconds); // 시간 문턱 없이 항상 띄움(리듬블록도 항상 생성되므로 일관되게)
   },
   onExternalEnd:function(st,info){
-    document.querySelectorAll('.hub-icon-btn').forEach(el=>el.classList.remove('cwatch-active'));
+    document.querySelector('.reading-icon-btn')?.classList.remove('sw-active');
     _cswSyncMirror(st);
     if(_chArchiveMk)chExpandMonth(_chArchiveMk);
     refreshContentHubViews();
@@ -10311,7 +10299,7 @@ function _chNowSlide(it){
 // 카드에서 하나를 고르면 그것만 남긴 카드로 — 실제 시작은 그 카드의 재생 링에서(실수 탭 방지, 기존 규칙 그대로)
 function chPickNow(k,cid,mk){
   if(k==='w'){_rdPendingCid=null;_cswPendingCid=cid;_cswPendingMk=mk;}
-  else{_cswPendingCid=null;_cswPendingMk=null;_rdPendingCid=cid;renderRdQuotes();}
+  else{_cswPendingCid=null;_cswPendingMk=null;_rdPendingCid=cid;renderChQuotes();}
   renderCwatchMainCard();
 }
 // 시청 스톱워치 시간 글자 — 허브가 열려 있고 시청 중일 때만 1초마다
@@ -12840,10 +12828,6 @@ async function downloadFullJSONBackup(){
 // ██ 독서 허브 (1/2 — 나머지는 진행률입력모달~공유모달공통 부근) ██
 // ══════════════════════════════════════════════════════════
 // ── READING HUB
-let _rdTab='reading';
-let _rdOpenCid=null;
-let _rdDoneQuoteBookCid=null;
-let _rdDoneCommentBookCid=null;
 let _rdSheetBookCid=null;
 // 실제 상태는 팩토리(_swSw.state)가 들고 있고, 아래 _sw* 전역들은
 // 기존 호출부(2068, 5654, 11093~11322, 11756, 13082, 13200~13210줄 등)가 그대로 읽을 수 있도록
@@ -12895,22 +12879,22 @@ const _swSw=createInstantCommitStopwatch({
     document.querySelector('.reading-icon-btn')?.classList.add('sw-active');
     _swSyncMirror(st);
     _refreshEveningContentRow();
-    renderRdTop(); // DOM 갱신은 이 한 곳에서만 — running=true로 다시 그려지며 spinning/id 등이 자동 반영됨
+    renderCwatchMainCard(); // DOM 갱신은 이 한 곳에서만 — running=true로 다시 그려지며 spinning/id 등이 자동 반영됨
   },
   onStop:function(st,info){
     document.querySelector('.reading-icon-btn')?.classList.remove('sw-active');
     _swSyncMirror(st);
     _refreshEveningContentRow();
-    renderRdTop();
-    renderRdQuotes(); // 스톱워치 종료로 선택 대상이 바뀌므로(1권이면 그 책, 2권 이상이면 재선택 대기) 문장수집도 함께 갱신
+    renderCwatchMainCard();
+    renderChQuotes(); // 스톱워치 종료로 선택 대상이 바뀌므로(1권이면 그 책, 2권 이상이면 재선택 대기) 문장수집도 함께 갱신
     openProgressModal(info.cid,info.seconds); // 시간 문턱 없이 항상 띄움(리듬블록도 항상 생성되므로 일관되게)
   },
   onExternalEnd:function(st,info){
     document.querySelector('.reading-icon-btn')?.classList.remove('sw-active');
     _swSyncMirror(st);
     _refreshEveningContentRow();
-    renderRdTop();
-    renderRdQuotes();
+    renderCwatchMainCard();
+    renderChQuotes();
     if(info.userInitiated)openProgressModal(info.cid,info.seconds);
     else showToast('켜 둔 독서를 '+info.end+'에 종료 처리했어요');
   },
@@ -12919,28 +12903,9 @@ const _swSw=createInstantCommitStopwatch({
     st.seconds=Math.floor((Date.now()-st.startTs)/1000);
     _swSyncMirror(st);
     _refreshEveningContentRow();
-    renderRdTop();
+    renderCwatchMainCard();
   }
 });
-// ══ 독서 코너 ══
-function openReading(){
-  _rdTab='reading';
-  _rdQuoteShowAll=false;
-  document.querySelectorAll('.rd-tab').forEach(t=>t.classList.toggle('on',t.dataset.status==='reading'));
-  renderReadingHub();
-  document.getElementById('reading-ov').classList.add('on');
-}
-function closeReading(){
-  document.getElementById('reading-ov').classList.remove('on');
-  _rdPendingCid=null; // 코너를 나가면 선택 상태 초기화 — 다시 들어오면 병렬 카드가 미선택 상태로 시작
-}
-// 코너 상단 "독서" 라벨 탭 — 나갔다 들어오지 않아도 바로 선택 초기화. 스톱워치 진행중일 땐 무의미하므로 무시.
-function resetReadingSelection(){
-  if(_swRunning)return;
-  _rdPendingCid=null;
-  renderRdTop();
-  renderRdQuotes();
-}
 // ══════════════════════════════════════════════════════════
 // ██ 콘텐츠 허브 (2/2 — 나머지는 시청등록~시청시작시트 부근) — 진입점~코멘트모아보기 ██
 // ══════════════════════════════════════════════════════════
@@ -12972,9 +12937,87 @@ function resetContentWatchSelection(){
 // ── 통합 허브 탭: 지금(진행 카드·이번 달·오늘의 문장) · 기록(감상달력) · 아카이브(월별) ──
 function chTab(t){
   document.querySelectorAll('#ch-tabs .ch-tab').forEach(e=>e.classList.toggle('on',e.dataset.t===t));
-  ['now','log','arch'].forEach(k=>{document.getElementById('ch-p-'+k).style.display=k===t?'':'none';});
+  ['now','log','arch','quote'].forEach(k=>{document.getElementById('ch-p-'+k).style.display=k===t?'':'none';});
   document.getElementById('content-hub-ov').scrollTop=0;
   if(t==='now'){renderCwatchMainCard();_chRenderMonthStat();_chRenderRandQuote();}
+  if(t==='quote')renderChQuotes();
+}
+// ── 문장 탭 — 처음엔 모든 문장 최근 순, 표지 줄에서 책을 고르면 그 책 문장만, 별 칸은 즐겨찾기만 ──
+// 표지 줄은 문장을 모은 책만, 가장 최근에 문장을 모은 책이 앞. 가로로 넘김.
+let _chQSel='all';
+function chQuoteSel(v){_chQSel=_chQSel===v&&v!=='all'?'all':v;renderChQuotes();}
+function _chQuoteTargetBook(){
+  if(_chQSel!=='all'&&_chQSel!=='fav')return getBooks().find(b=>b.cid===_chQSel)||null;
+  return _rdSelectedBook()||_getOngoingReadingWithCid()[0]||null;
+}
+function chAddQuote(){
+  const b=_chQuoteTargetBook();
+  if(!b){showToast('표지 줄에서 책을 먼저 골라 주세요');return;}
+  openQuoteSheetCheck(b.cid);
+}
+function renderChQuotes(){
+  const el=document.getElementById('ch-p-quote');if(!el||el.style.display==='none')return;
+  const qs=getQuotes().filter(q=>q.text).sort((a,b)=>(b.created||0)-(a.created||0));
+  const books=getBooks(),byCid={};books.forEach(b=>{byCid[b.cid]=b;});
+  const order=[],cnt={};
+  qs.forEach(q=>{if(!cnt[q.bookCid]){cnt[q.bookCid]=0;order.push(q.bookCid);}cnt[q.bookCid]++;});
+  if(_chQSel!=='all'&&_chQSel!=='fav'&&!cnt[_chQSel])_chQSel='all';
+  const favN=qs.filter(q=>q.fav).length;
+  const cov=b=>b&&b.poster?`<img src="${safeUrl(b.poster)}" alt="">`:'<i></i>';
+  const shelf=`<div class="chq-shelf">
+    <div class="chq-bk${_chQSel==='all'?' on':''}" onclick="chQuoteSel('all')"><div class="cv txt">전체</div><span>${qs.length}</span></div>
+    <div class="chq-bk${_chQSel==='fav'?' on':''}" onclick="chQuoteSel('fav')"><div class="cv txt"><i class="ti ti-star" aria-hidden="true"></i></div><span>즐겨찾기 ${favN}</span></div>
+    ${order.map(cid=>{const b=byCid[cid];return `<div class="chq-bk${_chQSel===cid?' on':''}" onclick="chQuoteSel('${cid}')" title="${escapeAttr(b?b.title:'')}"><div class="cv">${cov(b)}</div><span>${cnt[cid]}</span></div>`;}).join('')}
+  </div>`;
+  const list=qs.filter(q=>_chQSel==='all'||(_chQSel==='fav'?q.fav:q.bookCid===_chQSel));
+  const tb=_chQuoteTargetBook();
+  const add=`<div class="chq-add" onclick="chAddQuote()"><i class="ti ti-plus" aria-hidden="true"></i><span>문장 추가</span>${tb?`<em>${escapeHtml(tb.title)}</em>`:''}</div>`;
+  const label=_chQSel==='all'?'최근 모은 순':_chQSel==='fav'?'즐겨찾기':escapeHtml((byCid[_chQSel]||{}).title||'');
+  const cards=list.length?list.map(q=>{const b=byCid[q.bookCid];return `<div class="card chq-card">
+      <div class="chq-mark">“</div><div class="chq-text" onclick="chEditQuote('${q.cid}')">${escapeHtml(q.text)}</div>
+      ${q.comment?`<div class="chq-cm" onclick="chToggleCm('${q.cid}')">${escapeHtml(q.comment)}</div>`:''}
+      ${_qcEditorHtml(q,`chCommitQuoteComment('${q.cid}')`).replaceAll('qc-editor-','chqc-editor-')}
+      <div class="chq-foot">${b&&b.poster?`<img src="${safeUrl(b.poster)}" alt="">`:'<i class="ph"></i>'}<span>${escapeHtml(b?b.title:'')}</span>
+        <i class="ti ti-star${q.fav?' on':''}" role="button" aria-label="즐겨찾기" onclick="chToggleFav('${q.cid}')"></i>
+        <i class="ti ti-share-2" role="button" aria-label="공유 이미지" onclick="shareQuoteCard('${q.cid}')"></i>
+        <i class="ti ${q.comment?'ti-message-circle-filled on':'ti-message-circle'}" role="button" aria-label="코멘트" onclick="chToggleCm('${q.cid}')"></i>
+        <i class="ti ti-x" role="button" aria-label="삭제" onclick="chDelQuote('${q.cid}')"></i></div></div>`;}).join('')
+    :`<div class="card wl-empty">${_chQSel==='fav'?'별을 눌러 아끼는 문장을 모아 보세요':'아직 모은 문장이 없어요'}</div>`;
+  el.innerHTML=add+shelf+`<div class="slabel">${label}<em>${list.length}개</em></div>`+cards;
+}
+function chToggleFav(cid){const q=getQuotes().find(x=>x.cid===cid);if(!q)return;upsertQuoteLocal({...q,fav:!q.fav});renderChQuotes();}
+// 문장 탭 코멘트 칸은 독서 허브 것과 id가 겹치지 않게 chqc- 접두어(같은 문장이 두 화면에 동시에 그려질 수 있음)
+function chToggleCm(cid){
+  const el=document.getElementById('chqc-editor-'+cid);if(!el)return;
+  const open=el.style.display==='block';
+  document.querySelectorAll('#ch-p-quote .qc-editor').forEach(e=>e.style.display='none');
+  el.style.display=open?'none':'block';
+  if(!open){const t=el.querySelector('textarea');if(t)setTimeout(()=>t.focus(),50);}
+}
+function chCommitQuoteComment(cid){
+  const ed=document.getElementById('chqc-editor-'+cid),inp=ed&&ed.querySelector('textarea');if(!inp)return;
+  saveQuoteComment(cid,inp.value.trim());renderChQuotes();
+}
+// 문장 글 고치기 — 누르면 그 자리에서 고치는 칸으로, 바깥을 누르거나 엔터로 저장(줄바꿈은 시프트+엔터)
+function chEditQuote(cid){
+  const q=getQuotes().find(x=>x.cid===cid);if(!q)return;
+  const div=document.querySelector(`#ch-p-quote .chq-text[onclick="chEditQuote('${cid}')"]`);if(!div)return;
+  const inp=document.createElement('textarea');
+  inp.className='chq-edit';inp.value=q.text;div.replaceWith(inp);_autoGrowMemo(inp);inp.focus();
+  let done=false;
+  const commit=()=>{if(done)return;done=true;const v=inp.value.trim(),cur=getQuotes().find(x=>x.cid===cid);if(cur&&v&&v!==cur.text)upsertQuoteLocal({...cur,text:v});renderChQuotes();};
+  inp.addEventListener('input',()=>_autoGrowMemo(inp));
+  inp.addEventListener('blur',commit);
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();inp.blur();}else if(e.key==='Escape'){done=true;renderChQuotes();}});
+}
+// 문장 지우기 — 바로 지우고 되돌리기 토스트(같은 cid로 다시 만들어 서버에도 다시 올라감)
+function chDelQuote(cid){
+  const q=getQuotes().find(x=>x.cid===cid);if(!q)return;
+  deleteQuoteLocal(cid);renderChQuotes();
+  showUndoAction('문장을 지웠어요',()=>{
+    S.set('quote_delpending_list',(S.get('quote_delpending_list')||[]).filter(c=>c!==cid));
+    upsertQuoteLocal(q);renderChQuotes();
+  });
 }
 // 이번 달 배너 — 감상 시간은 content_daily_log(지난달 1일~오늘) 한 번 받아 분류별로 합산, 끝낸 것·문장 수는 기기에 있는 데이터로
 async function _chRenderMonthStat(){
@@ -13539,11 +13582,11 @@ function renderWlChart(){
   lg.innerHTML=series.length>1?series.map(s=>`<span><i style="background:${s.c}"></i>${s.name}</span>`).join(''):'';
 }
 
-// ── 독서/설정/콘텐츠 코너 엣지 스와이프 뒤로가기 ──
+// ── 설정/콘텐츠 허브 엣지 스와이프 뒤로가기 ──
 (function(){
   let sx=null,sy=null,active=false;
   document.addEventListener('touchstart',function(e){
-    const ov=document.querySelector('.reading-ov.on,.settings-ov.on,.content-hub-ov.on');
+    const ov=document.querySelector('.settings-ov.on,.content-hub-ov.on');
     if(!ov){active=false;return;}
     if(document.querySelector('.overlay.on,.modal-ov.on')){active=false;return;} // 시트/모달 열려있으면 무시
     const t=e.touches[0];
@@ -13556,32 +13599,25 @@ function renderWlChart(){
     const t=e.changedTouches[0];
     const dx=t.clientX-sx,dy=t.clientY-sy;
     if(dx>80&&Math.abs(dy)<60){
-      const ov=document.querySelector('.reading-ov.on,.settings-ov.on,.content-hub-ov.on');
+      const ov=document.querySelector('.settings-ov.on,.content-hub-ov.on');
       if(!ov)return;
-      if(ov.id==='reading-ov')closeReading();
-      else if(ov.id==='settings-ov')closeSettings();
+      if(ov.id==='settings-ov')closeSettings();
       else if(ov.id==='content-hub-ov')closeContentHub();
       else if(ov.id==='wellness-ov')closeWellness();
     }
   },{passive:true});
 })();
+// 독서 쪽 화면 갱신 — 독서 허브가 콘텐츠 통합 허브로 합쳐진 뒤로는 '지금' 카드와 문장 탭을 다시 그림
 function renderReadingHub(){
-  renderRdTop();
-  renderRdStreak();
-  renderRdQuotes();
-  renderRdMonthStat();
-  renderRdCovers();
-  renderBookList();
+  renderCwatchMainCard();
+  renderChQuotes();
   restoreStopwatchUI();
 }
+// 상단 허브 아이콘(독서 아이콘이 통합 허브 입구) 반짝임 — 책이든 드라마·영화든 스톱워치가 돌면 켬. 시간 글자도 바로 맞춤
 function restoreStopwatchUI(){
-  // 탭 이동 등으로 renderReadingHub가 재호출되어 스톱워치 DOM이 새로 그려져도
-  // _swRunning이 true면(시간 계속 흐르는 중) 화면 상태를 즉시 이어서 복원.
-  // renderRdTop()이 _swRunning+_swBookCid를 보고 이미 재생 중 카드를 그려주므로, 여기선 홈버튼 표시만 처리.
   const homeBtn=document.querySelector('.reading-icon-btn');
-  if(homeBtn)homeBtn.classList.toggle('sw-active',_swRunning);
-  if(!_swRunning)return;
-  updateStopwatchDisplay();
+  if(homeBtn)homeBtn.classList.toggle('sw-active',_swRunning||_cswRunning);
+  if(_swRunning)updateStopwatchDisplay();
 }
 // running=true(이미 이 책으로 스톱워치가 도는 중)면 시작 즉시 재생 상태로 그림 — restoreStopwatchUI가 다시 덧씌움.
 // gradient id는 cid로 유일하게 만듦 — 두 슬라이드가 동시에 렌더되면 <linearGradient id="rdSwGrad">가
@@ -13613,7 +13649,7 @@ function swRingSvg(cid,running){
 // 시간 갱신은 콘텐츠 허브가 열려 있을 때만 1초마다(_chSyncTick) — 닫혀 있으면 쉬고, 다시 열면 시작 시각 기준으로 바로 맞춤.
 function cswRingSvg(cid,mk,running){
   const gradId=`cswGrad-${cid}`;
-  return `<div class="rd-sw-ring-wrap${running?' spinning cwatch-active':''}" onclick="event.stopPropagation();toggleContentStopwatch('${cid}','${mk}')">
+  return `<div class="rd-sw-ring-wrap${running?' spinning':''}" onclick="event.stopPropagation();toggleContentStopwatch('${cid}','${mk}')">
     <div class="rd-sw-bg"></div>
     <svg class="rd-sw-ring-svg" width="76" height="76" viewBox="0 0 76 76">
       <defs><linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ff9ec0"/><stop offset="30%" stop-color="#ffcf86"/><stop offset="60%" stop-color="#8fe3c0"/><stop offset="100%" stop-color="#9cc8ff"/></linearGradient></defs>
@@ -13716,13 +13752,6 @@ function _rdTopInnerBodyHtml(book,running){
 function _rdTopSingleHtml(book,running){
   return `<div class="rd-top-inner">${_rdTopInnerBodyHtml(book,running)}</div>`;
 }
-// 진행중 책 선택 단계 — 콘텐츠의 selectPendingWatch와 동일한 역할, 실수 탭으로 스톱워치가 바로 시작되지 않도록 함.
-let _rdPendingCid=null;
-function selectPendingRead(cid){
-  _rdPendingCid=cid;
-  renderRdTop();
-  renderRdQuotes(); // 병렬독서 중 선택 대상이 바뀌면 문장수집도 그 책 기준으로 갱신
-}
 // 지금 화면(rd-top)에 표시 중인 "선택된 책" 하나를 반환 — 문장수집 등 다른 영역도 이 기준을 그대로 따름.
 // 우선순위: 스톱워치 진행중인 책 > 방금 선택(pending)한 책 > 진행중인 책이 1권뿐이면 그 책 > 없음(2권 이상인데 아직 선택 안 함).
 function _rdSelectedBook(){
@@ -13738,54 +13767,6 @@ function _rdSelectedBook(){
   if(ongoing.length===1)return ongoing[0];
   return null;
 }
-function renderRdTop(){
-  _renderRdTopOnly();
-  if(document.getElementById('content-hub-ov').classList.contains('on'))renderCwatchMainCard(); // 통합 허브 카드도 같은 상태로
-}
-function _renderRdTopOnly(){
-  const el=document.getElementById('rd-top');if(!el)return;
-  el.classList.toggle('playing',_swRunning);
-  if(_swRunning&&_swBookCid){
-    const book=getBooks().find(b=>b.cid===_swBookCid);
-    if(book){el.innerHTML=_rdTopSingleHtml(book,true);return;}
-  }
-  if(_rdPendingCid){
-    const book=getBooks().find(b=>b.cid===_rdPendingCid);
-    if(!book){_rdPendingCid=null;_renderRdTopOnly();return;}
-    el.innerHTML=_rdTopSingleHtml(book,false);
-    return;
-  }
-  const ongoing=_getOngoingReadingWithCid();
-  if(!ongoing.length){
-    el.innerHTML=`<div class="rd-top-inner">
-      <div class="rd-top-title" style="color:var(--tm);">지금 읽는 책이 없어요</div>
-      <div class="rd-top-sub">+ 버튼으로 책을 추가해보세요</div>
-    </div>`;
-  }else if(ongoing.length===1){
-    el.innerHTML=_rdTopSingleHtml(ongoing[0],false);
-  }else{
-    // 콘텐츠허브(renderCwatchMainCard)와 동일 패턴: 바깥을.rd-top-inner로 한 번만 감싸고,
-    // 슬라이드에는 카드 내용물(_rdTopInnerBodyHtml,.rd-top-inner 껍데기 제외)만 넣음 — 이렇게 해야
-    // 도트가 카드 안쪽(진행률바 밑)에 들어가고 바깥 그라데이션 테두리가 1개일 때와 똑같이 카드 하나만
-    // 딱 감싸게 됨(이전엔 _rdTopSingleHtml 전체를 슬라이드에 넣어.rd-top-inner가 중첩되며 테두리가
-    // 도트까지 포함해 위로 튀어나오는 문제가 있었음).
-    el.innerHTML=`<div class="rd-top-inner">`+buildSwipeCardHtml(ongoing,book=>{
-      return `<div onclick="selectPendingRead('${book.cid}')" style="cursor:pointer;">${_rdTopInnerBodyHtml(book,false)}</div>`;
-    })+`</div>`;
-    // 도트로 슬라이드가 바뀔 때마다 그 책을 "선택된 책"으로 반영 — 이전엔 이 콜백이 없어서 도트로
-    // 카드는 넘어가도 문장수집(renderRdQuotes)이 이전 책 기준에 멈춰있는 불일치가 있었음.
-    bindSwipeCard('rd-top',idx=>{
-      const book=ongoing[idx];
-      if(book){_rdPendingCid=book.cid;renderRdQuotes();}
-    });
-  }
-}
-function renderRdStreak(){
-  const el=document.getElementById('rd-streak');if(!el)return;
-  const s=getReadingStreak();
-  el.textContent=s>0?`연속 ${s}일째 읽고 있어요`:'오늘부터 다시 시작해볼까요?';
-}
-let _rdQuoteShowAll=false;
 // 문장 코멘트 편집칸(읽는 중 문장·완독 문장·완독 코멘트 목록 공용) — 저장 시 실행할 코드(onSave)만 다름.
 // 편집칸 바깥 클릭이 카드 열기/닫기로 번지지 않게 감싼 div에서 막음.
 function _qcEditorHtml(q,onSave){
@@ -13796,54 +13777,6 @@ function _qcEditorHtml(q,onSave){
           <span onclick="event.stopPropagation();${onSave}" style="font-size:var(--dow-label-size);color:var(--pal-mintlime);cursor:pointer;padding:3px 8px;font-weight:600;">저장</span>
         </div>
       </div>`;
-}
-function renderRdQuotes(){
-  const listEl=document.getElementById('rd-quote-list');if(!listEl)return;
-  const foldEl=document.getElementById('rd-quote-fold');
-  const cur=_rdSelectedBook();
-  // cur가 null인 경우는 두 가지를 반드시 구분해야 함(오류 리포트: "책이 바뀌면 문장수집이
-  // 연결 안 된다"는 문제가 실은 이 두 경우가 똑같이 빈 목록으로 보여서 데이터가 날아간 것처럼
-  // 오인되게 만들었음) — ①진행중인 책이 아예 없음 ②진행중인 책이 2권 이상인데 아직 카드에서
-  // 선택하지 않음(_rdSelectedBook 우선순위 규칙상 이 경우 의도적으로 null). ②는 데이터 유실이
-  // 아니라 "위 카드에서 책을 먼저 선택해주세요" 안내가 맞는 상태이므로 문구를 분리함.
-  if(!cur){
-    const ongoingCount=_getOngoingReadingWithCid().length;
-    listEl.innerHTML=ongoingCount>1
-      ? '<div class="rd-quote-empty">위에서 책을 먼저 선택하면 문장수집이 보여요</div>'
-      : '';
-    listEl.style.maxHeight='';listEl.style.overflowY='';if(foldEl)foldEl.style.display='none';return;
-  }
-  const quotes=getQuotes().filter(q=>q.bookCid===cur.cid).sort((a,b)=>(b.created||0)-(a.created||0));
-  if(!quotes.length){listEl.innerHTML='<div class="rd-quote-empty">아직 모은 문장이 없어요</div>';listEl.style.maxHeight='';listEl.style.overflowY='';if(foldEl)foldEl.style.display='none';return;}
-  const MAX=2;
-  const shown=_rdQuoteShowAll?quotes:quotes.slice(0,MAX);
-  let html=shown.map(q=>`<div class="rd-quote-item">
-      <div class="rd-quote-text" data-cid="${q.cid}" onclick="startEditQuoteText('${q.cid}')" style="cursor:pointer;">${escapeHtml(q.text)}</div>
-      ${q.comment?`<div class="rd-quote-comment" onclick="toggleQuoteCommentEditor('${q.cid}')" style="font-size:var(--dow-label-size);color:var(--pal-mintlime);margin-top:4px;padding:5px 8px;background:rgba(102,160,85,0.14);border-radius:8px;cursor:pointer;">${escapeHtml(q.comment)}</div>`:''}
-      ${_qcEditorHtml(q,`commitQuoteComment('${q.cid}')`)}
-      <span style="position:absolute;right:8px;bottom:6px;display:flex;align-items:center;gap:3px;">
-        <span onclick="shareQuoteCard('${q.cid}')" title="공유 이미지" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;color:var(--tm);opacity:0.7;">
-          <i class="ti ti-share-2 ico-sz-13" aria-hidden="true"></i>
-        </span>
-        <span onclick="toggleQuoteCommentEditor('${q.cid}')" title="${q.comment?'코멘트 수정':'코멘트 남기기'}" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;color:${q.comment?'var(--pal-mintlime)':'var(--tm)'};opacity:${q.comment?'1':'0.7'};">
-          <i class="ti ${q.comment?'ti-message-circle-filled':'ti-message-circle'} ico-sz-13" aria-hidden="true"></i>
-        </span>
-        <span class="rd-quote-del" onclick="removeQuote('${q.cid}')" style="position:static;font-size:10px;padding:2px;display:inline-flex;align-items:center;justify-content:center;"><i class="ti ti-x ico-sz-13" aria-hidden="true"></i></span>
-      </span>
-    </div>`).join('');
-  if(quotes.length>MAX){
-    if(_rdQuoteShowAll){
-      if(foldEl)foldEl.style.display='';
-    }else{
-      html+=`<div class="rd-quote-more" onclick="_rdQuoteShowAll=true;renderRdQuotes();">··· ${quotes.length-MAX}개 더 보기</div>`;
-      if(foldEl)foldEl.style.display='none';
-    }
-  }else{
-    if(foldEl)foldEl.style.display='none';
-  }
-  listEl.innerHTML=html;
-  if(_rdQuoteShowAll){listEl.style.maxHeight='320px';listEl.style.overflowY='auto';}
-  else{listEl.style.maxHeight='';listEl.style.overflowY='';}
 }
 function openQuoteSheetCheck(bookCid){
   if(bookCid){
@@ -13867,65 +13800,6 @@ function saveQuoteComment(cid,text){
   S.set('quote_pending_'+cid,true);
   autoSync('reading_quote',cid);
 }
-function toggleQuoteCommentEditor(cid){
-  const el=document.getElementById('qc-editor-'+cid);
-  if(!el)return;
-  const isOpen=el.style.display==='block';
-  document.querySelectorAll('.qc-editor').forEach(e=>e.style.display='none');
-  el.style.display=isOpen?'none':'block';
-  if(!isOpen){
-    const inp=el.querySelector('textarea');
-    if(inp)setTimeout(()=>inp.focus(),50);
-  }
-}
-function commitQuoteComment(cid){
-  const el=document.getElementById('qc-editor-'+cid);
-  if(!el)return;
-  const inp=el.querySelector('textarea');
-  if(!inp)return;
-  saveQuoteComment(cid,inp.value.trim());
-  el.style.display='none';
-  renderRdQuotes();
-}
-// 문장 원문 인라인 편집 — 투두 보관함(startEditReserveTodo)과 동일 패턴
-// 읽는중 카드(rd-quote-list)와 완독 책 카드(rd-done-quote-list-*) 양쪽에서 다 호출될 수 있어
-// 실제로 이 cid가 어느 목록 DOM에 있는지 찾아서, 편집 완료 후 그 목록에 맞는 렌더 함수를 부름.
-function startEditQuoteText(cid){
-  let listEl=document.getElementById('rd-quote-list');
-  let div=listEl?listEl.querySelector(`.rd-quote-text[data-cid="${cid}"]`):null;
-  let doneBookCid=null;
-  if(!div){
-    const doneList=document.querySelector(`[id^="rd-done-quote-list-"] .rd-quote-text[data-cid="${cid}"]`);
-    if(doneList){
-      div=doneList;
-      listEl=div.closest('[id^="rd-done-quote-list-"]');
-      doneBookCid=listEl?listEl.id.replace('rd-done-quote-list-',''):null;
-    }
-  }
-  if(!div)return;
-  const q=getQuotes().find(x=>x.cid===cid);if(!q)return;
-  const inp=document.createElement('textarea');
-  inp.className='rd-quote-edit-inp';
-  inp.rows=2;
-  inp.value=q.text;
-  inp.style.cssText='width:100%;font-size:var(--main-text-size);color:var(--tp);font-style:italic;line-height:1.55;background:transparent;border:none;border-bottom:1px solid var(--tm);outline:none;font-family:inherit;resize:none;padding:0;';
-  div.replaceWith(inp);
-  inp.focus();
-  inp.setSelectionRange(inp.value.length,inp.value.length);
-  let committed=false;
-  const commit=()=>{
-    if(committed)return;committed=true;
-    const val=inp.value.trim();
-    const cur=getQuotes().find(x=>x.cid===cid);
-    if(cur&&val&&val!==cur.text){upsertQuoteLocal({...cur,text:val});}
-    if(doneBookCid)renderDoneBookQuotes(doneBookCid);else renderRdQuotes();
-  };
-  inp.addEventListener('blur',commit);
-  inp.addEventListener('keydown',e=>{
-    if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();inp.blur();}
-    else if(e.key==='Escape'){committed=true;if(doneBookCid)renderDoneBookQuotes(doneBookCid);else renderRdQuotes();}
-  });
-}
 function saveQuoteSheet(){
   const targetCid=_rdSheetBookCid||(getBooks().find(b=>b.status==='reading')||{}).cid;
   if(targetCid){
@@ -13937,215 +13811,8 @@ function saveQuoteSheet(){
       inp.focus();
     }
   }
-  renderRdQuotes();
-  renderBookList();
+  renderChQuotes();
 }
-function removeQuote(cid){
-  deleteQuoteLocal(cid);
-  renderRdQuotes();
-  renderBookList();
-}
-function commitDoneQuoteComment(cid,bookCid){
-  const el=document.getElementById('qc-editor-'+cid);
-  if(!el)return;
-  const inp=el.querySelector('textarea');
-  if(!inp)return;
-  saveQuoteComment(cid,inp.value.trim());
-  el.style.display='none';
-  renderDoneBookQuotes(bookCid);
-}
-function renderDoneBookQuotes(bookCid){
-  const listEl=document.getElementById('rd-done-quote-list-'+bookCid);if(!listEl)return;
-  const quotes=getQuotes().filter(q=>q.bookCid===bookCid).sort((a,b)=>(b.created||0)-(a.created||0));
-  if(!quotes.length){listEl.innerHTML='<div class="rd-quote-empty">아직 모은 문장이 없어요</div>';listEl.style.maxHeight='';listEl.style.overflowY='';return;}
-  listEl.innerHTML=quotes.map(q=>`<div class="rd-quote-item">
-      <div class="rd-quote-text" data-cid="${q.cid}" onclick="event.stopPropagation();startEditQuoteText('${q.cid}')" style="cursor:pointer;">${escapeHtml(q.text)}</div>
-      ${_qcEditorHtml(q,`commitDoneQuoteComment('${q.cid}','${bookCid}')`)}
-      <span style="position:absolute;right:8px;bottom:6px;display:flex;align-items:center;gap:3px;">
-        <span onclick="event.stopPropagation();shareQuoteCard('${q.cid}')" title="공유 이미지" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:var(--tm);opacity:0.7;">
-          <i class="ti ti-share-2 ico-sz-11" aria-hidden="true"></i>
-        </span>
-        <span onclick="event.stopPropagation();toggleQuoteCommentEditor('${q.cid}')" title="${q.comment?'코멘트 수정':'코멘트 남기기'}" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;color:${q.comment?'var(--pal-mintlime)':'var(--tm)'};opacity:${q.comment?'1':'0.7'};">
-          <i class="ti ${q.comment?'ti-message-circle-filled':'ti-message-circle'} ico-sz-11" aria-hidden="true"></i>
-        </span>
-        <span class="rd-quote-del" onclick="event.stopPropagation();removeQuote('${q.cid}');renderDoneBookQuotes('${bookCid}')" style="position:static;font-size:10px;padding:2px;display:inline-flex;align-items:center;justify-content:center;"><i class="ti ti-x ico-sz-11" aria-hidden="true"></i></span>
-      </span>
-    </div>`).join('');
-  listEl.style.maxHeight='320px';
-  listEl.style.overflowY='auto';
-}
-function toggleDoneBookQuotes(cid){
-  _rdDoneQuoteBookCid=_rdDoneQuoteBookCid===cid?null:cid;
-  _rdDoneCommentBookCid=null;
-  renderBookList();
-  if(_rdDoneQuoteBookCid===cid)renderDoneBookQuotes(cid);
-}
-function toggleDoneBookComments(cid){
-  _rdDoneCommentBookCid=_rdDoneCommentBookCid===cid?null:cid;
-  _rdDoneQuoteBookCid=null;
-  renderBookList();
-  if(_rdDoneCommentBookCid===cid)renderDoneBookComments(cid);
-}
-function renderDoneBookComments(bookCid){
-  const listEl=document.getElementById('rd-done-comment-list-'+bookCid);if(!listEl)return;
-  const quotes=getQuotes().filter(q=>q.bookCid===bookCid&&q.comment).sort((a,b)=>(b.created||0)-(a.created||0));
-  if(!quotes.length){listEl.innerHTML='<div class="rd-quote-empty">아직 남긴 코멘트가 없어요</div>';listEl.style.maxHeight='';listEl.style.overflowY='';return;}
-  listEl.innerHTML=quotes.map(q=>`<div class="rd-comment-item">
-      <div class="rd-quote-text" style="font-size:var(--dow-label-size);color:var(--tm);margin-bottom:4px;">${escapeHtml(q.text)}</div>
-      <div class="rd-quote-comment" onclick="event.stopPropagation();toggleQuoteCommentEditor('${q.cid}')" style="font-size:var(--dow-label-size);color:var(--tp);padding:6px 8px;background:rgba(var(--divider-rgb),0.14);border-radius:8px;cursor:pointer;">${escapeHtml(q.comment)}</div>
-      ${_qcEditorHtml(q,`commitDoneQuoteComment('${q.cid}','${bookCid}');renderDoneBookComments('${bookCid}')`)}
-    </div>`).join('');
-  listEl.style.maxHeight='320px';
-  listEl.style.overflowY='auto';
-}
-function renderRdMonthStat(){
-  const el=document.getElementById('rd-month-stat');if(!el)return;
-  const mk=monthKey(new Date());
-  const doneCount=getBooks().filter(b=>b.status==='done'&&b.completedAt&&b.completedAt.slice(0,7)===mk).length;
-  el.textContent=`이달 완독 ${doneCount}권`;
-}
-function renderRdCovers(){
-  const el=document.getElementById('rd-cover-row');if(!el)return;
-  const covers=getBooks().filter(b=>b.poster).sort((a,b)=>(b.created||0)-(a.created||0)).slice(0,5);
-  const slots=5;
-  let html='';
-  for(let i=0;i<slots;i++){
-    if(covers[i])html+=`<img class="rd-cover" src="${safeUrl(covers[i].poster)}" alt="${escapeAttr(covers[i].title)}">`;
-    else html+='<div class="rd-cover rd-cover-empty"></div>';
-  }
-  el.innerHTML=html;
-}
-function switchReadingTab(btn,status){
-  _rdTab=status;_rdOpenCid=null;_rdDoneQuoteBookCid=null;
-  document.querySelectorAll('.rd-tab').forEach(t=>t.classList.remove('on'));
-  btn.classList.add('on');
-  renderBookList();
-}
-// 리듬 블록(감상 카테고리, text에 "독서 - 책제목" 형식으로 자동 기록됨)을 세어 이 책을 읽은 세션(회차) 수를 계산.
-// 병렬독서 시에도 책 제목으로 구분되므로 책별로 독립적으로 정확함.
-// book(cid 포함)을 넘기면 해당 책의 startDate부터 오늘까지만 훑어 불필요한 조회를 줄임.
-// book을 못 찾거나 cid가 없으면 기존처럼 365일 상한으로 폴백.
-function countReadingSessionsForBook(book){
-  const title=typeof book==='string'?book:book&&book.title;
-  if(!title)return 0;
-  const target='독서 - '+title;
-  let count=0;
-  const today=new Date();
-  let maxDays=365;
-  if(book&&typeof book==='object'&&book.cid){
-    const found=_findContentByCidNearMkInRange(book.cid,_bookScanMonths());
-    const item=found?found.list[found.idx]:null;
-    if(item&&item.startDate){
-      const start=parseDk(item.startDate);
-      const daysSinceStart=Math.floor((parseDk(dateKey(today))-start)/86400000)+1;
-      if(daysSinceStart>0)maxDays=Math.min(365,daysSinceStart);
-    }
-  }
-  for(let i=0;i<maxDays;i++){
-    const d=new Date(today);d.setDate(today.getDate()-i);
-    const dk=dateKey(d);
-    const blocks=getRhythmBlocks(dk);
-    count+=blocks.filter(b=>b.cat==='enjoy'&&b.text===target).length;
-  }
-  // 기기에 없는 날짜는 서버에서 채운 뒤 목록을 한 번 다시 그림(6-1)
-  const from=new Date(today);from.setDate(today.getDate()-(maxDays-1));
-  ensureDaysCached('rblocks',dateKey(from),dateKey(today)).then(n=>{if(n&&typeof renderBookList==='function')renderBookList();}).catch(()=>{});
-  return count;
-}
-// 남은 예상 회차 계산. 데이터(회차)가 3회 미만이면 아직 추정하기 이르다고 판단해 null 반환.
-// sessionCount를 이미 계산해둔 경우 재계산 없이 그대로 전달 가능(호출부 중복 연산 방지).
-function estimateRemainingReadingSessions(book,sessionCount){
-  if(!book||book.status!=='reading')return null;
-  const sessions=sessionCount!=null?sessionCount:countReadingSessionsForBook(book);
-  if(sessions<3)return {sessions,ready:false};
-  let currentAmt,totalAmt;
-  if(book.unit==='percent'){
-    currentAmt=book.percent||0;totalAmt=100;
-  }else{
-    if(!book.totalPages)return null; // 전체 페이지 수를 모르면 추정 불가
-    currentAmt=book.pages||0;totalAmt=book.totalPages;
-  }
-  if(currentAmt<=0)return {sessions,ready:false};
-  const perSession=currentAmt/sessions;
-  const remaining=Math.max(totalAmt-currentAmt,0);
-  const remainingSessions=Math.ceil(remaining/perSession);
-  return {sessions,ready:true,remainingSessions};
-}
-// book에 연결된 contents 항목(startDate/endDate)을 찾아 읽는중="며칠째", 다읽음="며칠간" 문구를 만듦.
-// 통합 이후 book은 항상 contents 항목이므로 cid로 직접 찾음.
-function getBookDurationLabel(book){
-  const found=_findContentByCidNearMkInRange(book.cid,_bookScanMonths());
-  const item=found?found.list[found.idx]:null;
-  if(!item||!item.startDate)return null;
-  const start=parseDk(item.startDate);
-  if(book.status==='reading'){
-    const days=Math.max(1,Math.floor((parseDk(dateKey(new Date()))-start)/86400000)+1);
-    return `${days}일째 읽는 중`;
-  }
-  if(book.status==='done'&&item.endDate){
-    const end=parseDk(item.endDate);
-    const days=Math.max(1,Math.floor((end-start)/86400000)+1);
-    return `${days}일간 읽음`;
-  }
-  return null;
-}
-function renderBookList(){
-  const el=document.getElementById('rd-book-list');if(!el)return;
-  const books=getBooks().filter(b=>b.status===_rdTab).sort((a,b)=>(b.created||0)-(a.created||0));
-  if(!books.length){el.innerHTML='<div class="rd-empty">아직 항목이 없어요</div>';return;}
-  el.innerHTML=books.map(b=>{
-    const sub=b.status==='done'?'':(b.unit==='percent'?`${b.percent||0}%`:(b.totalPages?`${b.pages}/${b.totalPages}페이지`:`${b.pages||0}페이지`));
-    const timeStr=b.seconds?`${Math.floor(b.seconds/60)}분`:'';
-    const durLabel=getBookDurationLabel(b);
-    const sessionCount=b.status==='reading'?countReadingSessionsForBook(b):0;
-    const sessionStr=sessionCount>0?`${sessionCount}회차`:'';
-    const metaStr=[sub,timeStr,durLabel,sessionStr].filter(Boolean).join(' · ');
-    const est=b.status==='reading'?estimateRemainingReadingSessions(b,sessionCount):null;
-    const estHtml=est?(
-      est.ready
-        ?`<div class="rd-est-line">완독까지 약 ${est.remainingSessions}회 남았어요</div>`
-        :`<div class="rd-est-line dim">기록이 조금 더 쌓이면 예상 회차를 알려드릴게요</div>`
-    ):'';
-    const open=_rdOpenCid===b.cid;
-    const quoteOpen=_rdDoneQuoteBookCid===b.cid;
-    const commentOpen=_rdDoneCommentBookCid===b.cid;
-    const doneQuoteBlock=_rdTab==='done'?`
-        <div class="done-banner-row">
-          <div class="done-quote-chip" onclick="event.stopPropagation();toggleDoneBookQuotes('${b.cid}')">
-            <div class="done-quote-chip-inner" onclick="event.stopPropagation();toggleDoneBookQuotes('${b.cid}')"><i class="ti ti-quote ico-12" aria-hidden="true"></i> 수집한 문장</div>
-          </div>
-          <div class="done-comment-chip" onclick="event.stopPropagation();toggleDoneBookComments('${b.cid}')">
-            <div class="done-comment-chip-inner" onclick="event.stopPropagation();toggleDoneBookComments('${b.cid}')"><i class="ti ti-message-circle ico-12" aria-hidden="true"></i> 코멘트</div>
-          </div>
-        </div>
-        ${quoteOpen?`<div id="rd-done-quote-list-${b.cid}" style="margin-top:6px;"></div>
-        <div class="rd-quote-more" onclick="event.stopPropagation();openQuoteSheetCheck('${b.cid}')">+ 문장 추가</div>`:''}
-        ${commentOpen?`<div id="rd-done-comment-list-${b.cid}" style="margin-top:6px;"></div>`:''}`:'';
-    const detailRow=_rdTab==='done'?'':
-      `<div class="rd-detail-row">
-          <span class="rd-status-btn${b.status==='reading'?' active':''}" onclick="event.stopPropagation();setBookStatus('${b.cid}','reading')">읽는 중</span>
-          <span class="rd-status-btn${b.status==='done'?' active':''}" onclick="event.stopPropagation();setBookStatus('${b.cid}','done')">다 읽음</span>
-          <span class="rd-status-btn${b.status==='paused'?' active':''}" onclick="event.stopPropagation();setBookStatus('${b.cid}','paused')">중단</span>
-          <span class="rd-del-btn" onclick="event.stopPropagation();removeBook('${b.cid}')" title="삭제"><i class="ti ti-x ico-sz-13" aria-hidden="true"></i></span>
-        </div>`;
-    const titleRow=_rdTab==='done'?
-      `<div class="rd-book-title" style="display:flex;justify-content:space-between;align-items:center;">
-        <span>${escapeHtml(b.title)}</span>
-        <span class="rd-del-btn" onclick="event.stopPropagation();removeBook('${b.cid}')" title="삭제"><i class="ti ti-x ico-sz-13" aria-hidden="true"></i></span>
-      </div>`:
-      `<div class="rd-book-title">${escapeHtml(b.title)}</div>`;
-    return `<div class="rd-book-item${open?' open':''}" onclick="toggleBookDetail('${b.cid}')">
-      ${titleRow}
-      <div class="rd-book-meta">${metaStr}</div>
-      ${estHtml}
-      <div class="rd-book-detail">
-        ${detailRow}
-        ${doneQuoteBlock}
-      </div>
-    </div>`;
-  }).join('');
-}
-function toggleBookDetail(cid){_rdOpenCid=_rdOpenCid===cid?null:cid;_rdDoneQuoteBookCid=null;renderBookList();}
 function setBookStatus(cid,status,review){
   const book=getBooks().find(b=>b.cid===cid);if(!book)return;
   book.status=status;
@@ -14153,12 +13820,6 @@ function setBookStatus(cid,status,review){
   if(review){book.stars=review.stars||0;book.review=review.review||'';}
   upsertBookLocal(book); // book이 곧 contents 항목이므로 이 호출 하나로 contents 반영까지 끝남(구 syncReadingBookToContent 제거)
   renderReadingHub();
-  renderContentTimeline();
-}
-function removeBook(cid){
-  if(_rdOpenCid===cid)_rdOpenCid=null;
-  deleteBookLocal(cid); // book이 곧 contents 항목이므로 이 호출 하나로 contents 삭제까지 끝남
-  renderReadingHub(); // 아카이브 리스트뿐 아니라 상단(진행중 표시/커버 등)까지 즉시 갱신
   renderContentTimeline();
 }
 // ══════════════════════════════════════════════════════════
