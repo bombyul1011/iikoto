@@ -1576,6 +1576,33 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wl-tile.drag{position:fixed;z-index:9000;pointer-events:none;margin:0;box-shadow:0 8px 22px rgba(107,82,72,0.22);transform:scale(1.04) rotate(-1.5deg);background:rgba(255,250,240,0.98);}
 .wl-slot{height:38px;border-radius:11px;border:1.5px dashed color-mix(in srgb,var(--zb) 82%,transparent);background:rgba(var(--zr),0.12);}
 .content-hub-body{padding:16px 18px 30px;display:flex;flex-direction:column;gap:18px;}
+/* 콘텐츠 통합 허브 — 지금·기록·아카이브 탭(웰니스 탭과 같은 모양, 켜진 탭은 허브 아이콘 노랑) */
+.ch-tabs{display:flex;gap:6px;padding:4px 16px 6px;position:sticky;top:calc(env(safe-area-inset-top) + 52px);z-index:9;background:var(--bg);background-attachment:fixed;}
+.ch-tab{flex:1;display:flex;align-items:center;justify-content:center;gap:4px;padding:7px 4px;border-radius:10px;font-size:var(--dow-label-size);color:var(--tm);background:var(--card);border:1px solid var(--card-b);cursor:pointer;}
+.ch-tab i{font-size:var(--main-text-size);}
+.ch-tab.on{background:rgba(var(--pal-yellow-rgb),0.45);border-color:rgba(235,180,20,0.4);color:var(--pal-yellow-text);font-weight:500;}
+.ch-pane{display:flex;flex-direction:column;gap:18px;}
+.ch-pane .slabel{margin:0 2px -11px;display:flex;align-items:center;justify-content:space-between;}
+.ch-pane .slabel em{font-style:normal;letter-spacing:0;font-size:var(--dow-label-size);color:var(--ts);text-transform:none;}
+#ch-mstat,#ch-rquote{padding:12px 14px;}
+.chm-top{display:flex;align-items:flex-end;gap:14px;}
+.chm-big{font-size:24px;font-weight:500;color:var(--tp);line-height:1.15;}.chm-big small{font-size:12px;color:var(--ts);font-weight:400;}
+.chm-sub{padding-bottom:3px;font-size:var(--dow-label-size);color:var(--ts);}
+.chm-rows{margin-top:10px;}
+.chm-row{display:flex;align-items:center;gap:8px;padding:4px 0;}
+.chm-row .l{width:44px;font-size:var(--dow-label-size);}
+.chm-row .bar{flex:1;height:7px;border-radius:4px;background:rgba(var(--divider-rgb),0.2);overflow:hidden;}
+.chm-row .bar b{display:block;height:100%;}
+.chm-row .v{width:74px;text-align:right;font-size:var(--xs-label-size);color:var(--ts);}
+.chm-cells{display:flex;gap:6px;margin-top:8px;}
+.chm-cells>span{flex:1;text-align:center;font-size:var(--xs-label-size);color:var(--ts);background:rgba(255,255,255,0.45);border-radius:8px;padding:6px 2px;line-height:1.5;}
+.chm-cells b{display:block;font-size:13px;color:var(--tp);font-weight:500;}
+.chq-mark{font-size:26px;line-height:1;color:rgba(var(--pal-yellow-rgb),1);font-family:Georgia,serif;height:14px;}
+.chq-text{font-size:var(--main-text-size);line-height:1.7;color:var(--tp);padding:2px 2px 0;white-space:pre-line;word-break:keep-all;}
+.chq-foot{display:flex;align-items:center;gap:7px;margin-top:10px;padding-top:8px;border-top:1px dashed rgba(var(--divider-rgb),0.4);}
+.chq-foot img,.chq-foot .ph{width:14px;height:20px;border-radius:3px;object-fit:cover;flex-shrink:0;background:var(--card2);}
+.chq-foot span{flex:1;font-size:var(--xs-label-size);color:var(--ts);}
+.chq-foot i{font-size:15px;color:var(--ts);cursor:pointer;}
 .wcal-note-icon{color:var(--tm);opacity:0.65;cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;}
 .wcal-note-icon.has{opacity:1;color:var(--pal-mauvepink);}
 .wcal-status-badge{font-size:9.5px;font-weight:600;border-radius:6px;padding:2px 7px;flex-shrink:0;white-space:nowrap;}
@@ -3055,8 +3082,20 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
       <i class="ti ti-timeline" style="font-size:15px;color:var(--ts);" aria-hidden="true"></i>
     </div>
   </div>
+  <div class="ch-tabs" id="ch-tabs">
+    <div class="ch-tab on" data-t="now" onclick="chTab('now')"><i class="ti ti-clock" aria-hidden="true"></i>지금</div>
+    <div class="ch-tab" data-t="log" onclick="chTab('log')"><i class="ti ti-calendar" aria-hidden="true"></i>기록</div>
+    <div class="ch-tab" data-t="arch" onclick="chTab('arch')"><i class="ti ti-archive" aria-hidden="true"></i>아카이브</div>
+  </div>
   <div class="content-hub-body" id="content-hub-body">
+   <div class="ch-pane" id="ch-p-now">
     <div id="cwatch-main-card"></div>
+    <div class="slabel">이번 달<em id="ch-mstat-mon"></em></div>
+    <div class="card" id="ch-mstat"></div>
+    <div class="slabel">오늘의 문장<em id="ch-rq-count"></em></div>
+    <div class="card" id="ch-rquote"></div>
+   </div>
+   <div class="ch-pane" id="ch-p-log" style="display:none;">
     <div class="wcal-rainbow-wrap">
       <div class="wcal-rainbow-inner">
         <div style="display:flex;align-items:center;justify-content:center;gap:18px;margin:2px 0 6px;">
@@ -3071,12 +3110,11 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
       </div>
     </div>
     <div id="wcal-detail"></div>
-
-    <div class="slabel" style="margin-top:14px;">
-      <span>월별 아카이브</span>
-    </div>
+   </div>
+   <div class="ch-pane" id="ch-p-arch" style="display:none;">
     <div class="ch-month-banner-row" id="ch-month-banner-row"></div>
     <div id="ch-month-archive-grid"></div>
+   </div>
   </div>
 </div>
 
@@ -3136,7 +3174,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261210a"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261211a"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>

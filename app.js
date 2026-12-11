@@ -10227,7 +10227,7 @@ function renderCwatchMainCard(){
     const c=found?found.list[found.idx]:null;
     const posterHtml=c?_cswPosterHtml(c):_cswPosterHtml({cat:_cswCat||'drama'});
     const progressHtml=_cswProgressBarHtml(c)||'';
-    el.innerHTML=`<div class="rd-top playing" style="margin-bottom:14px;">
+    el.innerHTML=`<div class="rd-top playing">
       <div class="rd-top-inner">
         <div class="rd-top-main">
           ${posterHtml}
@@ -10240,7 +10240,7 @@ function renderCwatchMainCard(){
         ${progressHtml}
       </div>
     </div>`;
-    return;
+    _chSyncTick();return;
   }
   // 확인 단계 — 포스터를 눌러 이 작품 하나가 선택된 상태. ongoing.length===1 카드와 동일한 모양으로 보여주되,
   // 재생 링(cswRingSvg)만 실제 시작 트리거 — 포스터/제목 영역을 눌러도 아무 동작 없어 실수 시작을 방지.
@@ -10249,7 +10249,7 @@ function renderCwatchMainCard(){
     const c=found?found.list[found.idx]:null;
     if(!c){_cswPendingCid=null;_cswPendingMk=null;renderCwatchMainCard();return;}
     const progressHtml=_cswProgressBarHtml(c)||'';
-    el.innerHTML=`<div class="rd-top" style="margin-bottom:14px;">
+    el.innerHTML=`<div class="rd-top">
       <div class="rd-top-inner">
         <div class="rd-top-main">
           ${_cswPosterHtml(c)}
@@ -10264,48 +10264,64 @@ function renderCwatchMainCard(){
     </div>`;
     return;
   }
-  const ongoing=_getOngoingWatchingWithCid().filter(c=>c.cid);
-  if(!ongoing.length){
-    el.innerHTML=`<div class="rd-top" style="margin-bottom:14px;" onclick="openWatchPicker()">
+  // 통합 허브: 보는 콘텐츠와 읽는 책을 한 카드에서 — 책 스톱워치 진행 중·책을 고른 상태도 여기서 그림
+  if(_swRunning&&_swBookCid){
+    const book=getBooks().find(b=>b.cid===_swBookCid);
+    if(book){el.innerHTML=`<div class="rd-top playing">${_rdTopSingleHtml(book,true)}</div>`;updateStopwatchDisplay();_chSyncTick();return;}
+  }
+  if(_rdPendingCid){
+    const book=getBooks().find(b=>b.cid===_rdPendingCid);
+    if(book){el.innerHTML=`<div class="rd-top">${_rdTopSingleHtml(book,false)}</div>`;_chSyncTick();return;}
+  }
+  const items=_chNowItems();
+  if(!items.length){
+    el.innerHTML=`<div class="rd-top" onclick="openWatchPicker()">
       <div class="rd-top-inner" style="cursor:pointer;">
-        <div class="rd-top-title" style="color:var(--tm);">지금 보고 있는 작품이 없어요</div>
+        <div class="rd-top-title" style="color:var(--tm);">진행 중인 콘텐츠가 없어요</div>
         <div class="rd-top-sub">눌러서 시청을 시작해보세요</div>
       </div>
     </div>`;
-  }else if(ongoing.length===1){
-    const c=ongoing[0];
-    const progressHtml=_cswProgressBarHtml(c)||'';
-    el.innerHTML=`<div class="rd-top" style="margin-bottom:14px;">
-      <div class="rd-top-inner">
-        <div class="rd-top-main">
-          ${_cswPosterHtml(c)}
-          <div style="flex:1;min-width:0;">
-            <div class="rd-top-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.title||'')}</div>
-            <div class="rd-top-sub">시청 시작 전</div>
-          </div>
-          <div class="rd-top-sw">${cswRingSvg(c.cid,c._mk,false)}</div>
-        </div>
-        ${progressHtml}
-      </div>
-    </div>`;
+  }else if(items.length===1){
+    el.innerHTML=`<div class="rd-top"><div class="rd-top-inner">${_chNowSlide(items[0])}</div></div>`;
   }else{
-    el.innerHTML=`<div class="rd-top" style="margin-bottom:14px;"><div class="rd-top-inner">`+buildSwipeCardHtml(ongoing,c=>{
-      // 1개일 때(위 ongoing.length===1 분기)와 동일한 마크업 그대로 재사용 — 스톱워치 링(cswRingSvg) 포함.
-      // 이전엔 별도 인라인 스타일로 새로 짜면서 스톱워치 링 자체가 누락되어 있었음.
-      const progressHtml=_cswProgressBarHtml(c)||'';
-      return `<div class="rd-top-main" onclick="selectPendingWatch('${c.cid}','${c._mk}')" style="cursor:pointer;">
-          ${_cswPosterHtml(c)}
-          <div style="flex:1;min-width:0;">
-            <div class="rd-top-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.title||'')}</div>
-            <div class="rd-top-sub">시청 시작 전</div>
-          </div>
-          <div class="rd-top-sw">${cswRingSvg(c.cid,c._mk,false)}</div>
-        </div>
-        ${progressHtml}`;
-    })+`</div></div>`;
+    el.innerHTML=`<div class="rd-top"><div class="rd-top-inner">`+buildSwipeCardHtml(items,_chNowSlide)+`</div></div>`;
     bindSwipeCard('cwatch-main-card');
   }
+  _chSyncTick();
 }
+// 진행 중 목록 — 보는 드라마·영화와 읽는 책을 최근 활동 순으로
+function _chNowItems(){
+  const ts=v=>typeof v==='number'?v:(Date.parse(v)||0);
+  return [..._getOngoingWatchingWithCid().filter(c=>c.cid).map(c=>({k:'w',c})),..._getOngoingReadingWithCid().map(c=>({k:'r',c}))]
+    .sort((a,b)=>ts(b.c.lastActivityAt)-ts(a.c.lastActivityAt));
+}
+function _chNowSlide(it){
+  const c=it.c;
+  if(it.k==='r')return `<div onclick="chPickNow('r','${c.cid}')" style="cursor:pointer;">${_rdTopInnerBodyHtml(c,false)}</div>`;
+  return `<div class="rd-top-main" onclick="chPickNow('w','${c.cid}','${c._mk}')" style="cursor:pointer;">
+      ${_cswPosterHtml(c)}
+      <div style="flex:1;min-width:0;">
+        <div class="rd-top-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.title||'')}</div>
+        <div class="rd-top-sub">시청 시작 전</div>
+      </div>
+      <div class="rd-top-sw">${cswRingSvg(c.cid,c._mk,false)}</div>
+    </div>
+    ${_cswProgressBarHtml(c)||''}`;
+}
+// 카드에서 하나를 고르면 그것만 남긴 카드로 — 실제 시작은 그 카드의 재생 링에서(실수 탭 방지, 기존 규칙 그대로)
+function chPickNow(k,cid,mk){
+  if(k==='w'){_rdPendingCid=null;_cswPendingCid=cid;_cswPendingMk=mk;}
+  else{_cswPendingCid=null;_cswPendingMk=null;_rdPendingCid=cid;renderRdQuotes();}
+  renderCwatchMainCard();
+}
+// 시청 스톱워치 시간 글자 — 허브가 열려 있고 시청 중일 때만 1초마다
+let _chTickT=null;
+function _chSyncTick(){
+  const need=_cswRunning&&document.getElementById('content-hub-ov').classList.contains('on');
+  if(need){_chTick();if(!_chTickT)_chTickT=setInterval(_chTick,1000);}
+  else if(_chTickT){clearInterval(_chTickT);_chTickT=null;}
+}
+function _chTick(){if(_cswRunning&&_cswStartTs)_paintSwRing('watch',Math.max(0,Math.floor((Date.now()-_cswStartTs)/1000)));}
 // 포스터 탭 — 즉시 시작하지 않고 이 작품만 남긴 카드로 전환. 실제 시작은 그 카드의 재생 링(cswRingSvg)에서.
 function selectPendingWatch(cid,mk){
   _cswPendingCid=cid;_cswPendingMk=mk;
@@ -12940,17 +12956,63 @@ function openContentHub(){
   _wcalRefresh();
   renderChHubMonthBanners();
   chExpandMonth(monthKey(new Date())); // 당월을 기본으로 펼쳐서 시작
-  renderCwatchMainCard();
+  chTab('now');
 }
 function closeContentHub(){
   document.getElementById('content-hub-ov').classList.remove('on');
-  _cswPendingCid=null;_cswPendingMk=null; // 코너를 나가면 선택 상태 초기화 — 다시 들어오면 병렬 카드가 미선택 상태로 시작
+  _cswPendingCid=null;_cswPendingMk=null;_rdPendingCid=null; // 코너를 나가면 선택 상태 초기화 — 다시 들어오면 병렬 카드가 미선택 상태로 시작
+  _chSyncTick();
 }
 // 코너 상단 "콘텐츠" 라벨 탭 — 나갔다 들어오지 않아도 바로 선택 초기화. 스톱워치 진행중일 땐 무의미하므로 무시.
 function resetContentWatchSelection(){
-  if(_cswRunning)return;
-  _cswPendingCid=null;_cswPendingMk=null;
+  if(_cswRunning||_swRunning)return;
+  _cswPendingCid=null;_cswPendingMk=null;_rdPendingCid=null;
   renderCwatchMainCard();
+}
+// ── 통합 허브 탭: 지금(진행 카드·이번 달·오늘의 문장) · 기록(감상달력) · 아카이브(월별) ──
+function chTab(t){
+  document.querySelectorAll('#ch-tabs .ch-tab').forEach(e=>e.classList.toggle('on',e.dataset.t===t));
+  ['now','log','arch'].forEach(k=>{document.getElementById('ch-p-'+k).style.display=k===t?'':'none';});
+  document.getElementById('content-hub-ov').scrollTop=0;
+  if(t==='now'){renderCwatchMainCard();_chRenderMonthStat();_chRenderRandQuote();}
+}
+// 이번 달 배너 — 감상 시간은 content_daily_log(지난달 1일~오늘) 한 번 받아 분류별로 합산, 끝낸 것·문장 수는 기기에 있는 데이터로
+async function _chRenderMonthStat(){
+  const el=document.getElementById('ch-mstat');if(!el)return;
+  const now=new Date(),mk=monthKey(now),pmk=monthKey(new Date(now.getFullYear(),now.getMonth()-1,1));
+  document.getElementById('ch-mstat-mon').textContent=`${now.getMonth()+1}월`;
+  const fin=getContentsWithCarry(mk).filter(c=>isFinishedStatus(c.status)&&(c.endDate||'').slice(0,7)===mk);
+  const UNIT={drama:'편',movie:'편',book:'권',music:'곡'},LB={drama:'드라마',movie:'영화',book:'책',music:'음악'};
+  const finTxt=['drama','movie','book','music'].map(k=>{const n=fin.filter(c=>c.cat===k).length;return n?`${LB[k]} ${n}${UNIT[k]}`:'';}).filter(Boolean).join(' · ')||'—';
+  const qN=getQuotes().filter(q=>q.created&&monthKey(new Date(q.created))===mk).length;
+  const rows=navigator.onLine?await supaFetch(`content_daily_log?date_key=gte.${pmk}-01&date_key=lte.${dateKey(now)}&select=date_key,content_cid,seconds`):null;
+  const sec={drama:0,book:0,movie:0},days=new Set();let prev=0;
+  (rows||[]).forEach(r=>{
+    const s=r.seconds||0;if(!s)return;
+    if(r.date_key.slice(0,7)!==mk){prev+=s;return;}
+    const f=_findContentByCidNearMk(r.content_cid,mk),cat=f?f.list[f.idx].cat:null;
+    if(sec[cat]!=null){sec[cat]+=s;days.add(r.date_key);}
+  });
+  const tot=sec.drama+sec.book+sec.movie,h=v=>(v/3600).toFixed(1),max=Math.max(sec.drama,sec.book,sec.movie,1);
+  const row=(k,c)=>{const d=(rows||[]).filter(r=>r.date_key.slice(0,7)===mk&&r.seconds).filter(r=>{const f=_findContentByCidNearMk(r.content_cid,mk);return f&&f.list[f.idx].cat===k;});
+    const dn=new Set(d.map(r=>r.date_key)).size;
+    return `<div class="chm-row"><span class="l" style="color:var(--pal-${c}-text)">${LB[k]}</span><span class="bar"><b style="width:${sec[k]?Math.max(4,sec[k]/max*100):0}%;background:rgba(var(--pal-${c}-rgb),0.95)"></b></span><span class="v">${sec[k]?`${h(sec[k])}h · ${dn}일`:'—'}</span></div>`;};
+  el.innerHTML=`<div class="chm-top"><div class="chm-big">${rows?h(tot):'–'}<small>시간</small></div><div class="chm-sub">${rows?`지난달 ${h(prev)}시간 · 감상한 날 ${days.size}일`:'오프라인이라 시간을 불러오지 못했어요'}</div></div>
+    <div class="chm-rows">${row('drama','pink')}${row('book','yellow')}${row('movie','sky')}</div>
+    <div class="chm-cells"><span>하루 평균<b>${days.size?(tot/3600/days.size).toFixed(1)+'시간':'—'}</b></span><span>끝낸 것<b>${escapeHtml(finTxt)}</b></span><span>모은 문장<b>${qN}개</b></span></div>`;
+}
+// 오늘의 문장 — 모은 문장 중 하나를 무작위로(새로고침 아이콘으로 다른 문장)
+let _chRqCid=null;
+function _chRenderRandQuote(next){
+  const el=document.getElementById('ch-rquote');if(!el)return;
+  const qs=getQuotes().filter(q=>q.text);
+  document.getElementById('ch-rq-count').textContent=qs.length?`${qs.length}개 중`:'';
+  if(!qs.length){el.innerHTML='<div class="rd-quote-empty">아직 모은 문장이 없어요</div>';return;}
+  let q=qs.find(x=>x.cid===_chRqCid);
+  if(next||!q){const pool=qs.length>1?qs.filter(x=>x.cid!==_chRqCid):qs;q=pool[Math.floor(Math.random()*pool.length)];_chRqCid=q.cid;}
+  const b=getBooks().find(x=>x.cid===q.bookCid);
+  el.innerHTML=`<div class="chq-mark">“</div><div class="chq-text">${escapeHtml(q.text)}</div>
+    <div class="chq-foot">${b&&b.poster?`<img src="${safeUrl(b.poster)}" alt="">`:'<i class="ph"></i>'}<span>${escapeHtml(b?b.title:'')}</span><i class="ti ti-refresh" role="button" aria-label="다른 문장" onclick="_chRenderRandQuote(true)"></i></div>`;
 }
 
 // ══════════════════════════════════════════════════════════
@@ -13519,8 +13581,6 @@ function restoreStopwatchUI(){
   const homeBtn=document.querySelector('.reading-icon-btn');
   if(homeBtn)homeBtn.classList.toggle('sw-active',_swRunning);
   if(!_swRunning)return;
-  const timeEl=document.getElementById('rd-sw-time');
-  if(!timeEl)return;
   updateStopwatchDisplay();
 }
 // running=true(이미 이 책으로 스톱워치가 도는 중)면 시작 즉시 재생 상태로 그림 — restoreStopwatchUI가 다시 덧씌움.
@@ -13529,8 +13589,7 @@ function restoreStopwatchUI(){
 // 코드에서 getElementById로 참조하므로, 실제 running인 인스턴스에만 부여.
 function swRingSvg(cid,running){
   const gradId=`rdSwGrad-${cid}`;
-  const idAttrs=running?` id="rd-sw-ring-wrap"`:'';
-  return `<div class="rd-sw-ring-wrap${running?' spinning':''}"${idAttrs} onclick="event.stopPropagation();toggleStopwatch('${cid}')">
+  return `<div class="rd-sw-ring-wrap${running?' spinning':''}" onclick="event.stopPropagation();toggleStopwatch('${cid}')">
     <div class="rd-sw-bg"></div>
     <svg class="rd-sw-ring-svg" width="76" height="76" viewBox="0 0 76 76">
       <defs>
@@ -13542,18 +13601,27 @@ function swRingSvg(cid,running){
         </linearGradient>
       </defs>
       <circle cx="38" cy="38" r="32" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="4.5"/>
-      <circle${running?' id="rd-sw-ring"':''} cx="38" cy="38" r="32" fill="none" stroke="url(#${gradId})" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${RD_SW_C}" stroke-dashoffset="${RD_SW_C}"/>
+      <circle${running?' data-sw-ring="book"':''} cx="38" cy="38" r="32" fill="none" stroke="url(#${gradId})" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${RD_SW_C}" stroke-dashoffset="${RD_SW_C}"/>
     </svg>
-    <div class="rd-sw-face"${running?' id="rd-sw-face"':''} style="${running?'display:none;':''}"><i class="ti ti-player-play" style="font-size:20px;" aria-hidden="true"></i></div>
-    <div class="rd-sw-time"${running?' id="rd-sw-time"':''} style="display:${running?'flex':'none'};">00:00</div>
+    <div class="rd-sw-face" style="${running?'display:none;':''}"><i class="ti ti-player-play" style="font-size:20px;" aria-hidden="true"></i></div>
+    <div class="rd-sw-time"${running?' data-sw-time="book"':''} style="display:${running?'flex':'none'};">00:00</div>
   </div>`;
 }
 // 시청 스톱워치용 원형 링 — swRingSvg와 동일한 디자인, id/onclick만 시청 전용으로 분리(독서 스톱워치와 동시에 떠도 충돌 없게)
 // 초단위 표시 없이 재생/정지 아이콘만 토글하는 원탭 버튼 — 독서 스톱워치의 링(cswRingSvg 구버전)보다 훨씬 가벼움
+// 시청 스톱워치 링 — 책 스톱워치(swRingSvg)와 같은 모양: 재생 중엔 흐른 시간과 한 시간에 한 바퀴 차는 무지개 테두리.
+// 시간 갱신은 콘텐츠 허브가 열려 있을 때만 1초마다(_chSyncTick) — 닫혀 있으면 쉬고, 다시 열면 시작 시각 기준으로 바로 맞춤.
 function cswRingSvg(cid,mk,running){
+  const gradId=`cswGrad-${cid}`;
   return `<div class="rd-sw-ring-wrap${running?' spinning cwatch-active':''}" onclick="event.stopPropagation();toggleContentStopwatch('${cid}','${mk}')">
     <div class="rd-sw-bg"></div>
-    <div class="rd-sw-face"><i class="ti ${running?'ti-player-stop-filled':'ti-player-play'}" style="font-size:20px;" aria-hidden="true"></i></div>
+    <svg class="rd-sw-ring-svg" width="76" height="76" viewBox="0 0 76 76">
+      <defs><linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ff9ec0"/><stop offset="30%" stop-color="#ffcf86"/><stop offset="60%" stop-color="#8fe3c0"/><stop offset="100%" stop-color="#9cc8ff"/></linearGradient></defs>
+      <circle cx="38" cy="38" r="32" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="4.5"/>
+      <circle${running?' data-sw-ring="watch"':''} cx="38" cy="38" r="32" fill="none" stroke="url(#${gradId})" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${RD_SW_C}" stroke-dashoffset="${RD_SW_C}"/>
+    </svg>
+    <div class="rd-sw-face" style="${running?'display:none;':''}"><i class="ti ti-player-play" style="font-size:20px;" aria-hidden="true"></i></div>
+    <div class="rd-sw-time"${running?' data-sw-time="watch"':''} style="display:${running?'flex':'none'};">00:00</div>
   </div>`;
 }
 // 병렬 진행중(2개 이상)일 때 도트 탭 전환 카드 — buildSingleHtml(item)은 "카드 내용물"만 반환해야 함
@@ -13671,6 +13739,10 @@ function _rdSelectedBook(){
   return null;
 }
 function renderRdTop(){
+  _renderRdTopOnly();
+  if(document.getElementById('content-hub-ov').classList.contains('on'))renderCwatchMainCard(); // 통합 허브 카드도 같은 상태로
+}
+function _renderRdTopOnly(){
   const el=document.getElementById('rd-top');if(!el)return;
   el.classList.toggle('playing',_swRunning);
   if(_swRunning&&_swBookCid){
@@ -13679,7 +13751,7 @@ function renderRdTop(){
   }
   if(_rdPendingCid){
     const book=getBooks().find(b=>b.cid===_rdPendingCid);
-    if(!book){_rdPendingCid=null;renderRdTop();return;}
+    if(!book){_rdPendingCid=null;_renderRdTopOnly();return;}
     el.innerHTML=_rdTopSingleHtml(book,false);
     return;
   }
@@ -15540,13 +15612,13 @@ function updateStopwatchDisplay(){
   // 경과시간 재계산은 팩토리 onTick 콜백(_swSw 정의부)에서 이미 처리되어 _swSeconds에 미러됨 —
   // 여기선 화면 복귀(visibilitychange) 시 즉시 보정 호출용으로도 그대로 재사용되므로 그 경우엔 아래서 재계산.
   if(_swRunning)_swSeconds=Math.floor((Date.now()-_swStartTs)/1000);
-  const m=Math.floor(_swSeconds/60),s=_swSeconds%60;
-  const timeEl=document.getElementById('rd-sw-time');
-  if(timeEl)timeEl.textContent=`${pad(m)}:${pad(s)}`;
-  const pct=(_swSeconds%3600)/3600;
-  const offset=RD_SW_C-(RD_SW_C*pct);
-  const ringEl=document.getElementById('rd-sw-ring');
-  if(ringEl)ringEl.setAttribute('stroke-dashoffset',offset);
+  _paintSwRing('book',_swSeconds);
+}
+// 스톱워치 링 공용 그리기 — 시간 글자와 한 시간에 한 바퀴 차는 테두리. 같은 링이 여러 화면에 있어도 모두 갱신(data 속성으로 찾음)
+function _paintSwRing(kind,sec){
+  const m=Math.floor(sec/60),ss=sec%60,txt=`${pad(m)}:${pad(ss)}`,off=RD_SW_C-(RD_SW_C*((sec%3600)/3600));
+  document.querySelectorAll(`[data-sw-time="${kind}"]`).forEach(e=>{e.textContent=txt;});
+  document.querySelectorAll(`[data-sw-ring="${kind}"]`).forEach(e=>e.setAttribute('stroke-dashoffset',off));
 }
 document.addEventListener('visibilitychange',function(){
   if(!document.hidden){reconcileStopwatchesWithBlocks();setTimeout(checkLongRunningContent,1000);} // 다른 기기에서 취침시각/종료가 반영됐을 수 있으므로 복귀할 때마다 확인
