@@ -797,10 +797,10 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .td-strip{padding:6px;display:flex;align-items:center;gap:4px;margin-bottom:8px;border-radius:12px;border:1px solid rgba(255,210,200,.28);background:rgba(255,250,240,.5);} /* 날짜칩(.day-btn)과 같은 미색 */
 #td-sec-meal .card{box-shadow:none;border-radius:20px;} /* 수면카드처럼 그림자 없이 */
 .td-cell{flex:1;min-width:0;text-align:center;padding:5px 2px;border-radius:10px;cursor:pointer;}
-.td-cell .t{display:flex;align-items:center;justify-content:center;gap:3px;font-size:10.5px;color:var(--ts);}
+.td-cell .t{display:flex;align-items:center;justify-content:center;gap:3px;font-size:var(--xs-label-size);color:var(--tm);}
 .td-cell .t i{font-size:12px;}
-.td-cell .v{font-size:15px;font-weight:500;color:var(--tp);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.td-cell .v small{font-size:11px;color:var(--ts);font-weight:400;}
+.td-cell .v{font-size:calc(var(--dow-label-size) + 1px);font-weight:500;color:var(--ts);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;} /* 수면카드 숫자(.sleep-top-num)와 같은 크기·굵기 */
+.td-cell .v small{font-size:var(--xs-label-size);color:var(--tm);font-weight:400;margin-left:1px;}
 .td-sep{width:1px;align-self:stretch;background:rgba(195,175,168,0.3);}
 .td-sec{margin-bottom:6px;}
 #td-sec-habit .habit-check-name{display:none;}
@@ -2129,7 +2129,6 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
         </div>
         <div class="goal-wrap" id="weekly-goal-wrap"></div>
       </div>
-      <div class="slabel" style="margin-top:20px;">리듬 모아보기</div>
       <div class="card" id="weekly-rhythm-bars"></div>
       <div id="weekly-stat-bar"></div>
     </div>
@@ -3103,7 +3102,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261211i"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261211j"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>
