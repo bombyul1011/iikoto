@@ -2756,8 +2756,8 @@ function openMorningPick(i){
     _mpsChoices=_getOngoingReadingWithCid().slice(0,4).map(b=>({label:'독서 - '+b.title,cid:b.cid,kind:'book'}))
       .concat(_getOngoingWatchingWithCid().slice(0,4).map(w=>({label:(w.cat==='drama'?'드라마':'영화')+' - '+w.title,cid:w.cid,kind:'watch'})));
     if(p.kind==='watch')_mpsChoices.sort((a,b)=>(a.kind==='watch'?-1:1)-(b.kind==='watch'?-1:1));
-    document.getElementById('mps-sub').textContent='감상 · '+(p.kind==='watch'?'드라마·영화 허브':'독서 허브');
-    lab=p.kind==='watch'?'보는 중인 작품':'읽는 중인 책 (독서 허브)';
+    document.getElementById('mps-sub').textContent='감상 · 콘텐츠 허브';
+    lab=p.kind==='watch'?'보는 중인 작품':'읽는 중인 책';
   }else{
     _mpsChoices=(RHYTHM_QUICK_CHOICES[p.cat]||[]).map(x=>({label:x.label}));
     document.getElementById('mps-sub').textContent=c.label;
@@ -3833,7 +3833,7 @@ function isVacationDate(dOrDk){
 function _invalidateVacationCache(){
   Object.keys(_vacationDateCache).forEach(k=>delete _vacationDateCache[k]);
   if(typeof renderHabitMonthly==='function')renderHabitMonthly();
-  if(typeof renderWeeklyHabitBox==='function')renderWeeklyHabitBox();
+  refreshWeekBoard();
 }
 // ── 연속일정(며칠간 이어지는 일정) 공용 조회 함수 ──
 // 특정 날짜(dk)를 범위(startDate~eventEndDate)로 품고 있는 연속일정을 전부 찾아 반환.
@@ -4168,14 +4168,6 @@ function _findContentByCidNearMkInRange(cid,monthsBack){
     if(idx>=0)return{mk,list,idx};
   }
   return null;
-}
-function deleteBookLocal(cid){
-  const found=_findContentByCidNearMkInRange(cid,_bookScanMonths());
-  if(!found)return;
-  addDelPending('contents',found.mk,cid);
-  found.list.splice(found.idx,1);
-  saveContents(found.mk,found.list);
-  delete _bookTodayMap[cid];
 }
 function markReadingActivityToday(){
   const key='reading_dates';
@@ -5169,13 +5161,13 @@ function applySleepCollapseState(){
   const card=document.getElementById('sleep-card');if(!card)return;
   const label=document.getElementById('sleep-label');
   const collapseBtn=document.getElementById('sleep-manual-collapse-btn');
-  const collapsed=_sleepCollapseOverride!==null?_sleepCollapseOverride:shouldSleepAutoCollapse();
+  // 오늘탭 상태 한 줄(td-strip)이 있으면 수면카드는 그 줄에서 열 때만 보이고, 열리면 항상 펼친 상태 — 라벨·접기 버튼은 쓰지 않음
+  const strip=!!document.getElementById('td-strip');
+  const collapsed=strip?false:(_sleepCollapseOverride!==null?_sleepCollapseOverride:shouldSleepAutoCollapse());
   card.classList.toggle('collapsed',collapsed);
-  // 접힌 상태: 라벨 자체는 숨김(요약 줄의 chevron-down이 펼치기 역할 대신함)
-  // 펼친 상태: 라벨 노출 + 우측 접기 버튼 노출
-  if(label)label.style.display=collapsed?'none':'';
-  if(collapseBtn)collapseBtn.style.display=collapsed?'none':'';
-  if(typeof renderTodayStrip==='function')renderTodayStrip();
+  if(label)label.style.display=(strip||collapsed)?'none':'';
+  if(collapseBtn)collapseBtn.style.display=(strip||collapsed)?'none':'';
+  if(strip)renderTodayStrip();
 }
 function toggleSleepCollapse(e){
   if(e)e.stopPropagation(); // 라벨의 접기 버튼과 collapsed-row 클릭이 겹치지 않도록
@@ -7709,7 +7701,7 @@ function makeHabitMiniCheckRow(){
       wrap.replaceWith(fresh);
       refreshEveningFlowerCard();
       if(document.getElementById('v-monthly')&&document.getElementById('v-monthly').classList.contains('on'))renderHabitMonthly();
-      if(document.getElementById('v-weekly')&&document.getElementById('v-weekly').classList.contains('on'))renderWeeklyHabitBox();
+      if(document.getElementById('v-weekly')&&document.getElementById('v-weekly').classList.contains('on'))refreshWeekBoard();
     });
     wrap.appendChild(badge);
   });
@@ -9271,7 +9263,7 @@ function buildWeekStrip(){
     el.innerHTML=_rhythmRingSvg(dk,d.getDate(),today)+`<div class="day-name">${DAYS[d.getDay()]}</div>`+(habits.length?`<div class="day-hb">${dots}</div>`:'');
     el.addEventListener('click',()=>{
       const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#wk-day-card'))ae.blur();
-      _wkSelDk=dk;buildWeekStrip();renderDailyOneLineWeek();
+      _wkSelDk=dk;refreshWeekBoard();
     });
     strip.appendChild(el);
   }
@@ -10258,49 +10250,33 @@ function _cswProgressBarHtml(c,compact){
     </div>
     <div class="rd-top-sub" style="margin-top:-4px;${subAlign}">${cur}/${c.totalUnit}${unitLabel}</div>`;
 }
+// 시청 카드 본문 — 진행 중·고른 상태·목록 슬라이드가 같은 모양을 쓰도록 한 곳에서 만듦
+function _chWatchBodyHtml(c,cid,mk,title,sub,running,onclick){
+  return `<div class="rd-top-main"${onclick?` onclick="${onclick}" style="cursor:pointer;"`:''}>
+      ${_cswPosterHtml(c||{cat:_cswCat||'drama'})}
+      <div style="flex:1;min-width:0;">
+        <div class="rd-top-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(title||'')}</div>
+        <div class="rd-top-sub">${sub}</div>
+      </div>
+      <div class="rd-top-sw">${cswRingSvg(cid,mk,running)}</div>
+    </div>
+    ${(c&&_cswProgressBarHtml(c))||''}`;
+}
 function renderCwatchMainCard(){
   const el=document.getElementById('cwatch-main-card');if(!el)return;
   if(_cswRunning&&_cswCid){
     const found=_findContentByCidNearMk(_cswCid,_chArchiveMk||monthKey(new Date()));
     const c=found?found.list[found.idx]:null;
-    const posterHtml=c?_cswPosterHtml(c):_cswPosterHtml({cat:_cswCat||'drama'});
-    const progressHtml=_cswProgressBarHtml(c)||'';
-    el.innerHTML=`<div class="rd-top playing">
-      <div class="rd-top-inner">
-        <div class="rd-top-main">
-          ${posterHtml}
-          <div style="flex:1;min-width:0;">
-            <div class="rd-top-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(_cswTitle||'')}</div>
-            <div class="rd-top-sub">시청 중</div>
-          </div>
-          <div class="rd-top-sw">${cswRingSvg(_cswCid,found?found.mk:monthKey(new Date()),true)}</div>
-        </div>
-        ${progressHtml}
-      </div>
-    </div>`;
+    el.innerHTML=`<div class="rd-top playing"><div class="rd-top-inner">${_chWatchBodyHtml(c,_cswCid,found?found.mk:monthKey(new Date()),_cswTitle,'시청 중',true)}</div></div>`;
     _chSyncTick();return;
   }
-  // 확인 단계 — 포스터를 눌러 이 작품 하나가 선택된 상태. ongoing.length===1 카드와 동일한 모양으로 보여주되,
-  // 재생 링(cswRingSvg)만 실제 시작 트리거 — 포스터/제목 영역을 눌러도 아무 동작 없어 실수 시작을 방지.
+  // 확인 단계 — 포스터를 눌러 이 작품 하나가 선택된 상태. 재생 링(cswRingSvg)만 실제 시작 트리거 — 포스터/제목을 눌러도 동작 없음(실수 시작 방지)
   if(_cswPendingCid){
     const found=_findContentByCidNearMk(_cswPendingCid,_cswPendingMk||_chArchiveMk||monthKey(new Date()));
     const c=found?found.list[found.idx]:null;
     if(!c){_cswPendingCid=null;_cswPendingMk=null;renderCwatchMainCard();return;}
-    const progressHtml=_cswProgressBarHtml(c)||'';
-    el.innerHTML=`<div class="rd-top">
-      <div class="rd-top-inner">
-        <div class="rd-top-main">
-          ${_cswPosterHtml(c)}
-          <div style="flex:1;min-width:0;">
-            <div class="rd-top-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.title||'')}</div>
-            <div class="rd-top-sub">재생 버튼을 눌러 시작하세요</div>
-          </div>
-          <div class="rd-top-sw">${cswRingSvg(c.cid,c._mk||_cswPendingMk,false)}</div>
-        </div>
-        ${progressHtml}
-      </div>
-    </div>`;
-    return;
+    el.innerHTML=`<div class="rd-top"><div class="rd-top-inner">${_chWatchBodyHtml(c,c.cid,c._mk||_cswPendingMk,c.title,'재생 버튼을 눌러 시작하세요',false)}</div></div>`;
+    _chSyncTick();return;
   }
   // 통합 허브: 보는 콘텐츠와 읽는 책을 한 카드에서 — 책 스톱워치 진행 중·책을 고른 상태도 여기서 그림
   if(_swRunning&&_swBookCid){
@@ -10336,15 +10312,7 @@ function _chNowItems(){
 function _chNowSlide(it){
   const c=it.c;
   if(it.k==='r')return `<div onclick="chPickNow('r','${c.cid}')" style="cursor:pointer;">${_rdTopInnerBodyHtml(c,false)}</div>`;
-  return `<div class="rd-top-main" onclick="chPickNow('w','${c.cid}','${c._mk}')" style="cursor:pointer;">
-      ${_cswPosterHtml(c)}
-      <div style="flex:1;min-width:0;">
-        <div class="rd-top-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.title||'')}</div>
-        <div class="rd-top-sub">시청 시작 전</div>
-      </div>
-      <div class="rd-top-sw">${cswRingSvg(c.cid,c._mk,false)}</div>
-    </div>
-    ${_cswProgressBarHtml(c)||''}`;
+  return _chWatchBodyHtml(c,c.cid,c._mk,c.title,'시청 시작 전',false,`chPickNow('w','${c.cid}','${c._mk}')`);
 }
 // 카드에서 하나를 고르면 그것만 남긴 카드로 — 실제 시작은 그 카드의 재생 링에서(실수 탭 방지, 기존 규칙 그대로)
 function chPickNow(k,cid,mk){
@@ -11315,7 +11283,7 @@ function saveDailyOneLine(dk,text){
   markGPending(S.key('oneline',dk));
   gpendUpAndClear(S.key('oneline',dk));
 }
-function renderDailyOneLineWeek(){
+function renderWkDayCard(){
   const el=document.getElementById('wk-day-card');if(!el)return;
   const now=new Date();
   const dk=_wkSelKey();const d=parseDk(dk);
@@ -11330,7 +11298,7 @@ function renderDailyOneLineWeek(){
     const inp=document.createElement('input');
     inp.type='text';inp.value=getDailyOneLine(dk);inp.autocomplete='off';
     inp.placeholder=isToday?'오늘 하루 한 줄...':'이날의 한 줄...';
-    inp.addEventListener('blur',()=>{saveDailyOneLine(dk,inp.value.trim());setTimeout(()=>{if(!row.isConnected)return;const ae=document.activeElement;if(ae&&row.parentNode.contains(ae))return;if(!row.parentNode.querySelector('.od-box'))renderDailyOneLineWeek();},150);});
+    inp.addEventListener('blur',()=>{saveDailyOneLine(dk,inp.value.trim());setTimeout(()=>{if(!row.isConnected)return;const ae=document.activeElement;if(ae&&row.parentNode.contains(ae))return;if(!row.parentNode.querySelector('.od-box'))renderWkDayCard();},150);});
     inp.addEventListener('keydown',e=>{if(e.key==='Enter')inp.blur();});
     row.appendChild(inp);
     // 하루한줄 초안 — 21시 이후, 오늘 칸이 비어 있을 때만
@@ -11523,7 +11491,7 @@ function recordMealTime(dk,k){
 const HABIT_COLOR_BG={mint:'var(--pal-mint-bg)',pink:'var(--pal-pink-bg)',sky:'var(--pal-sky-bg)',yellow:'var(--pal-yellow-bg)',lavender:'var(--pal-lavender-bg)',orange:'var(--pal-orange-bg)',warmgray:'var(--pal-warmgray-bg)',lime:'var(--pal-lime-bg)'};
 const HABIT_COLOR_TEXT={mint:'var(--pal-mint-text)',pink:'var(--pal-pink-text)',sky:'var(--pal-sky-text)',yellow:'var(--pal-yellow-text)',lavender:'var(--pal-lavender-text)',orange:'var(--pal-orange-text)',warmgray:'var(--pal-warmgray-text)',lime:'var(--pal-lime-text)'};
 const HABIT_COLOR_BORDER={mint:'var(--pal-mint-border)',pink:'var(--pal-pink-border)',sky:'var(--pal-sky-border)',yellow:'var(--pal-yellow-border)',lavender:'var(--pal-lavender-border)',orange:'var(--pal-orange-border)',warmgray:'var(--pal-warmgray-border)',lime:'var(--pal-lime-border)'};
-// 배경으로 넓게 깔리는 곳(이번주 해빗현황 도트 등)엔 solid 대신 이 연한톤을 사용 — 파스텔 기조 유지
+// 배경으로 넓게 깔리는 곳(체크된 해빗 칸 등)엔 solid 대신 이 연한톤을 사용 — 파스텔 기조 유지
 function getHabitColorSoft(colorKey){
   return HABIT_COLOR_BG[colorKey]||'var(--pal-pink-bg)';
 }
@@ -11536,7 +11504,7 @@ function getHabitColorBorder(colorKey){
 function renderDailyHabitCheck(){
   const el=document.getElementById('daily-habit-box');if(!el)return;
   const habits=getActiveHabits();
-  if(!habits.length){el.innerHTML='<div style="font-size:var(--dow-label-size);color:var(--tm);text-align:center;padding:6px 0;width:100%;">습관을 추가해보세요</div>';return;}
+  if(!habits.length){el.innerHTML='<div style="font-size:var(--dow-label-size);color:var(--tm);text-align:center;padding:6px 0;width:100%;">습관을 추가해보세요</div>';renderTodayStrip();return;}
   const wk=weekKey(currentDate),dow=monIdx(currentDate);
   const checks=getHabitChecks(wk);
   el.innerHTML='';
@@ -11563,7 +11531,7 @@ function renderDailyHabitCheck(){
       toggleHabitCheckWithTime(wk,h.id,dow,dateKey(currentDate));
       renderDailyHabitCheck();
       if(document.getElementById('v-monthly')&&document.getElementById('v-monthly').classList.contains('on'))renderHabitMonthly();
-      if(document.getElementById('v-weekly')&&document.getElementById('v-weekly').classList.contains('on'))renderWeeklyHabitBox();
+      if(document.getElementById('v-weekly')&&document.getElementById('v-weekly').classList.contains('on'))refreshWeekBoard();
     });
     el.appendChild(col);
   });
@@ -11573,10 +11541,9 @@ function renderDailyHabitCheck(){
 // ── 오늘탭 상태 한 줄(2026-12-11 시험) — 수면·다음 끼니·해빗 세 칸. 칸을 누르면 바로 아래 해당 카드가 펼쳐지고, 다시 누르면 접힘 ──
 let _tdOpen=null;
 const TD_CELLS={sleep:{icon:'ti-moon-stars',pal:'lavender'},meal:{icon:'ti-tools-kitchen-3',pal:'orange'},habit:{icon:'ti-circle-check',pal:'mint'}};
-function tdToggle(k){_tdOpen=_tdOpen===k?null:k;if(k==='sleep'&&_tdOpen)_sleepCollapseOverride=false;applySleepCollapseState();}
+function tdToggle(k){_tdOpen=_tdOpen===k?null:k;renderTodayStrip();}
 function _tdApplySections(){
-  const lab=document.getElementById('sleep-label'),card=document.getElementById('sleep-card');
-  if(lab)lab.style.display='none'; // 수면 라벨·접기 버튼은 상태 줄이 대신함
+  const card=document.getElementById('sleep-card');
   if(card)card.style.display=_tdOpen==='sleep'?'':'none';
   const m=document.getElementById('td-sec-meal'),h=document.getElementById('td-sec-habit');
   if(m)m.style.display=_tdOpen==='meal'?'':'none';
@@ -11776,22 +11743,20 @@ async function syncWeeklyViewData(){
   if(seq!==_weeklySyncSeq||weekKey(getWeeklyBase())!==wk)return; // 그 사이 다른 주로 옮겼으면 무시
   const ae=document.activeElement;
   if(ae&&ae.closest&&ae.closest('#v-weekly')&&/INPUT|TEXTAREA/.test(ae.tagName))return;
-  buildWeekStrip();renderDailyOneLineWeek();renderWeeklyRhythmBars();renderWeeklyHabitBox();setupWeeklyChallengeToggle();
+  refreshWeekBoard();renderWeeklyRhythmBars();setupWeeklyChallengeToggle();
 }
 function loadWeekly(){
   renderWeekNav();
-  buildWeekStrip();
+  buildWeekStrip();renderWkDayCard();
   setupWeeklyChallengeToggle();
-  renderDailyOneLineWeek();
   renderWeeklyRhythmBars();
-  renderWeeklyHabitBox();
   syncWeeklyViewData(); // 이번 주가 아닐 때만 동작
 }
-// 주간 해빗 박스는 날짜칩 해빗 점 + 날짜 카드 문구로 대체(2026-12-11) — 기존 호출부 호환용으로 이름 유지
-function renderWeeklyHabitBox(){
+// 주간탭 날짜칩 + 날짜 카드를 함께 다시 그림(해빗 체크·오프 일정·동기화 후). 카드 입력 중이면 건드리지 않음
+function refreshWeekBoard(){
   if(!document.getElementById('week-strip'))return;
   const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#wk-day-card'))return;
-  buildWeekStrip();renderDailyOneLineWeek();
+  buildWeekStrip();renderWkDayCard();
 }
 // ── 애플 캘린더 → iikoto 동기화 ──
 // 애플 캘린더(iCloud 공개 링크 3개)가 원본이고 iikoto는 한 방향으로 따라간다(애플 쪽은 절대 안 건드림).
@@ -12812,7 +12777,7 @@ function openTimeModalForHabitGoal(){
 // 설정탭은 보통 다른 탭 위에 오버레이로 뜨므로, 닫은 뒤 뒤 화면이 바로 최신 상태를 보여주게 함.
 function refreshHabitUIEverywhere(){
   if(document.getElementById('daily-habit-box'))renderDailyHabitCheck();
-  if(document.getElementById('week-strip'))renderWeeklyHabitBox();
+  if(document.getElementById('week-strip'))refreshWeekBoard();
   if(document.getElementById('habit-monthly'))renderHabitMonthly();
 }
 function closeSettings(){document.getElementById('settings-ov').classList.remove('on');}
@@ -12881,7 +12846,7 @@ async function downloadFullJSONBackup(){
 }
 
 // ══════════════════════════════════════════════════════════
-// ██ 독서 허브 (1/2 — 나머지는 진행률입력모달~공유모달공통 부근) ██
+// ██ 독서(콘텐츠 허브 안) (1/2 — 나머지는 진행률입력모달~공유모달공통 부근) ██
 // ══════════════════════════════════════════════════════════
 // ── READING HUB
 let _rdSheetBookCid=null;
@@ -13042,7 +13007,7 @@ function renderChQuotes(){
   el.innerHTML=add+shelf+`<div class="slabel">${label}<em>${list.length}개</em></div>`+cards;
 }
 function chToggleFav(cid){const q=getQuotes().find(x=>x.cid===cid);if(!q)return;upsertQuoteLocal({...q,fav:!q.fav});renderChQuotes();}
-// 문장 탭 코멘트 칸은 독서 허브 것과 id가 겹치지 않게 chqc- 접두어(같은 문장이 두 화면에 동시에 그려질 수 있음)
+// 문장 탭 코멘트 칸 — chqc-<cid> id로 문장별 편집칸을 찾음
 function chToggleCm(cid){
   const el=document.getElementById('chqc-editor-'+cid);if(!el)return;
   const open=el.style.display==='block';
@@ -13879,7 +13844,7 @@ function setBookStatus(cid,status,review){
   renderContentTimeline();
 }
 // ══════════════════════════════════════════════════════════
-// ██ 독서 허브 (2/2 — 나머지는 READING HUB~독서 코너 부근) — 진행률입력모달~공유모달공통(문장카드 포함) ██
+// ██ 독서(콘텐츠 허브 안) (2/2 — 나머지는 READING HUB~독서 코너 부근) — 진행률입력모달~공유모달공통(문장카드 포함) ██
 // ══════════════════════════════════════════════════════════
 // ── 진행률 입력 모달
 let _pgBookCid=null,_pgUnit='pages',_pgSeconds=0,_pgStartVal=0;
