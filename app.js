@@ -11541,6 +11541,13 @@ function renderDailyHabitCheck(){
 // ── 오늘탭 상태 한 줄(2026-12-11 시험) — 수면·다음 끼니·해빗 세 칸. 칸을 누르면 바로 아래 해당 카드가 펼쳐지고, 다시 누르면 접힘 ──
 let _tdOpen=null;
 const TD_CELLS={sleep:{icon:'ti-moon-stars',pal:'lavender'},meal:{icon:'ti-tools-kitchen-3',pal:'orange'},habit:{icon:'ti-circle-check',pal:'mint'}};
+function tdSleepNow(w){
+  const dk=dateKey(currentDate),prev=getSleep(dk)[w]||'';
+  setNow(w);
+  const v=getSleep(dk)[w];
+  // 되돌리기는 시각만 원래대로(기상 후속 처리 — 해빗 체크·점수 창 — 는 다시 돌리지 않음)
+  showUndoAction(`${v} ${w==='sleep'?'취침':'기상'} 기록했어요`,()=>{const d=getSleep(dk);if(prev)d[w]=prev;else delete d[w];saveSleepData(dk,d);if(dk===dateKey(currentDate))loadSleep();});
+}
 function tdToggle(k){_tdOpen=_tdOpen===k?null:k;renderTodayStrip();}
 function _tdApplySections(){
   const card=document.getElementById('sleep-card');
@@ -11555,6 +11562,12 @@ function renderTodayStrip(){
   const sl=getSleep(dk);
   let sv='—',su='';
   if(sl.sleep&&sl.wake){const mm=sleepDurMin({sleep:sl.sleep,wake:sl.wake});if(mm>0){sv=(Math.round(mm/6)/10).toFixed(1);su='h';}}
+  // 오늘(04시 기준 논리 날짜)을 볼 때는 수면 칸에서 바로 기록 — 기록 전: '취침' 버튼, 잠든 뒤: 잠든 시각 + '기상' 버튼, 둘 다 있으면 수면 시간
+  else if(dk===dateKey(getLogicalDate())){
+    const act=(w,lab)=>`<span class="td-act" onclick="event.stopPropagation();tdSleepNow('${w}')">${lab}</span>`;
+    if(!sl.sleep&&!sl.wake){sv=act('sleep','취침');}
+    else if(sl.sleep&&!sl.wake){sv=`${sl.sleep}${act('wake','기상')}`;}
+  }
   const meals=getMeals(dk);
   const ks=MEAL_KEYS.filter(k=>meals[k]);
   const nk=ks.find(k=>!meals[k+'_time'])||null;
