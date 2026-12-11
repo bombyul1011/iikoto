@@ -11473,7 +11473,7 @@ function renderTodayMeal(){
   let html='';
   items.forEach(k=>{
     const t=m[k+'_time'];
-    const timeHtml=t?`<span class="meal-time-tag">${tabularTimeHtml(t)}</span>`:`<button class="meal-time-btn" onclick="recordMealTime('${dk}','${k}')" title="식사 시간 기록"><i class="ti ti-check" style="font-size:10px;" aria-hidden="true"></i></button>`;
+    const timeHtml=t?`<span class="meal-time-tag" onclick="openMealTimePicker('${dk}','${k}')" title="식사 시간 고치기">${tabularTimeHtml(t)}</span>`:`<button class="meal-time-btn" onclick="recordMealTime('${dk}','${k}')" title="식사 시간 기록"><i class="ti ti-check" style="font-size:10px;" aria-hidden="true"></i></button>`;
     const memoHtml=m[k+'_memo']?`<div class="meal-memo-line">${escapeHtml(m[k+'_memo'])}</div>`:'';
     html+=`<div class="cal-detail-row"><span class="cal-detail-time${m[k+'_shoot']?' shoot':''}${m[k+'_out']?' out':''}">${m[k+'_out']?'외식':MEAL_LABELS[k]}</span><span class="cal-detail-text" style="flex:1;">${escapeHtml(m[k])}${memoHtml}</span>${timeHtml}</div>`;
   });
@@ -12388,7 +12388,8 @@ function openMealTimePicker(dk,k){
   _mealTimeTarget={dk,k};
   const tEl=document.getElementById(`wm-${dk}-${k}-time`);
   const n=new Date();
-  const current=(tEl&&tEl.dataset.value)||`${pad(n.getHours())}:${pad(n.getMinutes())}`;
+  // 웰니스 식단 탭(시간 칸) 또는 오늘탭 식사 카드(시간 표시)에서 열림 — 칸이 없으면 저장된 값에서 읽음
+  const current=(tEl&&tEl.dataset.value)||getMeals(dk)[k+'_time']||`${pad(n.getHours())}:${pad(n.getMinutes())}`;
   document.getElementById('time-inp').value=current;
   openModal('time-modal');
   renderTimeWheel();
