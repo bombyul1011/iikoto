@@ -4824,6 +4824,7 @@ async function _syncAllOnce(){
   if(_rhythmTrackEl&&document.body.contains(_rhythmTrackEl))refreshRhythmTrack();
   // 홈이 열려 있으면 동기화로 받아온 최신 데이터(기상·식사·리듬·할 일 등)와 시간대로 홈을 다시 그림 — 시간대(아침/오후/저녁/새벽) 공통
   refreshHomeIfOpen();
+  _chRefreshIfOpen();
   // 애플 캘린더 → iikoto 자동 동기화: 앱의 기존 동기화 시점에 얹되 5분 간격 제한(조용히, 바뀐 게 있을 때만 알림)
   syncAppleCalendar({silent:true});
 }
@@ -12953,9 +12954,9 @@ function openContentHub(){
   document.getElementById('content-hub-ov').classList.add('on');
   document.getElementById('wcal-grid').style.display='';
   document.getElementById('wcal-week-row').style.display='none';
-  _wcalRefresh();
-  renderChHubMonthBanners();
-  chExpandMonth(monthKey(new Date())); // 당월을 기본으로 펼쳐서 시작
+  _chSafe(_wcalRefresh);
+  _chSafe(renderChHubMonthBanners);
+  _chSafe(()=>chExpandMonth(monthKey(new Date()))); // 당월을 기본으로 펼쳐서 시작
   chTab('now');
 }
 function closeContentHub(){
@@ -12969,13 +12970,26 @@ function resetContentWatchSelection(){
   _cswPendingCid=null;_cswPendingMk=null;_rdPendingCid=null;
   renderCwatchMainCard();
 }
+// 탭 내용 그리기 — 한 칸이 (앱을 막 켜 데이터가 덜 받아진 상태 등으로) 실패해도 나머지 칸은 그려지게 칸마다 따로 감쌈
+let _chTabNow='now';
+function _chSafe(f){try{const r=f();if(r&&r.catch)r.catch(e=>console.warn('[content-hub]',e));}catch(e){console.warn('[content-hub]',e);}}
+function _chRenderTab(t){
+  _chTabNow=t;
+  if(t==='now'){_chSafe(renderCwatchMainCard);_chSafe(_chRenderMonthStat);_chSafe(()=>_chRenderRandQuote());}
+  if(t==='quote')_chSafe(renderChQuotes);
+}
+// 동기화가 끝났을 때 허브가 열려 있으면 지금 탭을 다시 그림(입력 중이면 건너뜀) — 앱을 켜자마자 들어가면 빈 칸으로 남던 문제
+function _chRefreshIfOpen(){
+  const ov=document.getElementById('content-hub-ov');if(!ov||!ov.classList.contains('on'))return;
+  const ae=document.activeElement;if(ae&&ov.contains(ae)&&/INPUT|TEXTAREA/.test(ae.tagName))return;
+  _chSafe(_wcalRefresh);_chSafe(renderChHubMonthBanners);_chRenderTab(_chTabNow);
+}
 // ── 통합 허브 탭: 지금(진행 카드·이번 달·오늘의 문장) · 기록(감상달력) · 아카이브(월별) ──
 function chTab(t){
   document.querySelectorAll('#ch-tabs .ch-tab').forEach(e=>e.classList.toggle('on',e.dataset.t===t));
   ['now','log','arch','quote'].forEach(k=>{document.getElementById('ch-p-'+k).style.display=k===t?'':'none';});
   document.getElementById('content-hub-ov').scrollTop=0;
-  if(t==='now'){renderCwatchMainCard();_chRenderMonthStat();_chRenderRandQuote();}
-  if(t==='quote')renderChQuotes();
+  _chRenderTab(t);
 }
 // ── 문장 탭 — 처음엔 모든 문장 최근 순, 표지 줄에서 책을 고르면 그 책 문장만, 별 칸은 즐겨찾기만 ──
 // 표지 줄은 문장을 모은 책만, 가장 최근에 문장을 모은 책이 앞. 가로로 넘김.
@@ -13063,6 +13077,7 @@ async function _chRenderMonthStat(){
   const UNIT={drama:'편',movie:'편',book:'권',music:'곡'},LB={drama:'드라마',movie:'영화',book:'책',music:'음악'};
   const finTxt=['drama','movie','book','music'].map(k=>{const n=fin.filter(c=>c.cat===k).length;return n?`${LB[k]} ${n}${UNIT[k]}`:'';}).filter(Boolean).join(' · ')||'—';
   const qN=getQuotes().filter(q=>q.created&&monthKey(new Date(q.created))===mk).length;
+  if(!el.innerHTML.trim())el.innerHTML='<div class="rd-quote-empty">불러오는 중…</div>';
   const rows=navigator.onLine?await supaFetch(`content_daily_log?date_key=gte.${pmk}-01&date_key=lte.${dateKey(now)}&select=date_key,content_cid,seconds`):null;
   const sec={drama:0,book:0,movie:0},days=new Set();let prev=0;
   (rows||[]).forEach(r=>{
@@ -15734,6 +15749,7 @@ async function initSync(){
   _initSyncDone=true;
   _logInitSyncMs(performance.now()-_t0);
   refreshHomeIfOpen(); // 첫 동기화가 끝난 시점에 홈이 열려 있으면 받아온 최신 데이터로 다시 그림
+  _chRefreshIfOpen(); // 앱을 켜자마자 콘텐츠 허브에 들어간 경우 — 받아온 데이터로 채움
   maybeBackfillWeeklyReports(); // 지난주 리포트 보완 생성(월요일 한정) — 동기화로 지난주 데이터가 최신이 된 직후
   syncAll(); // initSync가 안 다루는 것(하루한줄 주간분·이번 달 콘텐츠·남은 대기 재시도 등)을 이어서 한 번
 }
