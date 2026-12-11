@@ -2213,7 +2213,7 @@ function renderDatePill(){
   const d=currentDate;
   const el=document.getElementById('js-date');
   if(!el)return;
-  el.textContent=`${String(d.getFullYear()).slice(2)}${pad(d.getMonth()+1)}${pad(d.getDate())} ${DAYS[d.getDay()]}`;
+  el.textContent=`${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}. ${DAYS[d.getDay()]}`;
   if(isBirthdayDk(dateKey(d))){
     const i=document.createElement('i');
     i.className='ti ti-cake';i.setAttribute('aria-hidden','true');
