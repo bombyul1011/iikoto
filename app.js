@@ -12949,10 +12949,10 @@ function openContentHub(){
   _wcalDate=new Date();
   _wcalFilter='all';
   _wcalSelectedDk=null;
-  _wcalCollapsed=true;
+  _wcalCollapsed=false; // 기록 탭이 따로 생겨서 달력은 처음부터 한 달 전체로(라벨을 누르면 이번 주만 접기는 그대로)
   document.getElementById('content-hub-ov').classList.add('on');
-  document.getElementById('wcal-grid').style.display='none';
-  document.getElementById('wcal-week-row').style.display='';
+  document.getElementById('wcal-grid').style.display='';
+  document.getElementById('wcal-week-row').style.display='none';
   _wcalRefresh();
   renderChHubMonthBanners();
   chExpandMonth(monthKey(new Date())); // 당월을 기본으로 펼쳐서 시작
