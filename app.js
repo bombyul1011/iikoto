@@ -13266,7 +13266,7 @@ function renderWlWeek(){
 // 타일을 누르면 그 줄 아래에 동작 줄이 열림(수정을 누르면 같은 자리가 고치기 칸으로 바뀜). 칸 제목의 정렬 아이콘 → 그 칸만 순서 편집(끌어서 이동·불꽃으로 먼저 먹기·×로 삭제).
 // 칸 색: 냉장 핑크·냉동 라벤더·상온 하늘(공용 팔레트) — .wl-z-<zone>가 --zr/--zb/--zt를 정하고 먼저 먹기·선택·버튼이 따라감.
 const WL_ZONES=[['fridge','냉장','ti-fridge'],['freezer','냉동','ti-snowflake'],['room','상온','ti-box']];
-let _wlPantryV='stock',_wlAddZone='fridge',_wlPanSel=null,_wlPanEdit=null,_wlPanOrd=null,_wlDrag=null;
+let _wlPantryV='stock',_wlAddZone='fridge',_wlPanOut=null,_wlPanSel=null,_wlPanEdit=null,_wlPanOrd=null,_wlDrag=null;
 function wlPantryView(v){_wlPantryV=v;_wlPanSel=_wlPanEdit=_wlPanOrd=null;renderWlPantry();}
 function _wlPanSorted(list){
   const idx=new Map(list.map((x,i)=>[x.cid,i]));
@@ -13274,7 +13274,7 @@ function _wlPanSorted(list){
 }
 function wlPanSel(cid){
   if(_wlPanOrd)return;
-  _wlPanEdit=null;_wlPanSel=_wlPanSel===cid?null:cid;renderWlPantry();
+  _wlPanEdit=_wlPanOut=null;_wlPanSel=_wlPanSel===cid?null:cid;renderWlPantry();
 }
 // 동작 줄·고치기 칸이 열려 있을 때 타일·동작 줄 바깥을 누르면 닫힘(다른 타일을 누르면 그쪽으로 옮겨감)
 // iOS는 클릭 처리가 없는 빈 곳을 누르면 document까지 click이 오지 않아서, 웰니스 화면 자체에 붙임
@@ -13294,7 +13294,7 @@ function wlPanEditSave(cid){
   const z=document.querySelector('#wl-pe-zones span.on'),x=rowFind('pantry',cid),nz=z?z.dataset.z:'fridge';
   // 다른 칸으로 옮기면 그 칸의 순서는 새로 정함(맨 뒤)
   rowPut('pantry',cid,Object.assign({name,qty:(document.getElementById('wl-pe-qty').value||'').trim()||null,zone:nz},x&&x.zone!==nz?{sort:null}:{}));
-  _wlPanEdit=_wlPanSel=null;renderWlPantry();
+  _wlPanEdit=_wlPanSel=_wlPanOut=null;renderWlPantry();
 }
 function wlPanEditDel(cid){
   const x=rowFind('pantry',cid);
@@ -13309,7 +13309,9 @@ function _wlPanBar(x){
   if(x.cid===_wlPanEdit)return _wlPanEditRow(x);
   const b=(t,act,cls,ic)=>`<span class="wl-mb${cls?' '+cls:''}" onclick="wlPantryAct('${x.cid}','${act}')">${ic?`<i class="ti ${ic}"></i>`:''}${t}</span>`;
   const ed=`<span class="wl-mb" onclick="wlPanEdit('${x.cid}')"><i class="ti ti-pencil"></i>수정</span>`;
-  return `<div class="wl-pbar">${x.status==='out'?b('장보기 담기','buy','','ti-shopping-cart')+b('다시 채움','refill','g'):(x.prio?b('먼저 먹기 해제','prio','o','ti-flame'):b('먼저 먹기','prio','','ti-flame'))+b('소진','out')}${ed}</div>`;
+  // 다 먹음 → 그 자리에서 바로 고름: 장보기로 보내거나 지우기(되돌리기 토스트). 예전에 '소진'으로 남겨둔 항목도 누르면 같은 선택
+  if(x.cid===_wlPanOut||x.status==='out')return `<div class="wl-pbar"><span class="wl-pq">다 먹었어요</span>${b('장보기로','buy','','ti-shopping-cart')}<span class="wl-mb" onclick="wlPanQuickDel('${x.cid}')"><i class="ti ti-trash"></i>지우기</span>${x.status==='out'?'':b('취소','outx')}</div>`;
+  return `<div class="wl-pbar">${(x.prio?b('먼저 먹기 해제','prio','o','ti-flame'):b('먼저 먹기','prio','','ti-flame'))+b('다 먹음','out')}${ed}</div>`;
 }
 // 상단 입력칸 옆 보관 위치 — 누를 때마다 냉장→냉동→상온
 function wlAddZone(){
@@ -13335,8 +13337,10 @@ function wlAddPantry(){
 }
 function wlPantryAct(cid,act){
   const td=dateKey(new Date()),x=rowFind('pantry',cid);
-  if(act==='out')rowPut('pantry',cid,{status:'out',last_used:td,prio:false});
-  else if(act==='refill'||act==='bought')rowPut('pantry',cid,{status:'stock',last_bought:td});
+  if(act==='out'){_wlPanOut=cid;renderWlPantry();return;}
+  if(act==='outx'){_wlPanOut=null;renderWlPantry();return;}
+  _wlPanOut=null;
+  if(act==='refill'||act==='bought')rowPut('pantry',cid,{status:'stock',last_bought:td});
   else if(act==='buy')rowPut('pantry',cid,{status:'buy',prio:false});
   else if(act==='prio')rowPut('pantry',cid,{prio:!(x&&x.prio)});
   else if(act==='del')rowDel('pantry',cid);
@@ -13346,7 +13350,7 @@ function wlPantryAct(cid,act){
 // 순서 편집 중 × — 확인창 없이 바로 지우고, 되돌리기 토스트(지운 행을 그대로 다시 만듦)
 function wlPanQuickDel(cid){
   const x=rowFind('pantry',cid);if(!x)return;
-  const r={...x};rowDel('pantry',cid);renderWlPantry();
+  const r={...x};if(_wlPanSel===cid)_wlPanSel=null;_wlPanOut=null;rowDel('pantry',cid);renderWlPantry();
   showUndoAction(`'${escapeHtml(x.name)}' 지웠어요`,()=>{
     const st=ROW_STORES.pantry,p={};st.cols.forEach(c=>{p[c]=r[c];});
     S.set(st.ls+'_del',_rowDels('pantry').filter(id=>id!==r.cid)); // 아직 못 올린 삭제면 대기열에서 빼고, 이미 지워졌으면 다시 만듦
