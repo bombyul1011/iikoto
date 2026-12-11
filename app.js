@@ -11322,7 +11322,7 @@ function renderDailyOneLineWeek(){
   const isToday=dk===dateKey(now);
   const text=getDailyOneLine(dk);
   const msg=_habitDayMsg(dk);
-  el.innerHTML=`<div class="wkd-hd"><span>${d.getMonth()+1}월 ${d.getDate()}일 (${DAYS[d.getDay()]})</span><span class="wkd-go">이 날로 가기 →</span></div><div class="wkd-ol"></div>`+(msg?`<div class="wkd-hb">${msg}</div>`:'');
+  el.innerHTML=`<div class="wkd-hd"><span>${d.getMonth()+1}월 ${d.getDate()}일 (${DAYS[d.getDay()]})</span><span class="wkd-go" aria-label="이 날로 가기"><i class="ti ti-arrow-right" aria-hidden="true"></i></span></div><div class="wkd-ol"></div>`+(msg?`<div class="wkd-hb">${msg}</div>`:'');
   el.querySelector('.wkd-go').addEventListener('click',()=>wkGoDay(dk));
   const row=el.querySelector('.wkd-ol');
   const edit=()=>{
@@ -11547,13 +11547,14 @@ function renderDailyHabitCheck(){
     const rgbaText=getHabitColorText(h.color);
     const hIcon=getHabitIconFor(h);
     const isGlass=document.documentElement.dataset.theme==='glass';
+    const offC='rgba(var(--divider-rgb),0.45)'; // 상태 한 줄에서 열 땐 이름 없이 아이콘만 — 안 한 해빗은 흐린 아이콘
     const innerMark=isGlass
       ?(hIcon
-        ?'<i class="ti '+hIcon+'" style="font-size:16px;color:'+rgbaText+';display:'+(checked?'block':'none')+';" aria-hidden="true"></i>'
-        :'<i class="ti ti-check" style="font-size:15px;color:'+rgbaText+';display:'+(checked?'block':'none')+';" aria-hidden="true"></i>')
+        ?'<i class="ti '+hIcon+'" style="font-size:16px;color:'+(checked?rgbaText:offC)+';" aria-hidden="true"></i>'
+        :'<i class="ti ti-check" style="font-size:15px;color:'+(checked?rgbaText:offC)+';" aria-hidden="true"></i>')
       :(hIcon
-        ?'<i class="ti '+hIcon+'" style="font-size:12px;color:'+rgbaText+';display:'+(checked?'block':'none')+';" aria-hidden="true"></i>'
-        :'<i class="ti ti-check" style="font-size:12px;color:'+rgbaText+';display:'+(checked?'block':'none')+';" aria-hidden="true"></i>');
+        ?'<i class="ti '+hIcon+'" style="font-size:12px;color:'+(checked?rgbaText:offC)+';" aria-hidden="true"></i>'
+        :'<i class="ti ti-check" style="font-size:12px;color:'+(checked?rgbaText:offC)+';" aria-hidden="true"></i>');
     const rgbaBorder=getHabitColorBorder(h.color);
     const col=document.createElement('div');col.className='habit-check-col';
     const chkStyle=checked?(isGlass?' style="border-color:'+rgbaText+';"':' style="background:'+rgba+';border-color:'+rgbaBorder+';"'):'';
