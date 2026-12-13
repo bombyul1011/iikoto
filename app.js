@@ -1803,7 +1803,7 @@ function makeWeeklySummaryCard(sundayDk){
   for(let i=0;i<7;i++){
     const d=new Date(weekStart);d.setDate(weekStart.getDate()+i);
     const dk=dateKey(d);
-    allTodos.push(...getTodos(dk).filter(t=>!t.isEvent)); // 일정은 완료 체크가 없어 제외
+    allTodos.push(...getTodos(dk).filter(t=>!t.isEvent).map(t=>({...t,_dk:dk}))); // 일정은 완료 체크가 없어 제외
     allMemos.push(...getMemos(dk).map(m=>m.text).filter(Boolean));
     const sleepMin=sleepDurMin(getSleep(dk));
     if(sleepMin!=null)allSleep.push(sleepMin);
@@ -1830,9 +1830,14 @@ function makeWeeklySummaryCard(sundayDk){
   const doneTodos=allTodos.filter(t=>t.done).length;
   const avgSleep=allSleep.length?Math.round(allSleep.reduce((a,b)=>a+b,0)/allSleep.length):null;
   const topHabit=Object.entries(habitDoneCounts).sort((a,b)=>b[1]-a[1])[0];
-  // 자주 등장한 일 — 같은 텍스트가 여러 날 반복 등록된 투두
+  // 자주 등장한 일 — 같은 텍스트가 여러 날 반복 등록된 투두.
+  // 매일 하는 업무는 빼고 셈: 반복 규칙으로 생긴 투두, 그리고 '앞머리 >'(예: 'DR > 블로그 / 인스타')가 이번 주 3일 이상 나온 일상 업무
+  const _pfx=t=>(t.text.split('>')[0]||'').trim();
+  const pfxDays={};
+  allTodos.forEach(t=>{if(t.text&&t.text.includes('>')){const p=_pfx(t);(pfxDays[p]=pfxDays[p]||new Set()).add(t._dk);}});
+  const routine=t=>!!t.recurRuleCid||(t.text.includes('>')&&pfxDays[_pfx(t)]&&pfxDays[_pfx(t)].size>=3);
   const todoTextTally={};
-  allTodos.forEach(t=>{if(t.text)todoTextTally[t.text]=(todoTextTally[t.text]||0)+1;});
+  allTodos.forEach(t=>{if(t.text&&!routine(t))todoTextTally[t.text]=(todoTextTally[t.text]||0)+1;});
   const frequentTodo=Object.entries(todoTextTally).filter(([,c])=>c>=2).sort((a,b)=>b[1]-a[1])[0];
 
   const line1=[avgSleep?`◎ 평균 수면 <b>${fmtDur(avgSleep)}</b>`:'',`✓ 투두 <b>${doneTodos}개</b>`,`✦ 메모 <b>${allMemos.length}건</b>`].filter(Boolean).join(' · ');
