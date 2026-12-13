@@ -12963,10 +12963,16 @@ function openContentHub(){
   document.getElementById('content-hub-ov').classList.add('on');
   document.getElementById('wcal-grid').style.display='';
   document.getElementById('wcal-week-row').style.display='none';
-  _chSafe(_wcalRefresh);
-  _chSafe(renderChHubMonthBanners);
-  _chSafe(()=>chExpandMonth(monthKey(new Date()))); // 당월을 기본으로 펼쳐서 시작
+  // 먼저 보이는 '지금' 탭(스톱워치 카드)부터 그리고, 기록·아카이브 탭(달력·월별 그리드 — 계산이 무거움)은 화면이 뜬 다음 프레임에 그림.
+  // 예전엔 달력·아카이브를 다 계산한 뒤에야 지금 탭을 그려서 스톱워치 카드만 유독 늦게 떴음
+  _chArchiveMk=monthKey(new Date());
   chTab('now');
+  setTimeout(()=>{
+    if(!document.getElementById('content-hub-ov').classList.contains('on'))return;
+    _chSafe(_wcalRefresh);
+    _chSafe(renderChHubMonthBanners);
+    _chSafe(()=>chExpandMonth(monthKey(new Date()))); // 당월을 기본으로 펼쳐서 시작
+  },60);
 }
 function closeContentHub(){
   document.getElementById('content-hub-ov').classList.remove('on');
