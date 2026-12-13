@@ -11476,7 +11476,7 @@ function renderTodayMeal(){
     const t=m[k+'_time'];
     const timeHtml=t?`<span class="meal-time-tag" onclick="openMealTimePicker('${dk}','${k}')" title="식사 시간 고치기">${tabularTimeHtml(t)}</span>`:`<button class="meal-time-btn" onclick="recordMealTime('${dk}','${k}')" title="식사 시간 기록"><i class="ti ti-check" style="font-size:10px;" aria-hidden="true"></i></button>`;
     const memoHtml=m[k+'_memo']?`<div class="meal-memo-line">${escapeHtml(m[k+'_memo'])}</div>`:'';
-    html+=`<div class="cal-detail-row"><span class="cal-detail-time${m[k+'_shoot']?' shoot':''}${m[k+'_out']?' out':''}">${m[k+'_out']?'외식':MEAL_LABELS[k]}</span><span class="cal-detail-text" style="flex:1;">${escapeHtml(m[k])}${memoHtml}</span>${timeHtml}</div>`;
+    html+=`<div class="cal-detail-row"><span class="cal-detail-time${m[k+'_shoot']?' shoot':''}${m[k+'_out']?' out':''}">${m[k+'_out']?'외식':MEAL_LABELS[k]}</span><span class="cal-detail-text" style="flex:1;cursor:pointer;" onclick="openWellness('meal')" title="식단 탭에서 보기">${escapeHtml(m[k])}${memoHtml}</span>${timeHtml}</div>`;
   });
   el.innerHTML=html||'<div style="font-size:var(--dow-label-size);color:var(--tm);text-align:center;padding:8px 0;">주간 메뉴판에서 적어보세요</div>';
   renderTodayStrip();
