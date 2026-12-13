@@ -9840,20 +9840,25 @@ function confirmContent(){
 // cid로 실제 저장 버킷(month_key)을 찾음 — 콘텐츠는 시작월에 저장되지만, 화면엔 진행중 이월분이 섞여 보일 수 있어
 // 현재 보고 있는 달(mk)부터 거슬러 올라가며 뒤짐(아래 함수 주석 참고).
 function _findContentByCidNearMk(cid,mk){
-  // mk → 전월 → 그 이전 달 순으로(시작월+2개월 이상 지난 진행중 작품도 찾도록 CONTENT_CARRY_LOOKBACK_MONTHS+1개월 전까지)
-  for(const searchMk of [mk,..._monthKeysBack(mk,_contentLookbackMonths()+1)]){
+  // mk → 전월 → 그 이전 달 순으로(시작월+2개월 이상 지난 진행중 작품도 찾도록 CONTENT_CARRY_LOOKBACK_MONTHS+1개월 전까지).
+  // mk가 지난달(아카이브에서 예전 달을 펼쳐 둔 상태 등)이면 이번 달 쪽 작품을 못 찾아 진행률 창이 조용히 안 뜨던 문제 —
+  // 이번 달 기준 범위도 함께 찾음(2026-12-14).
+  const cur=monthKey(new Date());
+  const order=[...new Set([mk,..._monthKeysBack(mk,_contentLookbackMonths()+1),cur,..._monthKeysBack(cur,_contentLookbackMonths()+1)])];
+  for(const searchMk of order){
     const list=getContents(searchMk);
     const idx=list.findIndex(c=>c.cid===cid);
     if(idx>=0)return{mk:searchMk,list,idx};
   }
   return null;
 }
-let _cpgCid=null;
+let _cpgCid=null,_cpgMk=null;
 // watchedNow: 시청 종료로 자동 열린 경우, 그동안 본 분(드라마는 화 단위 환산 불가하므로 영화만 자동 가산 — 드라마는 방영 회차 단위라 시간으로 환산할 수 없어 수동 입력 유지)
 let _cpgSeconds=0;
-function openContentProgressModal(cid,watchedNow,secondsWatched){
-  const found=_findContentByCidNearMk(cid,_chArchiveMk||monthKey(new Date()));
-  if(!found)return;
+function openContentProgressModal(cid,watchedNow,secondsWatched,mk){
+  const found=_findContentByCidNearMk(cid,mk||monthKey(new Date()));
+  if(!found){showToast('작품을 찾지 못해 진행률 창을 열 수 없어요');return;}
+  _cpgMk=found.mk;
   const c=found.list[found.idx];
   _cpgCid=cid;
   _cpgSeconds=secondsWatched||0; // 감상달력 일자별 로그(content_daily_log)에 기록할 이번 세션 시청시간
@@ -9910,7 +9915,7 @@ function setMusicContentNote(cid,title,text){
 let _cpgDoneConfirmCid=null,_cpgDoneConfirmMk=null;
 function confirmContentProgress(){
   if(!_cpgCid)return;
-  const found=_findContentByCidNearMk(_cpgCid,_chArchiveMk||monthKey(new Date()));
+  const found=_findContentByCidNearMk(_cpgCid,_cpgMk||monthKey(new Date()));
   if(!found)return;
   const val=parseInt(document.getElementById('cpg-inp').value,10);
   if(isNaN(val))return;
@@ -10092,11 +10097,14 @@ function createInstantCommitStopwatch(config){
     onStop(st,{startTs,endTs,cid,blockCid,seconds}); // st.running=false가 이미 확정된 뒤 호출
   }
 
+  let lastStopAt=0;
   function toggle(cid,extra){
     // cid가 없는 호출(=현재 진행중인 항목을 그냥 멈춰라)은 종료 호출부에서
     // 인자 없이 쓰는 패턴 — 진행중이면 무조건 종료로 처리.
-    if(st.running&&(cid===undefined||cid===null||st.cid===cid)){stop();return;}
+    if(st.running&&(cid===undefined||cid===null||st.cid===cid)){stop();lastStopAt=Date.now();return;}
     if(st.running)return; // 다른 항목이 이미 진행중이면 무시(동시에 하나만)
+    // 정지 직후 같은 자리에 재생 링이 다시 그려지므로, 두 번 연달아 누르면 곧바로 새로 시작되던 문제 — 정지 후 1.5초 안의 시작은 무시
+    if(Date.now()-lastStopAt<1500)return;
     start(cid,extra);
   }
 
@@ -10185,7 +10193,7 @@ const _cswSw=createInstantCommitStopwatch({
     refreshContentHubViews();
     renderCwatchMainCard();
     _refreshEveningContentRow();
-    openContentProgressModal(info.cid,minutesWatched,info.seconds); // 시간 문턱 없이 항상 띄움(리듬블록도 항상 생성되므로 일관되게)
+    openContentProgressModal(info.cid,minutesWatched,info.seconds,st.mk); // 시간 문턱 없이 항상 띄움(리듬블록도 항상 생성되므로 일관되게)
   },
   onExternalEnd:function(st,info){
     document.querySelector('.reading-icon-btn')?.classList.remove('sw-active');
@@ -10195,7 +10203,7 @@ const _cswSw=createInstantCommitStopwatch({
     renderCwatchMainCard();
     _refreshEveningContentRow();
     // 사용자가 종료를 직접 눌렀으면 평소처럼 진행률 입력창을, 취침시각 등으로 자동 정리된 경우엔 안내 토스트만.
-    if(info.userInitiated)openContentProgressModal(info.cid,Math.round(info.seconds/60),info.seconds);
+    if(info.userInitiated)openContentProgressModal(info.cid,Math.round(info.seconds/60),info.seconds,st.mk);
     else showToast('켜 둔 시청을 '+info.end+'에 종료 처리했어요');
   }
 });
