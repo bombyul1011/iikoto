@@ -3018,6 +3018,27 @@ const S={
   key:(...a)=>a.join(':')
 };
 
+// ── 앱 오류 기록(2026-12-15) — 화면을 그리다 실패한 내용을 기기에 최근 20건 남김. 설정 > 데이터 '앱 오류 기록'에서 확인.
+// 폰에서만 생기는 오류를 원인까지 보려고 만든 것(콘솔을 볼 수 없어서).
+function logAppErr(tag,e){
+  try{
+    const arr=S.get('app_err_log')||[];
+    const msg=(e&&(e.stack||e.message))||String(e);
+    arr.unshift({t:Date.now(),tag,msg:String(msg).slice(0,600),v:(document.querySelector('script[src*="app.js"]')?.getAttribute('src')||'').split('v=')[1]||'',up:Math.round(performance.now()/1000)});
+    S.set('app_err_log',arr.slice(0,20));
+  }catch(_){}
+  console.warn('['+tag+']',e);
+}
+window.addEventListener('error',ev=>logAppErr('error',ev.error||ev.message));
+window.addEventListener('unhandledrejection',ev=>logAppErr('promise',ev.reason));
+function renderAppErrLog(){
+  const el=document.getElementById('app-errlog');if(!el)return;
+  const arr=S.get('app_err_log')||[];
+  const sum=document.getElementById('app-errlog-n');if(sum)sum.textContent=arr.length?arr.length+'건':'없음';
+  el.innerHTML=arr.length?arr.map(x=>{const d=new Date(x.t);return `<div style="padding:6px 0;border-top:1px dashed var(--card-b);font-size:11px;line-height:1.45;color:var(--ts);word-break:break-all;"><b style="color:var(--tp);font-weight:500;">${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}</b> · ${escapeHtml(x.tag)} · 앱 켠 지 ${x.up}초 · ${escapeHtml(x.v)}<br>${escapeHtml(x.msg)}</div>`;}).join('')+`<div style="text-align:right;padding-top:6px;"><span class="wl-mb" onclick="event.stopPropagation();S.set('app_err_log',[]);renderAppErrLog();">기록 지우기</span></div>`:'';
+}
+function toggleAppErrLog(){const el=document.getElementById('app-errlog');if(!el)return;renderAppErrLog();el.style.display=el.style.display==='none'?'':'none';}
+
 // ── DATE HELPERS
 function pad(n){return String(n).padStart(2,'0');}
 function pickRandom(pool){return pool[Math.floor(Math.random()*pool.length)];}
@@ -10273,6 +10294,14 @@ function _chWatchBodyHtml(c,cid,mk,title,sub,running,onclick){
     ${(c&&_cswProgressBarHtml(c))||''}`;
 }
 function renderCwatchMainCard(){
+  try{_renderCwatchMainCard();}
+  catch(e){
+    logAppErr('now-card',e);
+    const el=document.getElementById('cwatch-main-card');
+    if(el)el.innerHTML=`<div class="rd-top" onclick="renderCwatchMainCard()"><div class="rd-top-inner" style="cursor:pointer;"><div class="rd-top-title" style="color:var(--tm);">카드를 불러오지 못했어요</div><div class="rd-top-sub">눌러서 다시 불러오기</div></div></div>`;
+  }
+}
+function _renderCwatchMainCard(){
   const el=document.getElementById('cwatch-main-card');if(!el)return;
   if(_cswRunning&&_cswCid){
     const found=_findContentByCidNearMk(_cswCid,_chArchiveMk||monthKey(new Date()));
@@ -10297,7 +10326,8 @@ function renderCwatchMainCard(){
     const book=getBooks().find(b=>b.cid===_rdPendingCid);
     if(book){el.innerHTML=`<div class="rd-top">${_rdTopSingleHtml(book,false)}</div>`;_chSyncTick();return;}
   }
-  const items=_chNowItems();
+  // 항목 하나를 그리다 실패하면 그 항목만 빼고 그림(앱을 막 켰을 때 카드가 통째로 비던 문제, 2026-12-15)
+  const items=_chNowItems().filter(it=>{try{_chNowSlide(it);return true;}catch(e){logAppErr('now-card item '+(it.k)+' '+(it.c&&it.c.title||''),e);return false;}});
   if(!items.length){
     el.innerHTML=`<div class="rd-top" onclick="openWatchPicker()">
       <div class="rd-top-inner" style="cursor:pointer;">
@@ -11299,7 +11329,7 @@ function renderWkDayCard(){
   const dk=_wkSelKey();const d=parseDk(dk);
   const isToday=dk===dateKey(now);
   const text=getDailyOneLine(dk);
-  let msg='';try{msg=_habitDayMsg(dk);}catch(e){console.warn('[weekly] habit msg',e);}
+  let msg='';try{msg=_habitDayMsg(dk);}catch(e){logAppErr('weekly habit msg',e);}
   el.innerHTML=`<div class="wkd-hd"><span>${d.getMonth()+1}월 ${d.getDate()}일 (${DAYS[d.getDay()]})</span><span class="wkd-go" aria-label="이 날로 가기"><i class="ti ti-arrow-right" aria-hidden="true"></i></span></div><div class="wkd-ol"></div>`+(msg?`<div class="wkd-hb">${msg}</div>`:'');
   el.querySelector('.wkd-go').addEventListener('click',()=>wkGoDay(dk));
   const row=el.querySelector('.wkd-ol');
@@ -11567,7 +11597,7 @@ function _tdApplySections(){
   if(h)h.style.display=_tdOpen==='habit'?'':'none';
 }
 // 상태 한 줄은 수면·식사·해빗 렌더 끝에서 불리므로, 여기서 오류가 나도 호출한 쪽 화면이 깨지지 않게 감쌈
-function renderTodayStrip(){try{_renderTodayStrip();}catch(e){console.warn('[today-strip]',e);}}
+function renderTodayStrip(){try{_renderTodayStrip();}catch(e){logAppErr('today-strip',e);}}
 function _renderTodayStrip(){
   const el=document.getElementById('td-strip');if(!el)return;
   const dk=dateKey(currentDate);
@@ -11771,7 +11801,7 @@ async function syncWeeklyViewData(){
   refreshWeekBoard();renderWeeklyRhythmBars();setupWeeklyChallengeToggle();
 }
 // 칸마다 따로 감싸서, 한 칸에서 오류가 나도 나머지 칸(주간 목표·리듬)은 그려지게 함(2026-12-15 — 날짜 카드 오류로 아래가 전부 비던 문제)
-function _wkSafe(f){try{f();}catch(e){console.warn('[weekly]',e);}}
+function _wkSafe(f){try{f();}catch(e){logAppErr('weekly '+(f.name||''),e);}}
 function loadWeekly(){
   _wkSafe(renderWeekNav);
   _wkSafe(buildWeekStrip);_wkSafe(renderWkDayCard);
@@ -12603,6 +12633,7 @@ function togglePruneOldDays(){
   S.set('prune_enabled',on);
   if(on){const n=runPruneOldDays(true);if(n)showToast('오래된 기기 사본을 정리했어요');}
   renderStorageUsage();
+  renderAppErrLog();
 }
 function renderStorageUsage(){
   const el=document.getElementById('storage-usage-status');if(!el)return;
@@ -12991,7 +13022,7 @@ function resetContentWatchSelection(){
 }
 // 탭 내용 그리기 — 한 칸이 (앱을 막 켜 데이터가 덜 받아진 상태 등으로) 실패해도 나머지 칸은 그려지게 칸마다 따로 감쌈
 let _chTabNow='now';
-function _chSafe(f){try{const r=f();if(r&&r.catch)r.catch(e=>console.warn('[content-hub]',e));}catch(e){console.warn('[content-hub]',e);}}
+function _chSafe(f){try{const r=f();if(r&&r.catch)r.catch(e=>logAppErr('content-hub '+(f.name||''),e));}catch(e){logAppErr('content-hub '+(f.name||''),e);}}
 function _chRenderTab(t){
   _chTabNow=t;
   if(t==='now'){_chSafe(renderCwatchMainCard);_chSafe(_chRenderMonthStat);_chSafe(()=>_chRenderRandQuote());}
