@@ -3023,7 +3023,7 @@ const S={
 function logAppErr(tag,e){
   try{
     const arr=S.get('app_err_log')||[];
-    const msg=(e&&(e.stack||e.message))||String(e);
+    const msg=e&&e.message?(e.name||'Error')+': '+e.message+(e.stack?'\n'+e.stack:''):String(e);
     arr.unshift({t:Date.now(),tag,msg:String(msg).slice(0,600),v:(document.querySelector('script[src*="app.js"]')?.getAttribute('src')||'').split('v=')[1]||'',up:Math.round(performance.now()/1000)});
     S.set('app_err_log',arr.slice(0,20));
   }catch(_){}
@@ -10195,16 +10195,18 @@ const _cswSw=createInstantCommitStopwatch({
     document.querySelector('.reading-icon-btn')?.classList.add('sw-active');
     if(_chArchiveMk)chExpandMonth(_chArchiveMk);
     _cswSyncMirror(st);
-    renderCwatchMainCard();
-    _refreshEveningContentRow();
+    // 앱 시작 중(스크립트를 읽는 도중)에 불림 — 카드가 쓰는 변수(_chArchiveMk 등)가 파일 뒤쪽에 선언돼 아직 준비 전이라
+    // 그리다 실패했음(시청 중에 앱을 켜면 카드가 비던 원인, 2026-12-15 오류 기록으로 확인). 스크립트를 다 읽은 뒤 그림.
+    setTimeout(()=>{renderCwatchMainCard();_refreshEveningContentRow();},0);
   },
   onRestored:function(st,saved){
     // restoreFromStorage()가 st.running=true 등을 이미 확정한 뒤 호출 — 여기선 저장해둔 부가데이터만 채우고 렌더링.
     st.cat=saved.cat;st.title=saved.title||'';st.mk=saved.mk||null;
     document.querySelector('.reading-icon-btn')?.classList.add('sw-active');
     _cswSyncMirror(st);
-    renderCwatchMainCard();
-    _refreshEveningContentRow();
+    // 앱 시작 중(스크립트를 읽는 도중)에 불림 — 카드가 쓰는 변수(_chArchiveMk 등)가 파일 뒤쪽에 선언돼 아직 준비 전이라
+    // 그리다 실패했음(시청 중에 앱을 켜면 카드가 비던 원인, 2026-12-15 오류 기록으로 확인). 스크립트를 다 읽은 뒤 그림.
+    setTimeout(()=>{renderCwatchMainCard();_refreshEveningContentRow();},0);
   },
   onStop:function(st,info){
     document.querySelector('.reading-icon-btn')?.classList.remove('sw-active');
@@ -12982,8 +12984,7 @@ const _swSw=createInstantCommitStopwatch({
     st.title=saved.title||'';
     st.seconds=Math.floor((Date.now()-st.startTs)/1000);
     _swSyncMirror(st);
-    _refreshEveningContentRow();
-    renderCwatchMainCard();
+    setTimeout(()=>{_refreshEveningContentRow();renderCwatchMainCard();},0); // 위 시청 스톱워치와 같은 이유로 스크립트를 다 읽은 뒤 그림
   }
 });
 // ══════════════════════════════════════════════════════════
