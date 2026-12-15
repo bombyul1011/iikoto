@@ -11604,13 +11604,13 @@ function _renderTodayStrip(){
   const el=document.getElementById('td-strip');if(!el)return;
   const dk=dateKey(currentDate);
   const sl=getSleep(dk);
-  let sv='—',su='';
+  let sv='—',su='',slab='수면';
   if(sl.sleep&&sl.wake){const mm=sleepDurMin({sleep:sl.sleep,wake:sl.wake});if(mm>0){sv=(Math.round(mm/6)/10).toFixed(1);su='h';}}
   // 오늘(04시 기준 논리 날짜)을 볼 때는 수면 칸에서 바로 기록 — 기록 전: '취침' 버튼, 잠든 뒤: 잠든 시각 + '기상' 버튼, 둘 다 있으면 수면 시간
   else if(dk===dateKey(getLogicalDate())){
     const act=(w,lab)=>`<span class="td-act" onclick="event.stopPropagation();tdSleepNow('${w}')">${lab}</span>`;
     if(!sl.sleep&&!sl.wake){sv=act('sleep','취침');}
-    else if(sl.sleep&&!sl.wake){sv=`${sl.sleep}${act('wake','기상')}`;}
+    else if(sl.sleep&&!sl.wake){sv=act('wake','기상');slab=`${sl.sleep} 잠듦`;} // 잠든 시각은 윗줄로, 아랫줄은 버튼만
   }
   const meals=getMeals(dk);
   const ks=MEAL_KEYS.filter(k=>meals[k]);
@@ -11622,7 +11622,7 @@ function _renderTodayStrip(){
   const hd=habits.filter(h=>checks[h.id+'-'+dow]).length;
   const cell=(k,lab,val)=>{const c=TD_CELLS[k];const on=_tdOpen===k;
     return `<div class="td-cell" onclick="tdToggle('${k}')" style="${on?`background:rgba(var(--pal-${c.pal}-rgb),0.18);`:''}"><div class="t"><i class="ti ${c.icon}" style="color:var(--pal-${c.pal}-text)" aria-hidden="true"></i>${lab}</div><div class="v">${val}</div></div>`;};
-  el.innerHTML=cell('sleep','수면',`${sv}<small>${su}</small>`)+'<span class="td-sep"></span>'+cell('meal',ml,mv)+'<span class="td-sep"></span>'+cell('habit','해빗',habits.length?`${hd}<small>/${habits.length}</small>`:'—');
+  el.innerHTML=cell('sleep',slab,`${sv}<small>${su}</small>`)+'<span class="td-sep"></span>'+cell('meal',ml,mv)+'<span class="td-sep"></span>'+cell('habit','해빗',habits.length?`${hd}<small>/${habits.length}</small>`:'—');
   _tdApplySections();
 }
 // ── 오늘탭 전체 로드 진입점 + 주간탭용 리듬바 계산 ──
