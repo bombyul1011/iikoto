@@ -9302,7 +9302,7 @@ function _habitDayMsg(dk){
   c=info.filter(x=>!x.on&&(x.gap===null||x.gap>=7));
   if(c.length&&!done.length){const x=c.sort((a,b)=>(b.gap===null?99:b.gap)-(a.gap===null?99:a.gap))[0];
     const g=x.gap;return `${nm(x.h)} · ${g===null?'한동안':g>=14?Math.floor(g/7)+'주째':'일주일째'} 쉬고 있어요`;}
-  if(done.length)return `${nm(done[0].h)} 달성`+(done.length>1?` 외 ${done.length-1}개`:'');
+  if(done.length)return `${nm(done[0])} 달성`+(done.length>1?` 외 ${done.length-1}개`:'');
   return '쉬어간 날이에요';
 }
 
@@ -11299,7 +11299,7 @@ function renderWkDayCard(){
   const dk=_wkSelKey();const d=parseDk(dk);
   const isToday=dk===dateKey(now);
   const text=getDailyOneLine(dk);
-  const msg=_habitDayMsg(dk);
+  let msg='';try{msg=_habitDayMsg(dk);}catch(e){console.warn('[weekly] habit msg',e);}
   el.innerHTML=`<div class="wkd-hd"><span>${d.getMonth()+1}월 ${d.getDate()}일 (${DAYS[d.getDay()]})</span><span class="wkd-go" aria-label="이 날로 가기"><i class="ti ti-arrow-right" aria-hidden="true"></i></span></div><div class="wkd-ol"></div>`+(msg?`<div class="wkd-hb">${msg}</div>`:'');
   el.querySelector('.wkd-go').addEventListener('click',()=>wkGoDay(dk));
   const row=el.querySelector('.wkd-ol');
@@ -11768,18 +11768,20 @@ async function syncWeeklyViewData(){
   if(ae&&ae.closest&&ae.closest('#v-weekly')&&/INPUT|TEXTAREA/.test(ae.tagName))return;
   refreshWeekBoard();renderWeeklyRhythmBars();setupWeeklyChallengeToggle();
 }
+// 칸마다 따로 감싸서, 한 칸에서 오류가 나도 나머지 칸(주간 목표·리듬)은 그려지게 함(2026-12-15 — 날짜 카드 오류로 아래가 전부 비던 문제)
+function _wkSafe(f){try{f();}catch(e){console.warn('[weekly]',e);}}
 function loadWeekly(){
-  renderWeekNav();
-  buildWeekStrip();renderWkDayCard();
-  setupWeeklyChallengeToggle();
-  renderWeeklyRhythmBars();
-  syncWeeklyViewData(); // 이번 주가 아닐 때만 동작
+  _wkSafe(renderWeekNav);
+  _wkSafe(buildWeekStrip);_wkSafe(renderWkDayCard);
+  _wkSafe(setupWeeklyChallengeToggle);
+  _wkSafe(renderWeeklyRhythmBars);
+  _wkSafe(syncWeeklyViewData); // 이번 주가 아닐 때만 동작
 }
 // 주간탭 날짜칩 + 날짜 카드를 함께 다시 그림(해빗 체크·오프 일정·동기화 후). 카드 입력 중이면 건드리지 않음
 function refreshWeekBoard(){
   if(!document.getElementById('week-strip'))return;
   const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#wk-day-card'))return;
-  buildWeekStrip();renderWkDayCard();
+  _wkSafe(buildWeekStrip);_wkSafe(renderWkDayCard);
 }
 // ── 애플 캘린더 → iikoto 동기화 ──
 // 애플 캘린더(iCloud 공개 링크 3개)가 원본이고 iikoto는 한 방향으로 따라간다(애플 쪽은 절대 안 건드림).
