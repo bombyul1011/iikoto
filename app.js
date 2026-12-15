@@ -11566,7 +11566,9 @@ function _tdApplySections(){
   if(m)m.style.display=_tdOpen==='meal'?'':'none';
   if(h)h.style.display=_tdOpen==='habit'?'':'none';
 }
-function renderTodayStrip(){
+// 상태 한 줄은 수면·식사·해빗 렌더 끝에서 불리므로, 여기서 오류가 나도 호출한 쪽 화면이 깨지지 않게 감쌈
+function renderTodayStrip(){try{_renderTodayStrip();}catch(e){console.warn('[today-strip]',e);}}
+function _renderTodayStrip(){
   const el=document.getElementById('td-strip');if(!el)return;
   const dk=dateKey(currentDate);
   const sl=getSleep(dk);
