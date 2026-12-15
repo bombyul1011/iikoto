@@ -5361,7 +5361,9 @@ function _twApplyIdx(track,idx){
 function _twSyncInput(hourTrackId,minTrackId,targetInpId){
   const hT=document.getElementById(hourTrackId),mT=document.getElementById(minTrackId);
   const inp=document.getElementById(targetInpId);
-  if(hT&&mT&&inp)inp.value=hT._twFmt(hT._twValues[hT.dataset.curIdx])+':'+mT._twFmt(mT._twValues[mT.dataset.curIdx]);
+  // 시 칸을 먼저 준비하는 동안엔 분 칸이 아직 비어 있음 — 둘 다 준비됐을 때만 채움(첫 시도에서 여기서 오류가 나 분 칸 준비가 통째로 멈췄음)
+  if(!(hT&&mT&&inp&&hT._twValues&&mT._twValues&&hT.dataset.curIdx!=null&&mT.dataset.curIdx!=null))return;
+  inp.value=hT._twFmt(hT._twValues[hT.dataset.curIdx])+':'+mT._twFmt(mT._twValues[mT.dataset.curIdx]);
 }
 // 관성 스크롤 — 손 뗄 때 속도로 감속시키다 40px 그리드에 스냅
 function _twMomentum(track,velocity,onSettle){
@@ -5443,6 +5445,52 @@ function _twAttach(trackId,onSelect){
   });
 }
 
+// ── 모바일 시간 휠 v2(2026-12-16) — 손가락 따라가기·관성·멈춤을 앱이 흉내 내지 않고 아이폰 기본 스크롤(scroll-snap)에 맡김.
+// 숫자 목록을 여러 번 이어 붙여 23→0, 55→00으로 계속 돌아가고, 멈출 때마다 조용히 가운데 묶음으로 되돌려 끝에 닿지 않게 함.
+// 가운데 강조는 글자 크기 대신 색·살짝 확대(transform)로 — 크기를 바꾸면 매번 다시 배치해야 해서 굴러갈 때 끊겨 보였음.
+// 되돌릴 땐 _renderTimeWheelFor의 모바일 분기만 예전 _twBuildTrack/_twApplyIdx/_twAttach로 바꾸면 됨(그 함수들은 그대로 둠).
+const TWS_REP=5; // 이어 붙이는 묶음 수(가운데 묶음에서 시작)
+function _twsSetup(trackId,values,fmt,initIdx,onSelect){
+  const t=document.getElementById(trackId);if(!t)return;
+  const n=values.length;
+  t.classList.add('snap');t.style.transform='';t.style.transition='';
+  t._twValues=values;t._twFmt=fmt;
+  let html='<div class="tw-item tw-pad"></div>';
+  for(let r=0;r<TWS_REP;r++)for(let i=0;i<n;i++)html+=`<div class="tw-item">${fmt(values[i])}</div>`;
+  html+='<div class="tw-item tw-pad"></div>';
+  t.innerHTML=html;
+  const items=t.querySelectorAll('.tw-item:not(.tw-pad)');
+  const mid=Math.floor(TWS_REP/2)*n;
+  let cur=-1,raf=0,idleT=0;
+  const mark=()=>{
+    raf=0;
+    const pos=Math.round(t.scrollTop/TW_ITEM_H);
+    if(pos===cur)return;
+    for(const p of [cur-1,cur,cur+1])if(items[p])items[p].className='tw-item';
+    cur=pos;
+    if(items[pos])items[pos].className='tw-item sel';
+    if(items[pos-1])items[pos-1].className='tw-item near';
+    if(items[pos+1])items[pos+1].className='tw-item near';
+    t.dataset.curIdx=((pos%n)+n)%n;
+    onSelect();
+  };
+  const recenter=()=>{ // 멈춘 뒤 가운데 묶음으로 조용히 이동(같은 숫자 자리라 눈에 안 보임)
+    const pos=Math.round(t.scrollTop/TW_ITEM_H),v=((pos%n)+n)%n;
+    if(Math.abs(pos-(mid+v))>=n){t.style.scrollSnapType='none';t.scrollTop=(mid+v)*TW_ITEM_H;t.style.scrollSnapType='';cur=-2;mark();}
+  };
+  if(!t._twsBound){
+    t._twsBound=true;
+    t.addEventListener('scroll',()=>{if(!raf)raf=requestAnimationFrame(()=>t._twsMark());clearTimeout(t._twsIdle);t._twsIdle=setTimeout(()=>t._twsRecenter(),160);},{passive:true});
+  }
+  t._twsMark=mark;t._twsRecenter=recenter;
+  // 처음 위치 — 모달이 열리는 중이라 칸 크기가 아직 0이면 위치가 안 잡히고, 아이폰은 보이기 전에 옮긴 스크롤 영역을
+  // 손대기 전까지 안 그리는 경우가 있어(첫 시도에서 분 칸이 빈 원인) 칸이 실제로 보일 때까지 기다렸다가 옮김
+  const place=(tries)=>{
+    if(t.clientHeight<TW_ITEM_H&&tries<30){requestAnimationFrame(()=>place(tries+1));return;}
+    t.scrollTop=(mid+initIdx)*TW_ITEM_H;cur=-2;mark();
+  };
+  place(0);
+}
 // 공용 휠 렌더러 — hourTrackId/minTrackId/inpId/wrapId를 넘기면 어떤 시간 인풋에도 붙일 수 있음.
 // wrap은 트랙 id로 역추적(closest)하지 않고 wrapId로 직접 찾음 — PC 모드에서는 트랙 엘리먼트 자체가
 // DOM에서 사라지므로(PC 입력 UI로 교체됨), 트랙 기준 closest는 재렌더 시 null 참조로 깨짐.
@@ -5465,15 +5513,9 @@ function _renderTimeWheelFor(hourTrackId,minTrackId,inpId,wrapId){
   const mins=[...Array(60/MIN_STEP).keys()].map(v=>v*MIN_STEP); // 0,5,10...55 — 5분 단위
   const miIdx=Math.round(mi/MIN_STEP)%mins.length; // 저장값이 5분 단위가 아니어도(예: 과거 데이터) 가장 가까운 값으로 스냅
   const sync=()=>_twSyncInput(hourTrackId,minTrackId,inpId);
-  _twBuildTrack(hourTrackId,hours,v=>pad(v));
-  _twBuildTrack(minTrackId,mins,v=>pad(v));
-  hourTrack.style.transition='none';minTrack.style.transition='none';
-  _twApplyIdx(hourTrack,h);
-  _twApplyIdx(minTrack,miIdx);
-  hourTrack.dataset.rawIdx=h;minTrack.dataset.rawIdx=miIdx;
+  _twsSetup(hourTrackId,hours,v=>pad(v),h,sync);
+  _twsSetup(minTrackId,mins,v=>pad(v),miIdx,sync);
   sync();
-  _twAttach(hourTrackId,sync);
-  _twAttach(minTrackId,sync);
 }
 // PC용 시:분 숫자 입력 UI — 롤링 트랙(.tw-col 2개)이 있던 자리를 통째로 이 마크업으로 교체.
 // 앱 공용 톤(--inp/--inp-b/--tp)을 그대로 써서 다른 입력창과 이질감 없게 함.
