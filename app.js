@@ -5462,9 +5462,14 @@ function _twsSetup(trackId,values,fmt,initIdx,onSelect){
   const items=t.querySelectorAll('.tw-item:not(.tw-pad)');
   const mid=Math.floor(TWS_REP/2)*n;
   let cur=-1,raf=0,idleT=0;
+  // 칸 높이(clientHeight)를 120px로 가정하지 않고 실제 가운데 줄에 걸린 숫자를 계산 — 아이폰에서 칸 높이가 조금 달라
+  // 가운데에 11이 있는데 12가 선택되던 문제(2026-12-16)
+  const PADH=TW_ITEM_H; // 맨 위 빈 칸 높이
+  const posNow=()=>Math.round((t.scrollTop+t.clientHeight/2-PADH-TW_ITEM_H/2)/TW_ITEM_H);
+  const topFor=p=>PADH+p*TW_ITEM_H+TW_ITEM_H/2-t.clientHeight/2;
   const mark=()=>{
     raf=0;
-    const pos=Math.round(t.scrollTop/TW_ITEM_H);
+    const pos=posNow();
     if(pos===cur)return;
     for(const p of [cur-1,cur,cur+1])if(items[p])items[p].className='tw-item';
     cur=pos;
@@ -5475,8 +5480,9 @@ function _twsSetup(trackId,values,fmt,initIdx,onSelect){
     onSelect();
   };
   const recenter=()=>{ // 멈춘 뒤 가운데 묶음으로 조용히 이동(같은 숫자 자리라 눈에 안 보임)
-    const pos=Math.round(t.scrollTop/TW_ITEM_H),v=((pos%n)+n)%n;
-    if(Math.abs(pos-(mid+v))>=n){t.style.scrollSnapType='none';t.scrollTop=(mid+v)*TW_ITEM_H;t.style.scrollSnapType='';cur=-2;mark();}
+    const pos=posNow(),v=((pos%n)+n)%n;
+    if(Math.abs(pos-(mid+v))>=n){t.style.scrollSnapType='none';t.scrollTop=topFor(mid+v);t.style.scrollSnapType='';}
+    cur=-2;mark(); // 멈춘 자리 기준으로 한 번 더 확정
   };
   if(!t._twsBound){
     t._twsBound=true;
@@ -5487,7 +5493,7 @@ function _twsSetup(trackId,values,fmt,initIdx,onSelect){
   // 손대기 전까지 안 그리는 경우가 있어(첫 시도에서 분 칸이 빈 원인) 칸이 실제로 보일 때까지 기다렸다가 옮김
   const place=(tries)=>{
     if(t.clientHeight<TW_ITEM_H&&tries<30){requestAnimationFrame(()=>place(tries+1));return;}
-    t.scrollTop=(mid+initIdx)*TW_ITEM_H;cur=-2;mark();
+    t.scrollTop=topFor(mid+initIdx);cur=-2;mark();
   };
   place(0);
 }
