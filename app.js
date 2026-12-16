@@ -5316,48 +5316,12 @@ function renderSleepAvgMarkers(avg){
   if(compareEl){compareEl.textContent=avg.compareText;compareEl.style.display='';}
 }
 // ── 시간 휠 피커 공용 유틸 (취침/기상/리듬/메모/일정/식사/메모수정 7곳 공유) ──
-// 값 전체(시 24개/분 60개)를 한번만 DOM에 렌더해두고 translateY로만 스크롤.
-// 손을 뗄 때 속도(velocity) 기반 관성 + 40px 그리드 스냅 — 네이티브 iOS 피커 방식.
-// 매 프레임(rAF) 위치를 계산해 가운데 항목에만 sel, 그 위아래에만 near를 갱신하므로
-// 이전처럼 손 뗄 때 DOM을 통째로 다시 그리며 끊기는 지점이 없음.
-// PC(마우스 포인터, 터치 없음) 환경에서는 롤링 휠 대신 시:분 숫자 입력창으로 대체 —
-// 롤링은 모바일 터치에 최적화된 동작이라 마우스로는 불편함. 판별은 진입 시 한 번만(_isPcTimeInput),
-// 롤링 쪽 로직(관성/스냅 등)은 전혀 건드리지 않고 렌더링 갈림길만 추가.
+// 모바일: 아래 '모바일 시간 휠' 참고(아이폰 기본 스크롤 + 가운데 숫자 읽기).
+// PC(마우스 포인터, 터치 없음): 휠 대신 시:분 숫자 입력창(_renderPcTimeInput). 판별은 진입 시 한 번(_isPcTimeInput).
 function _isPcTimeInput(){
   return !('ontouchstart' in window)&&window.matchMedia&&window.matchMedia('(pointer:fine)').matches;
 }
-const TW_ITEM_H=40;
-const TW_VISIBLE_PAD=1; // 위아래 여백용 빈 칸(가운데 정렬을 위해 값 배열 앞뒤에 1개씩)
-function _twBuildTrack(trackId,values,fmt){
-  const t=document.getElementById(trackId);
-  t.innerHTML='';
-  t._twValues=values;
-  t._twFmt=fmt;
-  const frag=document.createDocumentFragment();
-  for(let i=0;i<TW_VISIBLE_PAD;i++)frag.appendChild(_twMakeItem(''));
-  values.forEach(v=>frag.appendChild(_twMakeItem(fmt(v))));
-  for(let i=0;i<TW_VISIBLE_PAD;i++)frag.appendChild(_twMakeItem(''));
-  t.appendChild(frag);
-  t._twItems=Array.from(t.children);
-}
-function _twMakeItem(text){
-  const el=document.createElement('div');
-  el.className='tw-item';
-  el.textContent=text;
-  return el;
-}
-// idx(값 배열 기준, 소수 가능)에 맞춰 트랙을 이동시키고 sel/near 클래스를 갱신
-function _twApplyIdx(track,idx){
-  const clamped=Math.max(0,Math.min(track._twValues.length-1,idx));
-  track.style.transform=`translateY(${-clamped*TW_ITEM_H}px)`;
-  const nearestInt=Math.round(clamped);
-  track._twItems.forEach((el,pos)=>{
-    const valueIdx=pos-TW_VISIBLE_PAD;
-    el.className='tw-item'+(valueIdx===nearestInt?' sel':(Math.abs(valueIdx-nearestInt)===1?' near':''));
-  });
-  track.dataset.curIdx=nearestInt;
-  return nearestInt;
-}
+const TW_ITEM_H=40; // 숫자 한 칸 높이(CSS .tw-item height와 같아야 함)
 function _twSyncInput(hourTrackId,minTrackId,targetInpId){
   const hT=document.getElementById(hourTrackId),mT=document.getElementById(minTrackId);
   const inp=document.getElementById(targetInpId);
@@ -5365,135 +5329,63 @@ function _twSyncInput(hourTrackId,minTrackId,targetInpId){
   if(!(hT&&mT&&inp&&hT._twValues&&mT._twValues&&hT.dataset.curIdx!=null&&mT.dataset.curIdx!=null))return;
   inp.value=hT._twFmt(hT._twValues[hT.dataset.curIdx])+':'+mT._twFmt(mT._twValues[mT.dataset.curIdx]);
 }
-// 관성 스크롤 — 손 뗄 때 속도로 감속시키다 40px 그리드에 스냅
-function _twMomentum(track,velocity,onSettle){
-  const friction=0.955,minVelocity=0.3; // 이 속도 밑으로 떨어지면 그 자리에서 바로 가까운 칸에 스냅
-  let v=velocity;
-  let idx=parseFloat(track.dataset.rawIdx||track.dataset.curIdx);
-  function step(){
-    if(Math.abs(v)<minVelocity){
-      _twSnap(track,Math.round(idx),onSettle);
-      return;
-    }
-    idx-=v/TW_ITEM_H;
-    v*=friction;
-    const clamped=Math.max(0,Math.min(track._twValues.length-1,idx));
-    if(clamped!==idx){ // 끝단을 넘어감 — 여기서도 항상 정수 칸(맨 위=0 또는 맨 아래=length-1)으로 스냅해서 종료
-      _twSnap(track,clamped,onSettle);
-      return;
-    }
-    track.dataset.rawIdx=idx;
-    _twApplyIdx(track,idx);
-    track._twRaf=requestAnimationFrame(step);
-  }
-  track._twRaf=requestAnimationFrame(step);
+// ── 모바일 시간 휠(2026-12-16 개편) — 손가락 따라가기·관성·멈춤은 아이폰 기본 스크롤(scroll-snap)에 맡기고, 앱은 "가운데에 멈춘 숫자"만 읽음.
+// · 숫자 목록을 여러 번 이어 붙여 23→0, 55→00으로 계속 돌아가고, 멈출 때마다 같은 숫자의 가운데 묶음 자리로 조용히 옮겨 끝에 닿지 않게 함.
+// · 가운데 계산은 칸의 실제 높이 기준(높이를 고정값으로 가정하면 아이폰에서 한 칸 어긋났음).
+// · 상태는 칸 엘리먼트(t._tws)에 한 벌만 두고 이벤트도 한 번만 붙임 — 창을 다시 열면 그 상태를 새 값으로 덮어씀
+//   (예전엔 첫 번째 열 때의 변수를 이벤트가 계속 붙잡고 있어, 두 번째부터 굴려도 선택이 안 바뀌는 문제가 생길 수 있었음).
+// · 가운데 강조는 글자 크기 대신 색·살짝 확대(transform)로 — 크기를 바꾸면 매번 다시 배치해야 해서 굴러갈 때 끊겨 보였음.
+const TWS_REP=5;      // 이어 붙이는 묶음 수(가운데 묶음에서 시작)
+const TWS_IDLE_MS=160; // 마지막 스크롤 뒤 이만큼 조용하면 '멈춤'으로 봄
+function _twsPos(t){return Math.round((t.scrollTop+t.clientHeight/2-TW_ITEM_H-TW_ITEM_H/2)/TW_ITEM_H);} // 맨 위 빈 칸(40px) 다음부터 0번
+function _twsTop(t,p){return TW_ITEM_H+p*TW_ITEM_H+TW_ITEM_H/2-t.clientHeight/2;}
+function _twsMark(t,force){
+  const S_=t._tws;if(!S_)return;
+  S_.raf=0;
+  const pos=_twsPos(t);
+  if(pos===S_.cur&&!force)return;
+  const it=S_.items;
+  for(const p of [S_.cur-1,S_.cur,S_.cur+1])if(it[p])it[p].className='tw-item';
+  S_.cur=pos;
+  if(it[pos])it[pos].className='tw-item sel';
+  if(it[pos-1])it[pos-1].className='tw-item near';
+  if(it[pos+1])it[pos+1].className='tw-item near';
+  t.dataset.curIdx=((pos%S_.n)+S_.n)%S_.n;
+  S_.onSelect();
 }
-// 목표 칸으로 스냅 — 목표값(정수) 자체는 호출부에서 이미 확정된 값이라 여기서 값이 바뀌지 않음.
-// 짧은 transition만 입혀 도착 과정을 부드럽게 보이게 함(종점 정확도에는 영향 없음).
-function _twSnap(track,targetIdx,onSettle){
-  track.style.transition='transform .12s ease-out';
-  const settled=_twApplyIdx(track,targetIdx);
-  track.dataset.rawIdx=settled;
-  const clearTransition=()=>{track.style.transition='';track.removeEventListener('transitionend',clearTransition);};
-  track.addEventListener('transitionend',clearTransition);
-  onSettle();
+function _twsSettle(t){
+  const S_=t._tws;if(!S_)return;
+  if(S_.touching){S_.idle=setTimeout(()=>_twsSettle(t),TWS_IDLE_MS);return;} // 손가락이 아직 닿아 있으면 기다림
+  const pos=_twsPos(t),v=((pos%S_.n)+S_.n)%S_.n,home=S_.mid+v;
+  if(pos!==home&&Math.abs(pos-home)>=S_.n){ // 가운데 묶음을 벗어났으면 같은 숫자 자리로(눈에 안 보이는 이동)
+    t.style.scrollSnapType='none';t.scrollTop=_twsTop(t,home);t.style.scrollSnapType='';
+  }
+  _twsMark(t,true); // 멈춘 자리 기준으로 확정
 }
-function _twAttach(trackId,onSelect){
-  const track=document.getElementById(trackId),col=track.parentElement;
-  if(col.dataset.twBound)return;
-  col.dataset.twBound='1';
-  const MAX_VELOCITY=2.5; // 한 프레임(16.67ms 기준) 당 최대 이동 인덱스 — 이 값보다 크면 dt가 비정상적으로
-                            // 짧게 측정된 것(이벤트가 몰려 들어온 경우 등)이라 판단하고 상한을 씌움.
-                            // 이게 없으면 살짝만 움직여도 속도가 폭발적으로 커져 트랙 끝까지 튕겨나가는
-                            // 버그(발견)가 생김.
-  let dragging=false,startY=0,startIdx=0,lastY=0,lastT=0,velocity=0;
-  function start(y){
-    if(track._twRaf)cancelAnimationFrame(track._twRaf);
-    track.style.transition='none'; // 스냅 애니메이션 도중 다시 잡아도 즉시 손가락을 따라가도록
-    dragging=true;
-    startY=lastY=y;
-    lastT=performance.now();
-    velocity=0;
-    startIdx=parseFloat(track.dataset.rawIdx||track.dataset.curIdx);
-  }
-  function move(y){
-    if(!dragging)return;
-    const now=performance.now();
-    const dt=Math.max(8,now-lastT); // 최소 8ms로 바닥을 둬서 dt가 너무 작아 속도가 튀는 것 방지
-    const rawV=(y-lastY)/dt*16.67;
-    velocity=Math.max(-MAX_VELOCITY,Math.min(MAX_VELOCITY,rawV)); // 순간 속도 자체도 상한
-    lastY=y;lastT=now;
-    const delta=y-startY;
-    const idx=startIdx-delta/TW_ITEM_H;
-    const clamped=Math.max(0,Math.min(track._twValues.length-1,idx));
-    track.dataset.rawIdx=clamped;
-    _twApplyIdx(track,clamped);
-  }
-  function end(){
-    if(!dragging)return;
-    dragging=false;
-    _twMomentum(track,velocity,onSelect);
-  }
-  col.addEventListener('touchstart',e=>start(e.touches[0].clientY),{passive:true});
-  col.addEventListener('touchmove',e=>{move(e.touches[0].clientY);},{passive:true});
-  col.addEventListener('touchend',end);
-  col.addEventListener('mousedown',e=>{
-    e.preventDefault();
-    start(e.clientY);
-    const mm=ev=>move(ev.clientY),mu=()=>{end();document.removeEventListener('mousemove',mm);document.removeEventListener('mouseup',mu);};
-    document.addEventListener('mousemove',mm);document.addEventListener('mouseup',mu);
-  });
-}
-
-// ── 모바일 시간 휠 v2(2026-12-16) — 손가락 따라가기·관성·멈춤을 앱이 흉내 내지 않고 아이폰 기본 스크롤(scroll-snap)에 맡김.
-// 숫자 목록을 여러 번 이어 붙여 23→0, 55→00으로 계속 돌아가고, 멈출 때마다 조용히 가운데 묶음으로 되돌려 끝에 닿지 않게 함.
-// 가운데 강조는 글자 크기 대신 색·살짝 확대(transform)로 — 크기를 바꾸면 매번 다시 배치해야 해서 굴러갈 때 끊겨 보였음.
-// 되돌릴 땐 _renderTimeWheelFor의 모바일 분기만 예전 _twBuildTrack/_twApplyIdx/_twAttach로 바꾸면 됨(그 함수들은 그대로 둠).
-const TWS_REP=5; // 이어 붙이는 묶음 수(가운데 묶음에서 시작)
 function _twsSetup(trackId,values,fmt,initIdx,onSelect){
   const t=document.getElementById(trackId);if(!t)return;
   const n=values.length;
-  t.classList.add('snap');t.style.transform='';t.style.transition='';
   t._twValues=values;t._twFmt=fmt;
   let html='<div class="tw-item tw-pad"></div>';
   for(let r=0;r<TWS_REP;r++)for(let i=0;i<n;i++)html+=`<div class="tw-item">${fmt(values[i])}</div>`;
-  html+='<div class="tw-item tw-pad"></div>';
-  t.innerHTML=html;
-  const items=t.querySelectorAll('.tw-item:not(.tw-pad)');
-  const mid=Math.floor(TWS_REP/2)*n;
-  let cur=-1,raf=0,idleT=0;
-  // 칸 높이(clientHeight)를 120px로 가정하지 않고 실제 가운데 줄에 걸린 숫자를 계산 — 아이폰에서 칸 높이가 조금 달라
-  // 가운데에 11이 있는데 12가 선택되던 문제(2026-12-16)
-  const PADH=TW_ITEM_H; // 맨 위 빈 칸 높이
-  const posNow=()=>Math.round((t.scrollTop+t.clientHeight/2-PADH-TW_ITEM_H/2)/TW_ITEM_H);
-  const topFor=p=>PADH+p*TW_ITEM_H+TW_ITEM_H/2-t.clientHeight/2;
-  const mark=()=>{
-    raf=0;
-    const pos=posNow();
-    if(pos===cur)return;
-    for(const p of [cur-1,cur,cur+1])if(items[p])items[p].className='tw-item';
-    cur=pos;
-    if(items[pos])items[pos].className='tw-item sel';
-    if(items[pos-1])items[pos-1].className='tw-item near';
-    if(items[pos+1])items[pos+1].className='tw-item near';
-    t.dataset.curIdx=((pos%n)+n)%n;
-    onSelect();
-  };
-  const recenter=()=>{ // 멈춘 뒤 가운데 묶음으로 조용히 이동(같은 숫자 자리라 눈에 안 보임)
-    const pos=posNow(),v=((pos%n)+n)%n;
-    if(Math.abs(pos-(mid+v))>=n){t.style.scrollSnapType='none';t.scrollTop=topFor(mid+v);t.style.scrollSnapType='';}
-    cur=-2;mark(); // 멈춘 자리 기준으로 한 번 더 확정
-  };
-  if(!t._twsBound){
+  t.innerHTML=html+'<div class="tw-item tw-pad"></div>';
+  const prev=t._tws;
+  if(prev){cancelAnimationFrame(prev.raf);clearTimeout(prev.idle);}
+  t._tws={n,mid:Math.floor(TWS_REP/2)*n,items:t.querySelectorAll('.tw-item:not(.tw-pad)'),cur:-9,raf:0,idle:0,touching:false,onSelect};
+  delete t.dataset.curIdx;
+  if(!t._twsBound){ // 이벤트는 한 번만 — 늘 t._tws(지금 상태)를 읽음
     t._twsBound=true;
-    t.addEventListener('scroll',()=>{if(!raf)raf=requestAnimationFrame(()=>t._twsMark());clearTimeout(t._twsIdle);t._twsIdle=setTimeout(()=>t._twsRecenter(),160);},{passive:true});
+    t.addEventListener('scroll',()=>{const S_=t._tws;if(!S_)return;if(!S_.raf)S_.raf=requestAnimationFrame(()=>_twsMark(t));clearTimeout(S_.idle);S_.idle=setTimeout(()=>_twsSettle(t),TWS_IDLE_MS);},{passive:true});
+    t.addEventListener('touchstart',()=>{if(t._tws)t._tws.touching=true;},{passive:true});
+    const up=()=>{const S_=t._tws;if(!S_)return;S_.touching=false;clearTimeout(S_.idle);S_.idle=setTimeout(()=>_twsSettle(t),TWS_IDLE_MS);};
+    t.addEventListener('touchend',up,{passive:true});t.addEventListener('touchcancel',up,{passive:true});
   }
-  t._twsMark=mark;t._twsRecenter=recenter;
-  // 처음 위치 — 모달이 열리는 중이라 칸 크기가 아직 0이면 위치가 안 잡히고, 아이폰은 보이기 전에 옮긴 스크롤 영역을
-  // 손대기 전까지 안 그리는 경우가 있어(첫 시도에서 분 칸이 빈 원인) 칸이 실제로 보일 때까지 기다렸다가 옮김
-  const place=(tries)=>{
+  // 처음 위치 — 모달이 열리는 중이라 칸 높이가 아직 0이면 위치가 안 잡혀서(아이폰은 보이기 전에 옮긴 스크롤 영역을
+  // 손대기 전까지 안 그리기도 함) 칸이 실제로 보일 때까지 기다렸다가 옮김
+  const place=tries=>{
+    if(t._tws.n!==n)return;
     if(t.clientHeight<TW_ITEM_H&&tries<30){requestAnimationFrame(()=>place(tries+1));return;}
-    t.scrollTop=topFor(mid+initIdx);cur=-2;mark();
+    t.scrollTop=_twsTop(t,t._tws.mid+initIdx);_twsMark(t,true);
   };
   place(0);
 }
