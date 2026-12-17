@@ -10175,6 +10175,7 @@ const _cswSw=createInstantCommitStopwatch({
 // 포스터 탭 → 그 작품 하나만 남은 확인 배너("시작" 버튼 포함) → 버튼을 눌러야 실제 시작되는 2단계로 분리.
 // 진행중(_cswRunning)일 때는 이 확인 단계를 거치지 않고 바로 종료로 이어짐(기존 동작 유지).
 let _cswPendingCid=null,_cswPendingMk=null;
+let _rdPendingCid=null; // 지금 탭에서 고른(아직 시작 안 한) 책 — 허브 통합 정리 때 선언이 같이 지워져 '없는 변수' 오류가 났음(2026-12-17)
 // _cswStarting(연타방지 락) 등 나머지 상태는 공용 팩토리(_cswSw.state) 내부로 이동 —
 // createInstantCommitStopwatch 정의부 참조.
 // ── 시청 시작 선택 시트 — 진행중 드라마/영화 중 골라 스톱워치 시작, 없으면 새로 등록 후 바로 시작 ──
