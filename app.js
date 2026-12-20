@@ -11552,7 +11552,8 @@ function _renderTodayStrip(){
   else if(dk===dateKey(getLogicalDate())){
     const act=(w,lab)=>`<span class="td-act" onclick="event.stopPropagation();tdSleepNow('${w}')">${lab}</span>`;
     if(!sl.sleep&&!sl.wake){sv=act('sleep','취침');}
-    else if(sl.sleep&&!sl.wake){sv=act('wake','기상');slab=`${sl.sleep} 잠듦`;} // 잠든 시각은 윗줄로, 아랫줄은 버튼만
+    // 기상은 바로 기록하지 않고 기존 기상 시간 창을 엶(빈 칸이면 지금 시각에서 시작) — 일어난 지 좀 지나서 누르는 경우가 많아서
+    else if(sl.sleep&&!sl.wake){sv=`<span class="td-act" onclick="event.stopPropagation();openTimeModal('wake')">기상</span>`;slab=`${sl.sleep} 잠듦`;} // 잠든 시각은 윗줄로, 아랫줄은 버튼만
   }
   const meals=getMeals(dk);
   const ks=MEAL_KEYS.filter(k=>meals[k]);
