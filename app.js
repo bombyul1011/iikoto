@@ -11549,7 +11549,8 @@ function _renderTodayStrip(){
   let sv='—',su='',slab='수면';
   if(sl.sleep&&sl.wake){const mm=sleepDurMin({sleep:sl.sleep,wake:sl.wake});if(mm>0){sv=(Math.round(mm/6)/10).toFixed(1);su='h';}}
   // 오늘(04시 기준 논리 날짜)을 볼 때는 수면 칸에서 바로 기록 — 기록 전: '취침' 버튼, 잠든 뒤: 잠든 시각 + '기상' 버튼, 둘 다 있으면 수면 시간
-  else if(dk===dateKey(getLogicalDate())){
+  // 자정~새벽 4시엔 앱의 '오늘' 화면이 달력 날짜(예: 12/21)인데 04시 기준 날짜는 전날(12/20)이라 버튼이 안 나오고 '—'만 보였음 — 둘 다 허용
+  else if(dk===dateKey(new Date())||dk===dateKey(getLogicalDate())){
     const act=(w,lab)=>`<span class="td-act" onclick="event.stopPropagation();tdSleepNow('${w}')">${lab}</span>`;
     if(!sl.sleep&&!sl.wake){sv=act('sleep','취침');}
     // 기상은 바로 기록하지 않고 기존 기상 시간 창을 엶(빈 칸이면 지금 시각에서 시작) — 일어난 지 좀 지나서 누르는 경우가 많아서
