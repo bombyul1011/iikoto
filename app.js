@@ -11525,12 +11525,15 @@ function renderDailyHabitCheck(){
 // ── 오늘탭 상태 한 줄(2026-12-11 시험) — 수면·다음 끼니·해빗 세 칸. 칸을 누르면 바로 아래 해당 카드가 펼쳐지고, 다시 누르면 접힘 ──
 let _tdOpen=null;
 const TD_CELLS={sleep:{icon:'ti-moon-stars',pal:'lavender'},meal:{icon:'ti-tools-kitchen-3',pal:'orange'},habit:{icon:'ti-circle-check',pal:'mint'}};
-function tdSleepNow(w){
-  const dk=dateKey(currentDate),prev=getSleep(dk)[w]||'';
-  setNow(w);
+// dkOverride: 밤 11시 이후 '취침'은 내일 날짜 기록에 넣음(수면 기록은 일어나는 날 기준 — 예: 12/20 23:30에 자면 12/21 기록의 잠든 시각)
+function tdSleepNow(w,dkOverride){
+  const dk=dkOverride||dateKey(currentDate),prev=getSleep(dk)[w]||'';
+  const n=new Date();
+  applySleepTime(dk,w,`${pad(n.getHours())}:${pad(n.getMinutes())}`);
   const v=getSleep(dk)[w];
+  if(dkOverride)renderTodayStrip();
   // 되돌리기는 시각만 원래대로(기상 후속 처리 — 해빗 체크·점수 창 — 는 다시 돌리지 않음)
-  showUndoAction(`${v} ${w==='sleep'?'취침':'기상'} 기록했어요`,()=>{const d=getSleep(dk);if(prev)d[w]=prev;else delete d[w];saveSleepData(dk,d);if(dk===dateKey(currentDate))loadSleep();});
+  showUndoAction(`${v} ${w==='sleep'?'취침':'기상'} 기록했어요`,()=>{const d=getSleep(dk);if(prev)d[w]=prev;else delete d[w];saveSleepData(dk,d);if(dk===dateKey(currentDate))loadSleep();else renderTodayStrip();});
 }
 function tdToggle(k){_tdOpen=_tdOpen===k?null:k;renderTodayStrip();}
 function _tdApplySections(){
@@ -11555,6 +11558,13 @@ function _renderTodayStrip(){
     if(!sl.sleep&&!sl.wake){sv=act('sleep','취침');}
     // 기상은 바로 기록하지 않고 기존 기상 시간 창을 엶(빈 칸이면 지금 시각에서 시작) — 일어난 지 좀 지나서 누르는 경우가 많아서
     else if(sl.sleep&&!sl.wake){sv=`<span class="td-act" onclick="event.stopPropagation();openTimeModal('wake')">기상</span>`;slab=`${sl.sleep} 잠듦`;} // 잠든 시각은 윗줄로, 아랫줄은 버튼만
+  }
+  // 밤 11시~자정: 자정 전에 잠드는 날도 여기서 바로 '취침' — 기록은 내일 날짜로. 누른 뒤엔 '23:30 잠듦 / 잘 자요'
+  const _now=new Date();
+  if(dk===dateKey(_now)&&_now.getHours()>=23){
+    const nd=new Date(_now);nd.setDate(nd.getDate()+1);const ndk=dateKey(nd),ns=getSleep(ndk);
+    if(!ns.sleep){sv=`<span class="td-act" onclick="event.stopPropagation();tdSleepNow('sleep','${ndk}')">취침</span>`;su='';slab='수면';}
+    else{sv='잘 자요';su='';slab=`${ns.sleep} 잠듦`;}
   }
   const meals=getMeals(dk);
   const ks=MEAL_KEYS.filter(k=>meals[k]);
