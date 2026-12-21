@@ -12442,13 +12442,9 @@ function renderWeekMealPlan(){
     block.innerHTML=`<div class="week-meal-day-label">${DAYS_MON[i%7]} · ${d.getMonth()+1}/${d.getDate()}${i>=7?' · 다음 주':''}</div>`+
       MEAL_KEYS.map(k=>{
         const tVal=m[k+'_time']||'';
-        // PC(비터치)에서는 네이티브 time input이 시(hour) 포커스 시 파란 하이라이트가
-        // 필드 폭을 넘어 튀어나오고, 폭을 넓히면 메뉴 입력칸이 과도하게 좁아지는 문제가 있어
-        // PC에서는 시간을 읽기 전용 텍스트로만 표기(24시간제)하고, 입력/수정은 모바일 또는
-        // 오늘탭 "오늘 뭐 먹지" 체크 기능에서 하도록 분리함.
-        const timeBlock=_isTouchDevice()
-          ? `<span class="meal-time-inp${tVal?'':' mt-empty'}" id="wm-${dk}-${k}-time" data-value="${tVal}" onclick="openMealTimePicker('${dk}','${k}')">${tVal||'--:--'}</span>${tVal?`<span onclick="clearMealTime('${dk}','${k}')" class="meal-time-clear" title="시간 지우기">✕</span>`:''}`
-          : (tVal?`<span class="meal-time-readonly">${tVal}</span>`:'');
+        // 시간 칸을 누르면 시간 창(모바일: 휠, PC: 시:분 숫자 입력) — 예전엔 PC에서 네이티브 시간 입력칸이 튀는 문제로
+        // 읽기 전용으로 막아뒀는데, 지금은 공용 시간 창을 쓰므로 PC에서도 수정 가능(2026-12-21)
+        const timeBlock=`<span class="meal-time-inp${tVal?'':' mt-empty'}" id="wm-${dk}-${k}-time" data-value="${tVal}" onclick="openMealTimePicker('${dk}','${k}')">${tVal||'--:--'}</span>${tVal?`<span onclick="clearMealTime('${dk}','${k}')" class="meal-time-clear" title="시간 지우기">✕</span>`:''}`;
         const shoot=!!m[k+'_shoot'],out=!!m[k+'_out'],memo=m[k+'_memo']||'';
         return `<div class="meal-row"><div class="meal-cat${shoot?' shoot':''}${out?' out':''}" id="wmc-${dk}-${k}" onclick="openMealFlagPop('${dk}','${k}')">${_mealCatHtml(m,k)}</div><input class="meal-inp" style="flex:1 1 0;min-width:0;" id="wm-${dk}-${k}" type="text" placeholder="메뉴 입력" autocomplete="off" value="${escapeAttr(m[k]||'')}" oninput="onMealMenuInput('${dk}','${k}')" onblur="saveMealMenu('${dk}','${k}')"><div class="meal-time-group">${timeBlock}</div></div><div class="meal-lib-chip-row" id="wml-${dk}-${k}" data-dk="${dk}" data-k="${k}" style="display:none;"></div><div class="meal-memo-row" id="wmr-${dk}-${k}" style="display:${memo?'block':'none'};"><textarea class="meal-memo" id="wmm-${dk}-${k}" rows="1" placeholder="메모 (레시피 등)" oninput="onMealMemoInput('${dk}','${k}',this)" onblur="saveMealMemo('${dk}','${k}')">${escapeHtml(memo)}</textarea><i class="ti ti-bookmark lib-save-ic" id="wms-${dk}-${k}" style="display:none;" title="보관함에 저장" onmousedown="event.preventDefault()" onclick="saveRecipeToLib('${dk}','${k}')"></i><div class="lib-pick" id="wmp-${dk}-${k}" style="display:none;"></div></div>`;
       }).join('');
