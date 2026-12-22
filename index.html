@@ -1383,6 +1383,59 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wl-ov .slabel{display:flex;align-items:center;justify-content:space-between;}
 .wl-ov .slabel em{font-style:normal;letter-spacing:0;font-size:var(--dow-label-size);color:var(--ts);text-transform:none;display:inline-flex;align-items:center;gap:6px;}
 .wl-sl span{display:inline-flex;align-items:center;gap:5px;}.wl-sl i{font-size:var(--main-text-size);}
+/* ── 운동(웰니스 운동 탭·강도/메모 창·이번 주 오늘 줄) ── */
+.wo-dot{display:inline-block;width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+.wo-int-dots{display:inline-flex;gap:2px;}.wo-int-dots i{width:5px;height:5px;border-radius:50%;background:rgba(var(--divider-rgb),0.3);}.wo-int-dots i.on{background:rgba(235,180,20,0.85);}
+.wo-today{padding:2px 13px;margin-top:8px;}
+.wo-trow{display:flex;align-items:center;gap:10px;padding:9px 0;cursor:pointer;}.wo-trow+.wo-trow{border-top:1px dashed rgba(var(--divider-rgb),0.35);}
+.wo-trow .tx{flex:1;min-width:0;}.wo-trow .t{font-size:var(--main-text-size);color:var(--tp);}.wo-trow .t small{font-size:var(--xs-label-size);color:var(--tm);margin-left:4px;}
+.wo-trow .m{font-size:var(--dow-label-size);color:var(--ts);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.wo-trow .m.empty{color:var(--tm);}
+.wo-trow .iv{display:flex;flex-direction:column;align-items:flex-end;gap:3px;}.wo-trow .iv small{font-size:var(--xs-label-size);color:var(--tm);}.wo-trow .iv .wo-int-dots i{width:7px;height:7px;}
+.wo-note-ttl{display:flex;align-items:center;gap:7px;color:var(--tp)!important;}.wo-note-ttl small{font-size:var(--dow-label-size);color:var(--tm);font-weight:400;}
+.wo-lbl{font-size:var(--dow-label-size);color:var(--tm);margin:4px 0 7px;}
+.wo-int-row{display:flex;gap:6px;}
+.wo-int-row span{flex:1;text-align:center;padding:8px 0;border-radius:12px;font-size:var(--main-text-size);background:var(--inp);border:1px solid var(--inp-b);color:var(--ts);cursor:pointer;}
+.wo-int-row span.on{background:rgba(var(--pal-yellow-rgb),0.5);border-color:rgba(235,180,20,0.5);color:var(--pal-yellow-text);font-weight:500;}
+.wo-int-cap{display:flex;justify-content:space-between;font-size:var(--xs-label-size);color:var(--tm);margin:4px 4px 12px;}
+#wo-note-inp{margin-bottom:4px;}
+.wo-stat{padding:13px 15px;}
+.wo-stat .wl-7tot{border-top:none;margin-top:0;padding-top:0;}
+.wo-split{display:flex;height:8px;border-radius:4px;overflow:hidden;margin:14px 0 6px;background:rgba(var(--divider-rgb),0.15);}
+.wo-split-lg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:var(--xs-label-size);color:var(--ts);}.wo-split-lg span{display:inline-flex;align-items:center;gap:4px;}
+.wo-cal{margin-top:14px;padding-top:11px;border-top:1px dashed rgba(var(--divider-rgb),0.35);display:flex;flex-direction:column;gap:6px;}
+.wo-cw{display:flex;align-items:center;gap:6px;cursor:pointer;border-radius:6px;}
+.wo-cw .lb{width:46px;font-size:var(--xs-label-size);color:var(--tm);white-space:nowrap;}
+.wo-cw .cells{flex:1;display:flex;gap:3px;}.wo-cw .cells i{flex:1;height:14px;border-radius:4px;background:rgba(var(--divider-rgb),0.15);}
+.wo-cw .cells i.fut{background:none;border:1px dashed rgba(var(--divider-rgb),0.35);box-sizing:border-box;}
+.wo-cw .n{width:28px;text-align:right;font-size:var(--xs-label-size);color:var(--tm);}.wo-cw .n.ok{color:var(--ts);font-weight:500;}
+.wo-cw.hdr{cursor:default;}.wo-cw.hdr .cells span{flex:1;text-align:center;font-size:var(--xs-label-size);color:var(--tm);}
+.wo-cw.sel{background:rgba(var(--pal-yellow-rgb),0.18);box-shadow:0 0 0 3px rgba(var(--pal-yellow-rgb),0.18);}
+.wo-cap{font-size:var(--xs-label-size);color:var(--tm);text-align:right;margin-top:7px;}
+.wo-mhd{display:flex;justify-content:space-between;align-items:center;margin:16px 2px 7px;}
+.wo-mhd .slabel{margin:0;}
+.wo-filt{display:flex;gap:4px;}.wo-filt span{font-size:var(--xs-label-size);padding:4px 9px;border-radius:10px;border:1px solid var(--card-b);background:var(--card);color:var(--ts);cursor:pointer;}
+.wo-filt span.on{background:rgba(var(--pal-yellow-rgb),0.45);border-color:rgba(235,180,20,0.4);color:var(--pal-yellow-text);font-weight:500;}
+.wo-mlist{padding:2px 14px;}
+.wo-mrow{display:flex;align-items:center;gap:8px;padding:8px 0;cursor:pointer;}.wo-mrow+.wo-mrow,.wo-more{border-top:1px dashed rgba(var(--divider-rgb),0.35);}
+.wo-mrow .d{font-size:var(--xs-label-size);color:var(--tm);white-space:nowrap;flex-shrink:0;min-width:46px;}
+.wo-mrow .tx{flex:1;min-width:0;font-size:var(--dow-label-size);color:var(--ts);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.wo-mrow .tx b{color:var(--tp);font-weight:500;}.wo-mrow .tx .c{color:var(--tm);}.wo-mrow .tx .e{color:var(--tm);}
+.wo-more{text-align:center;padding:8px 0 9px;font-size:var(--dow-label-size);color:var(--ts);cursor:pointer;}
+/* 신체 탭 종합 피드백 */
+.body-fb{padding:13px 15px;margin-bottom:4px;}
+.body-fb .hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px;}
+.body-fb .hd span{font-size:var(--main-text-size);color:var(--tp);font-weight:500;display:flex;align-items:center;gap:5px;white-space:nowrap;}.body-fb .hd span i{color:var(--pal-lavender-text);}
+.body-fb .hd em{font-style:normal;font-size:var(--xs-label-size);color:var(--tm);text-align:right;}
+.body-fb .hl{font-size:var(--main-text-size);color:var(--tp);font-weight:500;line-height:1.5;margin-bottom:6px;}
+.body-fb .bd{font-size:var(--dow-label-size);color:var(--ts);line-height:1.7;cursor:pointer;}
+.body-fb .bd p{margin:0;}.body-fb .bd p+p{margin-top:6px;}
+.body-fb .bd:not(.open) p+p{display:none;}.body-fb .bd:not(.open) p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+.body-fb .bd .more{color:var(--tm);}
+.body-fb .badge{display:inline-block;margin-top:9px;font-size:var(--xs-label-size);padding:3px 10px;border-radius:10px;background:rgba(var(--pal-mint-rgb),0.25);color:var(--pal-mint-text);}
+.body-fb .badge.miss{background:rgba(var(--pal-orange-rgb),0.22);color:var(--pal-orange-text);}
+.body-fb .tg{margin-top:10px;padding-top:9px;border-top:1px dashed rgba(var(--divider-rgb),0.35);}
+.body-fb .tg .l{font-size:var(--xs-label-size);color:var(--tm);margin-bottom:5px;}
+.body-fb .tg .g{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;font-size:var(--dow-label-size);color:var(--ts);}.body-fb .tg b{color:var(--tp);font-weight:500;}
 .wl-empty{font-size:var(--dow-label-size);color:var(--tm);text-align:center;padding:6px 0;}
 .wl-menu{padding:11px 13px;}
 .wl-ml{display:grid;grid-template-columns:30px 1fr;gap:6px;font-size:var(--main-text-size);padding:1px 0;align-items:center;color:var(--tp);}
@@ -2440,6 +2493,21 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
+<div class="modal-ov" id="wo-note-modal" onclick="closeModal('wo-note-modal',event)">
+  <div class="modal">
+    <div class="modal-title wo-note-ttl" id="wo-note-ttl"></div>
+    <div class="wo-lbl">오늘 강도</div>
+    <div class="wo-int-row" id="wo-int-row"><span data-i="1" onclick="woPickInt(1)">1</span><span data-i="2" onclick="woPickInt(2)">2</span><span data-i="3" onclick="woPickInt(3)">3</span><span data-i="4" onclick="woPickInt(4)">4</span><span data-i="5" onclick="woPickInt(5)">5</span></div>
+    <div class="wo-int-cap"><span>가볍게</span><span>빡세게</span></div>
+    <div class="wo-lbl">한 줄 메모</div>
+    <input type="text" class="modal-inp" id="wo-note-inp" placeholder="기구 이름이나 한 줄 느낌…" autocomplete="off" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();confirmWorkoutNote();}">
+    <div class="modal-actions">
+      <button class="mbtn cancel" onclick="closeModal('wo-note-modal')">나중에</button>
+      <button class="mbtn ok" onclick="confirmWorkoutNote()">저장</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-ov" id="sleep-score-modal" onclick="closeModal('sleep-score-modal',event)">
   <div class="modal" style="max-width:220px;">
     <div class="modal-title" style="text-align:center;">오늘 수면 점수</div>
@@ -2985,6 +3053,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
       <div class="wl-tab" data-t="week" onclick="wlTab('week')"><i class="ti ti-calendar-week" aria-hidden="true"></i>이번 주</div>
       <div class="wl-tab" data-t="meal" onclick="wlTab('meal')"><i class="ti ti-tools-kitchen-3" aria-hidden="true"></i>식단</div>
       <div class="wl-tab" data-t="pantry" onclick="wlTab('pantry')"><i class="ti ti-basket" aria-hidden="true"></i>식재료</div>
+      <div class="wl-tab" data-t="workout" onclick="wlTab('workout')"><i class="ti ti-barbell" aria-hidden="true"></i>운동</div>
       <div class="wl-tab" data-t="body" onclick="wlTab('body')"><i class="ti ti-scale" aria-hidden="true"></i>신체</div>
     </div>
   </div>
@@ -2999,6 +3068,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
     <div id="meal-library-panel" style="display:none;"></div>
   </div>
   <div class="wl-pane" id="wl-p-pantry" style="display:none;"></div>
+  <div class="wl-pane" id="wl-p-workout" style="display:none;"></div>
   <div class="wl-pane" id="wl-p-body" style="display:none;"></div>
 </div>
 
@@ -3108,7 +3178,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261221c"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261222a"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>

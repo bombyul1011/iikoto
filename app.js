@@ -473,7 +473,7 @@ function _fillRhythmBlockEndAt(dk,idx,force){
   if(!b||(b.end&&!force))return null;
   const n=new Date();
   setRhythmBlockEnd(dk,b.cid,pad(n.getHours())+':'+pad(n.getMinutes()),'user'); // 저장 포함
-  if(b.cat==='exercise'&&b.cid)scheduleExerciseStatAlert(b.cid);
+  if(b.cat==='exercise'&&b.cid){scheduleExerciseStatAlert(b.cid);setTimeout(()=>openWorkoutNote(b.cid,dk),120);} // 운동을 끝내면 강도·메모 창
   return {cid:b.cid,cat:b.cat,start:b.start,end:b.end,text:b.text};
 }
 // 진행 중인 막대(블록 index)를 종료 — 감상·독서 스톱워치가 돌고 있는 막대는 스톱워치 종료 로직(종료 기록·연동 정리)을 그대로 따르고,
@@ -494,6 +494,7 @@ function finishRhythmBlock(idx){
   refreshRhythmTrack();
   // 종료 시점 메모 제안 — 리듬블록에 입력된 텍스트(콘텐츠 제목 등)가 있으면 그걸 우선 표시,
   // 없으면 기존처럼 카테고리 라벨·지속시간으로 폴백(_buildRhythmMemoTitle 공용 로직).
+  if(r.cat==='exercise')return; // 운동은 강도·메모 창이 대신 뜸(_fillRhythmBlockEndAt)
   const title=_buildRhythmMemoTitle(r.cat,r.start,r.end,r.text);
   if(title)openRhythmMemoModal(r.cat,_rhythmDk,title,'오늘 이 시간, 짧게 남겨볼까요?');
 }
@@ -11942,6 +11943,7 @@ const ROW_STORES={
     def:{status:'wish',recipe:'',use_count:0,last_used:''},
     onDown(){const p=document.getElementById('meal-library-panel');if(p&&p.style.display!=='none'&&!(document.activeElement&&p.contains(document.activeElement)))renderMealLibrary();}},
   body:{table:'body_records',key:'date_key',ls:'wl_body',order:'date_key.asc',cols:['weight','fat_pct','fat_kg','muscle','waist','memo'],def:{},onDown(){_wlOnDown('body');}},
+  wnote:{table:'workout_notes',key:'block_cid',ls:'wl_wnote',order:'created_at.asc',cols:['intensity','note'],def:{},onDown(){_wlOnDown('workout');}},
   pantry:{table:'pantry_items',key:'cid',ls:'wl_pantry',order:'created_at.asc',cols:['name','qty','zone','status','last_used','last_bought','prio','sort'],def:{},req:['name','zone','status'],onDown(){_wlOnDown('pantry');}}
 };
 function rowGet(n){return S.get(ROW_STORES[n].ls)||[];}
@@ -13130,14 +13132,14 @@ async function _wlLoadGoal(){
 }
 
 // ── 열기 / 탭 ──
-const WL_TABS=['week','meal','pantry','body'];
+const WL_TABS=['week','meal','pantry','workout','body'];
 let _wlTab='week';
 function openWellness(tab){
   closeTopMenu();
   document.getElementById('wellness-ov').classList.add('on');
   _wlFormDk=null;
   wlTab(tab||'week');
-  syncRowsDown('body');syncRowsDown('pantry');_wlLoadGoal();_wlSync7();
+  syncRowsDown('body');syncRowsDown('pantry');syncRowsDown('wnote');if(typeof _woRows!=='undefined')_woRows=null;_wlLoadGoal();_wlSync7();_bodyFbLoad();
 }
 // 이번 주 탭의 '최근 7일 표'·내일 메뉴용 — 그 기간의 수면·식사·리듬을 한 번에 묶어 받아 기기마다 같은 표가 나오게
 // (예전엔 기기에 남아 있는 사본으로만 그려서 PC·폰 표가 서로 달랐음). 업로드 대기 중인 날짜는 덮지 않음.
@@ -13168,6 +13170,7 @@ function wlRender(t){
   if(t==='week')renderWlWeek();
   else if(t==='meal'){wlMealView(_wlMealV);renderWeekMealPlan();_wlFitMealScroll();}
   else if(t==='pantry')renderWlPantry();
+  else if(t==='workout')loadWorkoutJs().then(()=>renderWlWorkout()).catch(e=>logAppErr('workout.js',e));
   else renderWlBody();
 }
 // 주간 메뉴판은 카드 안에서 따로 굴러감 — 열 때 오늘 칸이 맨 위에 오게
@@ -13283,6 +13286,7 @@ function renderWlWeek(){
   const buy=`<div class="wl-buyln" onclick="wlTab('pantry');wlPantryView('buy')"><i class="ti ti-shopping-cart"></i><span>${buys.length?buys.map(x=>escapeHtml(x.name)).join(' · '):'장보기 목록이 비어 있어요'}</span>${buys.length?`<em>${buys.length}</em>`:''}<i class="ti ti-chevron-right"></i></div>`;
   el.innerHTML=`<div class="slabel">오늘 · 내일 메뉴</div>
     <div class="card wl-menu">${_wlMenuRows(m)}${tmr}</div>
+    ${_woTodayRows(td)}
     ${_wlRemindHtml(false)}
     <div class="slabel">최근 7일<em>${fmtMd(dks[0])} – ${fmtMd(td)}</em></div>
     <div class="card wl-7card">${grid}${tots}</div>
@@ -13290,6 +13294,132 @@ function renderWlWeek(){
     <div class="card wl-menu">${chips}${buy}</div>`;
 }
 
+
+// ══════════════════════════════════════════════════════════
+// ██ 운동(웰니스) — 2026-12-22 운동 기록장 아티팩트를 옮겨 옴 ██
+// 운동 여부·시간은 리듬의 운동(exercise) 막대, 강도·한 줄 메모는 workout_notes(막대 cid 하나당 한 줄, ROW_STORES.wnote).
+// 여기엔 앱 어디서나 쓰는 것만(종류·실제 운동 시간·강도/메모 창·이번 주 탭 오늘 줄) 두고,
+// 운동 탭 화면(통계·4주 달력·메모 목록)은 workout.js에 따로 — 운동 탭을 열 때만 불러옴(앱 시작 부담 없게).
+const WO_TYPES={barre:{name:'바레',pal:'pink',travel:20},gym:{name:'헬스',pal:'sky',travel:20},run:{name:'러닝',pal:'mint',travel:10},home:{name:'홈트',pal:'yellow',travel:0},etc:{name:'기타',pal:'warmgray',travel:0}};
+const WO_ORDER=['barre','gym','run','home','etc'];
+function woTypeOf(text){
+  const t=(text||'').trim();
+  if(/바레/.test(t))return 'barre';
+  if(/헬스/.test(t))return 'gym';
+  if(/러닝|달리기|조깅/.test(t))return 'run';
+  if(/홈트/.test(t))return 'home';
+  return 'etc';
+}
+// 이이코토엔 집 출발~귀가로 적으니 이동 시간을 뺌(바레·헬스 왕복 20분, 러닝 10분). 30분 안으로 이어진 운동은 한 묶음 —
+// 묶음 맨 앞 운동에서 편도, 맨 뒤 운동에서 편도만 뺌. blocks: 같은 날 운동 막대들({cid,start,end,text}), 반환 {cid: 분}
+function woNetMinutes(blocks){
+  const list=blocks.filter(b=>b.start&&b.end).slice().sort((a,b)=>toMin(a.start)-toMin(b.start));
+  const out={};
+  for(let i=0;i<list.length;i++){
+    const b=list[i],prev=list[i-1],next=list[i+1];
+    const joinPrev=prev&&toMin(b.start)-toMin(prev.end)<=30,joinNext=next&&toMin(next.start)-toMin(b.end)<=30;
+    const half=WO_TYPES[woTypeOf(b.text)].travel/2;
+    const dur=_rhythmDurationMin(b.start,b.end);
+    out[b.cid]=Math.max(1,dur-(joinPrev?0:half)-(joinNext?0:half));
+  }
+  return out;
+}
+function woDot(type,size){return `<i class="wo-dot" style="background:rgba(var(--pal-${WO_TYPES[type].pal}-rgb),0.95);${size?`width:${size}px;height:${size}px;`:''}"></i>`;}
+function woIntDots(n){
+  if(!n)return '';
+  return `<span class="wo-int-dots">${[1,2,3,4,5].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('')}</span>`;
+}
+// 이번 주 탭 '오늘' — 오늘 끝낸 운동마다 한 줄(누르면 강도·메모 창)
+function _woTodayRows(dk){
+  const bl=getRhythmBlocks(dk).filter(b=>b.cat==='exercise'&&b.end&&b.cid);
+  if(!bl.length)return '';
+  const mins=woNetMinutes(bl);
+  return `<div class="card wo-today">${bl.map(b=>{
+    const t=woTypeOf(b.text),n=rowFind('wnote',b.cid)||{};
+    return `<div class="wo-trow" onclick="openWorkoutNote('${b.cid}','${dk}')">${woDot(t,9)}<div class="tx"><div class="t">오늘 ${WO_TYPES[t].name}<small>· ${mins[b.cid]}분</small></div><div class="m${n.note?'':' empty'}">${n.note?escapeHtml(n.note):'한 줄 메모 남기기…'}</div></div>${n.intensity?`<div class="iv"><small>강도</small>${woIntDots(n.intensity)}</div>`:''}</div>`;
+  }).join('')}</div>`;
+}
+// 강도·메모 창 — 리듬에서 운동을 끝낼 때, 이번 주 탭 오늘 줄·운동 탭 메모 줄을 누를 때
+let _woNoteCid=null,_woNoteInt=0;
+function openWorkoutNote(cid,dk){
+  const b=(getRhythmBlocks(dk)||[]).find(x=>x.cid===cid)||(window._woBlockCache&&window._woBlockCache[cid]);
+  if(!b)return;
+  _woNoteCid=cid;
+  const n=rowFind('wnote',cid)||{};
+  _woNoteInt=n.intensity||0;
+  const t=woTypeOf(b.text),same=(getRhythmBlocks(dk)||[]).filter(x=>x.cat==='exercise');
+  const mins=b.end?(b.min||woNetMinutes(same.length?same:[b])[cid]||_rhythmDurationMin(b.start,b.end)):null;
+  document.getElementById('wo-note-ttl').innerHTML=`${woDot(t,9)}${dk===dateKey(new Date())&&b.end?`${WO_TYPES[t].name} 끝!`:`${fmtMdDow(dk)} ${WO_TYPES[t].name}`}<small>${b.start}${b.end?'–'+b.end:''}${mins?` · ${mins}분`:''}</small>`;
+  document.getElementById('wo-note-inp').value=n.note||'';
+  _woPaintInt();
+  openModal('wo-note-modal');
+}
+function woPickInt(i){_woNoteInt=_woNoteInt===i?0:i;_woPaintInt();}
+function _woPaintInt(){document.querySelectorAll('#wo-int-row span').forEach(e=>e.classList.toggle('on',+e.dataset.i===_woNoteInt));}
+function confirmWorkoutNote(){
+  if(!_woNoteCid)return;
+  const note=(document.getElementById('wo-note-inp').value||'').trim();
+  rowPut('wnote',_woNoteCid,{intensity:_woNoteInt||null,note:note||null});
+  closeModal('wo-note-modal');
+  showToast('운동 기록을 남겼어요');
+  if(document.getElementById('wellness-ov').classList.contains('on'))wlRender();
+}
+let _woJsP=null;
+function loadWorkoutJs(){
+  if(typeof renderWlWorkout==='function')return Promise.resolve();
+  if(_woJsP)return _woJsP;
+  const v=(document.querySelector('script[src*="app.js"]')?.getAttribute('src')||'').split('v=')[1]||'';
+  _woJsP=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='workout.js?v='+v;sc.onload=()=>ok();sc.onerror=()=>{_woJsP=null;no(new Error('workout.js 불러오기 실패'));};document.head.appendChild(sc);});
+  return _woJsP;
+}
+// ── 신체 탭 종합 피드백(ai_cache body_feedback) — 한 달에 두 번만 새로 씀: 그 달 첫 기록, 15일 이후 첫 기록 ──
+let _bodyFb=null;
+async function _bodyFbLoad(){
+  const raw=await aiCacheGet('body_feedback');
+  if(raw){try{_bodyFb=JSON.parse(raw);S.set('body_feedback',_bodyFb);}catch(e){}}
+  else _bodyFb=S.get('body_feedback')||null;
+  if(_wlTab==='body')renderBodyFb();
+}
+function _bodyFbSlot(dk){const d=parseDk(dk);return monthKey(d)+'-'+(d.getDate()>=15?'b':'a');}
+function renderBodyFb(){
+  const el=document.getElementById('body-fb');if(!el)return;
+  const f=_bodyFb||S.get('body_feedback');
+  if(!f){el.innerHTML='';return;}
+  const paras=String(f.body||'').split(/\n\n+/);
+  el.innerHTML=`<div class="card body-fb">
+    <div class="hd"><span><i class="ti ti-sparkles"></i>종합 피드백</span><em>${f.at?fmtMd(f.at)+' 갱신 · ':''}월초·중순 첫 기록 때 새로 써요</em></div>
+    ${f.headline?`<div class="hl">${escapeHtml(f.headline)}</div>`:''}
+    <div class="bd${_bodyFbOpen?' open':''}" onclick="_bodyFbOpen=!_bodyFbOpen;renderBodyFb()">${paras.map(p=>`<p>${escapeHtml(p)}</p>`).join('')}${_bodyFbOpen?'':'<span class="more">…더 보기</span>'}</div>
+    ${f.goalCheck?`<div class="badge${f.goalOk?'':' miss'}">${escapeHtml(f.goalCheck)}</div>`:''}
+    ${f.targets&&f.targets.length?`<div class="tg"><div class="l">다음 체크포인트</div><div class="g">${f.targets.map(x=>`<span>${escapeHtml(x.label)} <b>${escapeHtml(x.v)}</b></span>`).join('')}</div></div>`:''}
+  </div>`;
+}
+let _bodyFbOpen=false,_bodyFbBusy=false;
+async function _bodyFbMaybe(dk){
+  const today=dateKey(new Date());
+  if(monthKey(parseDk(dk))!==monthKey(new Date())||dk>today)return; // 지난 달 기록을 고칠 땐 안 씀
+  const slot=_bodyFbSlot(dk),cur=_bodyFb||S.get('body_feedback');
+  if(cur&&cur.slot===slot)return; // 이 반달엔 이미 씀 — 여러 번 저장해도 한 번만
+  if(_bodyFbBusy||!getClaudeKey()||!navigator.onLine)return;
+  _bodyFbBusy=true;
+  try{
+    const recs=_wlBodyAsc().slice(-16).map(r=>({date:r.date_key,weight:r.weight,fat_pct:r.fat_pct,fat_kg:r.fat_kg,muscle:r.muscle,waist_in:r.waist,memo:r.memo||undefined}));
+    const sys=`너는 체성분 기록을 읽고 짧은 종합 피드백을 쓰는 코치야. 한국어 존댓말(~요체), 담백하고 북돋우는 톤. 숫자는 기록에 있는 것만 쓰고 지어내지 마.
+사용자 기준: 체중 목표 범위 47.5~48.5kg, 49kg은 넘기지 않음(경보선). 체중을 더 줄이기보다 골격근 유지·증가와 체지방률 감소가 핵심.
+반드시 JSON 하나만 출력: {"headline":"한 문장 요약","body":"2문단(문단 사이 빈 줄), 각 2~3문장","goalOk":true|false,"goalCheck":"지난 피드백 체크포인트 대비 한 줄(달성/미달 · 핵심 수치)","targets":[{"label":"골격근량","v":"19.2↑"},{"label":"체지방률","v":"25.8↓"},{"label":"체지방량","v":"12.3 안팎"},{"label":"체중","v":"47.5~48.5"}]}`;
+    const msg=`오늘: ${today}\n지난 피드백: ${JSON.stringify(cur?{at:cur.at,headline:cur.headline,targets:cur.targets}:null)}\n기록(오래된→최근): ${JSON.stringify(recs)}`;
+    const txt=await callClaude(sys,[{role:'user',content:msg}],900);
+    const m=txt&&txt.match(/\{[\s\S]*\}/);if(!m)return;
+    const f=JSON.parse(m[0]);
+    if(!f.headline||!f.body)return;
+    Object.assign(f,{at:today,slot});
+    _bodyFb=f;S.set('body_feedback',f);
+    await aiCacheSet('body_feedback',JSON.stringify(f));
+    if(_wlTab==='body')renderBodyFb();
+    showToast('종합 피드백을 새로 썼어요');
+  }catch(e){logAppErr('body feedback',e);}
+  finally{_bodyFbBusy=false;}
+}
 // ── 식재료 ──
 // 칸마다 2열 타일. 재고는 먼저 먹기(prio) → 직접 정한 순서(sort) → 등록순, 소진은 맨 뒤에 흐리게.
 // 타일을 누르면 그 줄 아래에 동작 줄이 열림(수정을 누르면 같은 자리가 고치기 칸으로 바뀜). 칸 제목의 정렬 아이콘 → 그 칸만 순서 편집(끌어서 이동·불꽃으로 먼저 먹기·×로 삭제).
@@ -13480,7 +13610,7 @@ function _wlDefaultFormDk(){
 function renderWlBody(){
   const el=document.getElementById('wl-p-body');if(!el)return;
   if(!_wlFormDk)_wlFormDk=_wlDefaultFormDk();
-  el.innerHTML=`<div class="slabel" id="wl-top-lab">최근 측정</div>
+  el.innerHTML=`<div id="body-fb"></div><div class="slabel" id="wl-top-lab">최근 측정</div>
     <div class="card"><div class="wl-stats c4" id="wl-top"></div></div>
     <div class="slabel">추이<em>최근 12회</em></div>
     <div class="card wl-chart"><div class="wl-cseg" id="wl-cseg">${[['comp','체지방 · 근육'],['weight','체중'],['waist','허리']].map(([k,l])=>`<span data-k="${k}" class="${_wlChart===k?'on':''}" onclick="wlChartMode('${k}')">${l}</span>`).join('')}</div><div id="wl-chart-svg"></div><div class="wl-legend" id="wl-legend"></div></div>
@@ -13488,7 +13618,7 @@ function renderWlBody(){
     <div class="card wl-form" id="wl-form"></div>
     <div class="slabel">측정 기록</div>
     <div class="card" id="wl-recs"></div>`;
-  renderWlTop();renderWlChart();renderWlForm();renderWlRecords();
+  renderBodyFb();renderWlTop();renderWlChart();renderWlForm();renderWlRecords();
   _wlLoadBodyMeals();
 }
 function renderWlTop(){
@@ -13574,6 +13704,7 @@ function wlSaveBody(){
   rowPut('body',dk,patch);
   showToast(existed?'수정됐어요':'저장됐어요');
   _wlAfterBodyChange();
+  _bodyFbMaybe(dk);
 }
 function wlDeleteBody(){
   const dk=_wlFormDk;

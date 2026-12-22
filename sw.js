@@ -1,5 +1,5 @@
 // iikoto Service Worker
-const CACHE = 'iikoto-v2.44';
+const CACHE = 'iikoto-v2.45';
 const ASSETS = [
   './',
   './index.html'
@@ -30,7 +30,7 @@ self.addEventListener('fetch', e => {
   // 앱 셸('./') 대체는 페이지 이동 요청에만 적용(감사 P1-10 — 예전엔 app.js 요청에도 HTML을 돌려줘 스플래시에서 멈출 수 있었음).
   // app.js는 ?v= 버전이 달라도 캐시에 있는 것을 대신 씀(이이타비 sw와 같은 방식).
   const reqUrl = new URL(e.request.url);
-  const isAppJs = reqUrl.pathname.endsWith('/app.js');
+  const isAppJs = reqUrl.pathname.endsWith('/app.js') || reqUrl.pathname.endsWith('/workout.js'); // 운동 탭 파일도 ?v= 무시하고 캐시로 대신
   e.respondWith(
     fetch(e.request)
       .then(res => {
