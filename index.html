@@ -1398,7 +1398,10 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wo-int-row span.on{background:rgba(var(--pal-yellow-rgb),0.5);border-color:rgba(235,180,20,0.5);color:var(--pal-yellow-text);font-weight:500;}
 .wo-int-cap{display:flex;justify-content:space-between;font-size:var(--xs-label-size);color:var(--tm);margin:4px 4px 12px;}
 #wo-note-inp{margin-bottom:4px;}
-.wo-seg{margin:12px 0 12px;} /* 기간 칩과 아래 카드 사이 — 위아래 같은 간격 */
+/* 운동 탭 필터 — 밑줄 글자(테두리 없이 고른 것만 노란 밑줄, 2026-12-22 C안) */
+.wo-seg{margin:14px 2px 12px;gap:16px;}
+.wo-seg span{background:none!important;border:none!important;border-radius:0;padding:2px 1px 4px;font-size:calc(var(--dow-label-size) + 1px);font-weight:400;color:var(--tm);border-bottom:2px solid transparent!important;}
+.wo-seg span.on{color:var(--tp);font-weight:500;border-bottom:2px solid rgba(235,180,20,0.7)!important;}
 .wo-stat{padding:13px 15px;}
 .wo-stat .wl-7tot{border-top:none;margin-top:0;padding-top:0;}
 .wo-split{display:flex;height:8px;border-radius:4px;overflow:hidden;margin:14px 0 6px;background:rgba(var(--divider-rgb),0.15);}
@@ -1414,8 +1417,8 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wo-cap{font-size:var(--xs-label-size);color:var(--tm);text-align:right;margin-top:7px;}
 .wo-mhd{display:flex;justify-content:space-between;align-items:center;margin:16px 2px 7px;}
 .wo-mhd .slabel{margin:0;}
-.wo-filt{display:flex;gap:4px;}.wo-filt span{font-size:var(--xs-label-size);padding:4px 9px;border-radius:10px;border:1px solid var(--card-b);background:var(--card);color:var(--ts);cursor:pointer;}
-.wo-filt span.on{background:rgba(var(--pal-yellow-rgb),0.45);border-color:rgba(235,180,20,0.4);color:var(--pal-yellow-text);font-weight:500;}
+.wo-filt{display:flex;gap:10px;}.wo-filt span{font-size:var(--xs-label-size);padding:2px 1px 3px;color:var(--tm);cursor:pointer;border-bottom:2px solid transparent;}
+.wo-filt span.on{color:var(--tp);font-weight:500;border-bottom-color:rgba(235,180,20,0.7);}
 .wo-mlist{padding:2px 14px;}
 .wo-mrow{display:flex;align-items:center;gap:8px;padding:8px 0;cursor:pointer;}.wo-mrow+.wo-mrow,.wo-more{border-top:1px dashed rgba(var(--divider-rgb),0.35);}
 .wo-mrow .d{font-size:var(--xs-label-size);color:var(--tm);white-space:nowrap;flex-shrink:0;min-width:46px;}
@@ -3179,7 +3182,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261222a"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261222b"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>
