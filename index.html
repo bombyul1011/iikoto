@@ -1399,9 +1399,9 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wo-int-cap{display:flex;justify-content:space-between;font-size:var(--xs-label-size);color:var(--tm);margin:4px 4px 12px;}
 #wo-note-inp{margin-bottom:4px;}
 /* 운동 탭 필터 — 밑줄 글자(테두리 없이 고른 것만 노란 밑줄, 2026-12-22 C안) */
-.wl-seg.wo-seg{margin:14px 2px 12px;gap:16px;} /* .wl-seg보다 뒤에 있어도 이기게 두 클래스로 */
-.wl-seg.wo-seg span{background:none!important;border:none!important;border-radius:0!important;box-shadow:none!important;padding:2px 1px 4px;font-size:calc(var(--dow-label-size) + 1px);font-weight:400;color:var(--tm);border-bottom:2px solid transparent!important;}
-.wl-seg.wo-seg span.on{color:var(--tp);font-weight:500;border-bottom:2px solid rgba(235,180,20,0.7)!important;}
+.wo-seg{display:flex;gap:16px;margin:14px 2px 12px;}
+.wo-seg span{padding:2px 1px 4px;font-size:calc(var(--dow-label-size) + 1px);color:var(--tm);cursor:pointer;border-bottom:2px solid transparent;}
+.wo-seg span.on{color:var(--tp);font-weight:500;border-bottom-color:rgba(235,180,20,0.7);}
 .wo-stat{padding:13px 15px;}
 .wo-stat .wl-7tot{border-top:none;margin-top:0;padding-top:0;}
 .wo-split{display:flex;height:8px;border-radius:4px;overflow:hidden;margin:14px 0 6px;background:rgba(var(--divider-rgb),0.15);}
@@ -3182,7 +3182,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261222c"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261222d"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>

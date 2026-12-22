@@ -90,7 +90,7 @@ function _woPaint(el,weeks,all){
     return `<div class="wo-mrow" onclick="openWorkoutNote('${b.cid}','${b.dk}')"><span class="d">${d.getMonth()+1}/${d.getDate()} ${DOW[d.getDay()]}</span>${woDot(b.type)}<span class="tx"><b>${WO_TYPES[b.type].name}</b> <span class="c">:</span> ${n.note?escapeHtml(n.note):'<span class="e">메모 남기기…</span>'}</span>${woIntDots(n.intensity)}</div>`;
   }).join('');
   const filt=[['all','전체'],...WO_ORDER.filter(t=>t!=='etc'||all.some(b=>b.type==='etc')).map(t=>[t,WO_TYPES[t].name])].map(([k,l])=>`<span class="${_woFilter===k?'on':''}" onclick="woFilter('${k}')">${l}</span>`).join('');
-  el.innerHTML=`<div class="wl-seg wo-seg">${seg}</div>
+  el.innerHTML=`<div class="wo-seg">${seg}</div>
     <div class="card wo-stat">
       <div class="wl-7tot">${tot(days,'일','운동한 날')}${tot(hrs(totMin),'h','운동 시간')}${tot(inRange.length?Math.round(totMin/inRange.length):'–',inRange.length?'분':'','평균')}</div>
       ${split?`<div class="wo-split">${split}</div><div class="wo-split-lg">${splitLg}</div>`:''}
