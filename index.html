@@ -1399,9 +1399,6 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wo-int-cap{display:flex;justify-content:space-between;font-size:var(--xs-label-size);color:var(--tm);margin:4px 4px 12px;}
 #wo-note-inp{margin-bottom:4px;}
 /* 운동 탭 필터 — 밑줄 글자(테두리 없이 고른 것만 노란 밑줄, 2026-12-22 C안) */
-.wo-seg{display:flex;gap:16px;margin:14px 2px 12px;}
-.wo-seg span{padding:2px 1px 4px;font-size:calc(var(--dow-label-size) + 1px);color:var(--tm);cursor:pointer;border-bottom:2px solid transparent;}
-.wo-seg span.on{color:var(--tp);font-weight:500;border-bottom-color:rgba(235,180,20,0.7);}
 .wo-stat{padding:13px 15px;}
 .wo-stat .wl-7tot{border-top:none;margin-top:0;padding-top:0;}
 .wo-split{display:flex;height:8px;border-radius:4px;overflow:hidden;margin:14px 0 6px;background:rgba(var(--divider-rgb),0.15);}
@@ -1508,10 +1505,11 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wl-stat .l{font-size:var(--dow-label-size);color:var(--ts);margin-top:2px;}
 .wl-stat .d{font-size:var(--dow-label-size);color:var(--tm);margin-top:1px;}
 .wl-stat .d.good{color:var(--pal-mint-text);}
-.wl-seg{display:flex;gap:6px;margin:12px 0 2px;}
-.wl-seg span{font-size:var(--dow-label-size);padding:6px 13px;border-radius:13px;background:var(--card);border:1px solid var(--card-b);color:var(--tm);font-weight:500;cursor:pointer;}
-.wl-seg span.on{background:rgba(var(--pal-yellow-rgb),0.45);border-color:rgba(235,180,20,0.4);color:var(--pal-yellow-text);}
-.wl-seg b{font-weight:500;}
+/* 웰니스 소메뉴(식단·식재료·운동 기간) — 밑줄 글자: 테두리 없이 고른 것만 진한 글자 + 노란 일자 밑줄(2026-12-22) */
+.wl-seg{display:flex;gap:16px;margin:14px 2px 12px;}
+.wl-seg span{padding:2px 1px 4px;font-size:calc(var(--dow-label-size) + 1px);color:var(--tm);cursor:pointer;border-bottom:2px solid transparent;}
+.wl-seg span.on{color:var(--tp);font-weight:500;border-bottom-color:rgba(235,180,20,0.7);}
+.wl-seg b{font-weight:500;color:var(--pal-yellow-text);}
 #wl-meal-plan{margin-top:12px;}
 #wl-meal-plan .card{padding:12px 12px 2px;}
 #wl-p-meal #meal-library-panel{margin-top:0;}
@@ -1553,9 +1551,10 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wl-in::placeholder{color:var(--tm);}
 .wl-plus{width:36px;height:34px;flex-shrink:0;border-radius:10px;background:var(--inp);border:1px solid var(--inp-b);display:flex;align-items:center;justify-content:center;color:var(--ts);cursor:pointer;}
 .wl-chart svg{width:100%;height:auto;display:block;}
-.wl-cseg{display:flex;gap:5px;margin-bottom:8px;}
-.wl-cseg span{font-size:var(--xs-label-size);padding:4px 10px;border-radius:10px;border:1px solid var(--card-b);background:var(--card);color:var(--tm);cursor:pointer;}
-.wl-cseg span.on{background:rgba(var(--pal-pink-rgb),0.22);border-color:rgba(214,90,140,0.3);color:var(--pal-pink-text);}
+/* 신체 그래프 지표 — 같은 밑줄 글자(카드 안이라 한 단계 작게) */
+.wl-cseg{display:flex;gap:12px;margin:0 2px 10px;}
+.wl-cseg span{padding:1px 1px 3px;font-size:var(--xs-label-size);color:var(--tm);cursor:pointer;border-bottom:2px solid transparent;}
+.wl-cseg span.on{color:var(--tp);font-weight:500;border-bottom-color:rgba(235,180,20,0.7);}
 .wl-legend{display:flex;gap:12px;font-size:var(--xs-label-size);color:var(--ts);margin:4px 2px 0;}
 .wl-legend:empty{display:none;}
 .wl-legend span{display:inline-flex;align-items:center;gap:4px;}.wl-legend i{display:inline-block;width:10px;height:2px;}
@@ -3182,7 +3181,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261222d"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261222e"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>
