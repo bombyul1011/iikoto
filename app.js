@@ -3038,6 +3038,37 @@ function logAppErr(tag,e){
 }
 window.addEventListener('error',ev=>logAppErr('error',ev.error||ev.message));
 window.addEventListener('unhandledrejection',ev=>logAppErr('promise',ev.reason));
+// ── 화면 속도 기록(2026-12-24, 허브 로딩 점검용 — 원인을 찾고 나면 지움) ──
+// 탭·허브를 열 때 코드 실행 시간(ms)과 화면에 실제로 그려지기까지(paint_ms)를 재서 서버 app_perf 표에 모아 둠.
+// up=앱 켠 뒤 몇 초째였는지, synced=첫 동기화가 끝난 뒤였는지 — '켜자마자 들어가면 느리다'를 숫자로 보려는 것.
+const _perfQ=[];
+const _perfDev=(window.matchMedia&&matchMedia('(pointer:coarse)').matches)?'mobile':'pc';
+function perfRec(what,t0,ms){
+  try{
+    let synced=null;try{synced=!!_initSyncDone;}catch(_){}
+    const rec={at:new Date().toISOString(),what:String(what).slice(0,60),ms:Math.round(ms),paint_ms:null,up:Math.round(performance.now()/1000),synced,device:_perfDev,
+      v:(document.querySelector('script[src*="app.js"]')?.getAttribute('src')||'').split('v=')[1]||''};
+    _perfQ.push(rec);
+    requestAnimationFrame(()=>setTimeout(()=>{rec.paint_ms=Math.round(performance.now()-t0);if(_perfQ.length>=20)perfFlush();},0));
+  }catch(_){}
+}
+function perfWrap(what,fn){
+  return function(){const t0=performance.now();try{return fn.apply(this,arguments);}finally{perfRec(typeof what==='function'?what.apply(null,arguments):what,t0,performance.now()-t0);}};
+}
+let _perfFlushing=false;
+async function perfFlush(){
+  if(_perfFlushing||!navigator.onLine)return;
+  const rows=_perfQ.filter(r=>r.paint_ms!=null);if(!rows.length)return;
+  _perfFlushing=true;
+  rows.forEach(r=>_perfQ.splice(_perfQ.indexOf(r),1));
+  try{
+    const res=await fetch(SUPA_URL+'/rest/v1/app_perf',{method:'POST',headers:supaHeaders({'Content-Type':'application/json','Prefer':'return=minimal'}),body:JSON.stringify(rows),keepalive:true});
+    if(!res.ok)throw 0;
+  }catch(_){if(_perfQ.length<200)_perfQ.unshift(...rows);}
+  _perfFlushing=false;
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')perfFlush();});
+setInterval(perfFlush,60000);
 function renderAppErrLog(){
   const el=document.getElementById('app-errlog');if(!el)return;
   const arr=S.get('app_err_log')||[];
@@ -12963,9 +12994,11 @@ function openContentHub(){
   chTab('now');
   setTimeout(()=>{
     if(!document.getElementById('content-hub-ov').classList.contains('on'))return;
+    const t0=performance.now();
     _chSafe(_wcalRefresh);
     _chSafe(renderChHubMonthBanners);
     _chSafe(()=>chExpandMonth(monthKey(new Date()))); // 당월을 기본으로 펼쳐서 시작
+    perfRec('contentHub:달력·아카이브',t0,performance.now()-t0);
   },60);
 }
 function closeContentHub(){
@@ -15911,6 +15944,7 @@ async function initSync(){
 }
 // 앱 시작 동기화에 걸린 시간 기록(최근 10회) — 설정 > 기기 저장 줄에 최근·평균으로 표시. 스플래시 길이 점검용(2026-12-04).
 function _logInitSyncMs(ms){
+  perfRec('initSync',performance.now()-ms,ms);
   try{const log=(S.get('init_sync_ms')||[]).slice(-9);log.push({at:Date.now(),ms:Math.round(ms)});S.set('init_sync_ms',log);}catch(e){}
 }
 setTimeout(initSync, 500);
@@ -16259,3 +16293,14 @@ var NumPad=(()=>{ // var: 스크립트 로딩 순서와 무관하게 closeModal�
   });
   return{close};
 })();
+
+// 화면 속도 기록 대상(맨 끝에서 감쌈 — 위의 함수 선언이 모두 끝난 뒤라야 바꿔 끼울 수 있음)
+switchToTab=perfWrap(v=>'tab:'+v,switchToTab);
+openContentHub=perfWrap('contentHub:열기',openContentHub);
+chTab=perfWrap(t=>'contentHub:'+t,chTab);
+openWellness=perfWrap(t=>'wellness:열기',openWellness);
+wlTab=perfWrap(t=>'wellness:'+t,wlTab);
+openSettings=perfWrap('settings:열기',openSettings);
+loadDaily=perfWrap('loadDaily',loadDaily);
+loadWeekly=perfWrap('loadWeekly',loadWeekly);
+requestAnimationFrame(()=>setTimeout(()=>perfRec('boot:첫 화면',0,performance.now()),0));
