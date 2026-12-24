@@ -4606,7 +4606,8 @@ async function renderYrBodyTab(ctx,allRecs){
   const ys=`${y}-01-01`,ye=`${y}-12-31`;
   const inYear=allRecs.filter(r=>r.date_key>=ys&&r.date_key<=ye);
   const baseline=[...allRecs].reverse().find(r=>r.date_key<ys)||null; // 작년 마지막 측정 — 있으면 올해 변화의 기준점
-  if(!inYear.length){titleEl.innerHTML='';el.innerHTML='<div class="empty-msg">올해 측정 기록이 없어요</div>';return;}
+  const extraP=_yrWorkoutAndFbHtml(ctx); // 운동·신체 피드백 카드 — 측정 유무와 상관없이 붙임
+  if(!inYear.length){titleEl.innerHTML='';el.innerHTML='<div class="empty-msg">올해 측정 기록이 없어요</div>'+await extraP;return;}
   const series=baseline?[baseline,...inYear]:inYear;
   const fromDk=series[0].date_key;
   // 식사·운동은 기준점부터(작년 기준점이면 그 구간까지 포함되도록) 별도 조회
@@ -4737,6 +4738,94 @@ async function renderYrBodyTab(ctx,allRecs){
   </div>`;
   el.querySelectorAll('.wl-hit').forEach(h=>h.addEventListener('click',()=>_yrBodyShowIv(+h.dataset.i)));
   _yrBodyShowIv(_yrBodyIv.length-1);
+  el.insertAdjacentHTML('beforeend',await extraP);
+}
+
+// ── 올해의 운동 + 신체 피드백(2026-12-24) ──
+// 종류·순수 시간 규칙은 본앱 웰니스 운동 탭(WO_TYPES·woTypeOf·woNetMinutes)과 같게: 이름으로 종류를 나누고,
+// 이동 시간은 종류별 왕복 시간의 절반씩을 앞뒤에서 뺌(30분 안에 이어진 운동끼리는 한 번만 이동).
+// '회'는 앱 전체와 같이 리듬 막대 개수(바레+헬스를 이어서 하면 2회), '운동한 날'은 따로 셈.
+const YR_WO_TYPES={barre:{name:'바레',pal:'pink',travel:20},gym:{name:'헬스',pal:'sky',travel:20},run:{name:'러닝',pal:'mint',travel:10},home:{name:'홈트',pal:'yellow',travel:0},etc:{name:'기타',pal:'warmgray',travel:0}};
+const YR_WO_ORDER=['gym','barre','run','home','etc'];
+function _yrWoType(t){t=(t||'').trim();if(/바레/.test(t))return 'barre';if(/헬스/.test(t))return 'gym';if(/러닝|달리기|조깅/.test(t))return 'run';if(/홈트/.test(t))return 'home';return 'etc';}
+function _yrHm(s){const p=(s||'').split(':');return (+p[0])*60+(+p[1]||0);}
+function _yrWoSessions(rblocks){
+  const byDay={};
+  rblocks.forEach(b=>{if(b.cat==='exercise'&&b.start_time&&b.end_time)(byDay[b.date_key]=byDay[b.date_key]||[]).push(b);});
+  const out=[];
+  Object.keys(byDay).sort().forEach(dk=>{
+    const l=byDay[dk].sort((a,b)=>_yrHm(a.start_time)-_yrHm(b.start_time));
+    l.forEach((b,i)=>{
+      const p=l[i-1],n=l[i+1],type=_yrWoType(b.text),half=YR_WO_TYPES[type].travel/2;
+      const jp=p&&_yrHm(b.start_time)-_yrHm(p.end_time)<=30,jn=n&&_yrHm(n.start_time)-_yrHm(b.end_time)<=30;
+      const dur=(_yrHm(b.end_time)-_yrHm(b.start_time)+1440)%1440;
+      out.push({dk,cid:b.client_id,type,min:Math.max(1,dur-(jp?0:half)-(jn?0:half))});
+    });
+  });
+  return out;
+}
+async function _yrWorkoutAndFbHtml(ctx){
+  const y=ctx.y,now=new Date(),isCur=now.getFullYear()===y;
+  const ses=_yrWoSessions(ctx.rblocks);
+  const [notes,fbRows]=await Promise.all([
+    ses.length?supaFetch('workout_notes?select=block_cid,intensity'):Promise.resolve([]),
+    supaFetch('ai_cache?cache_key=eq.body_feedback&select=content')
+  ]);
+  const intOf={};(notes||[]).forEach(n=>{if(n.intensity)intOf[n.block_cid]=n.intensity;});
+  let html='';
+  if(ses.length){
+    const h1=m=>(Math.round(m/6)/10).toFixed(1);
+    const days=new Set(ses.map(s=>s.dk)).size,tot=ses.reduce((a,s)=>a+s.min,0);
+    const byT={};ses.forEach(s=>{const o=byT[s.type]=byT[s.type]||{n:0,min:0};o.n++;o.min+=s.min;});
+    const types=YR_WO_ORDER.filter(t=>byT[t]);
+    const top=[...types].sort((a,b)=>byT[b].min-byT[a].min)[0];
+    const ints=ses.map(s=>intOf[s.cid]).filter(Boolean);
+    const firstInt=ses.find(s=>intOf[s.cid]);
+    const avgInt=ints.length?(ints.reduce((a,b)=>a+b,0)/ints.length).toFixed(1):null;
+    const cell=(lbl,v,u,sub)=>`<div>${lbl}<b>${v}<small>${u}</small></b><span>${sub}</span></div>`;
+    const stats=`<div class="wl-hero">
+      ${cell('운동',ses.length,'회',`운동한 날 ${days}일`)}
+      ${cell('순수 운동 시간',h1(tot),'h',`1회 평균 ${Math.round(tot/ses.length)}분`)}
+      ${cell('가장 많이 한 운동',YR_WO_TYPES[top].name,'',`${byT[top].n}회 · ${h1(byT[top].min)}h`)}
+      ${avgInt?cell('평균 강도',avgInt,'/5',`${+firstInt.dk.slice(5,7)}월부터 ${ints.length}회 기록`):cell('평균 강도','–','','강도 기록 전')}
+    </div>`;
+    const split=`<div class="yr-wo-split">${types.map(t=>`<i style="width:${(byT[t].min/tot*100).toFixed(1)}%;background:rgba(var(--pal-${YR_WO_TYPES[t].pal}-rgb),0.9)"></i>`).join('')}</div>
+      <div class="yr-wo-lg">${types.map(t=>`<span><i style="background:rgba(var(--pal-${YR_WO_TYPES[t].pal}-rgb),0.95)"></i>${YR_WO_TYPES[t].name} <b>${byT[t].n}회</b> · ${h1(byT[t].min)}h</span>`).join('')}</div>`;
+    // 월별 — 첫 운동 달부터 12월까지, 막대 높이는 순수 시간, 위 숫자는 횟수, 아래는 그 달 평균 강도
+    const m0=+ses[0].dk.slice(5,7)-1,elapsed=isCur?now.getMonth():11;
+    const mon=[];for(let m=m0;m<=11;m++){
+      const mk=`${y}-${pad(m+1)}`,ms=ses.filter(s=>s.dk.startsWith(mk));
+      const bt={};ms.forEach(s=>{bt[s.type]=(bt[s.type]||0)+s.min;});
+      const mi=ms.map(s=>intOf[s.cid]).filter(Boolean);
+      mon.push({m,n:ms.length,min:ms.reduce((a,s)=>a+s.min,0),bt,int:mi.length?(mi.reduce((a,b)=>a+b,0)/mi.length).toFixed(1):null,fut:m>elapsed,cur:isCur&&m===elapsed});
+    }
+    const maxMin=Math.max(1,...mon.map(o=>o.min));
+    const cols=mon.map(o=>{
+      if(o.fut)return `<div class="yr-wo-col fut"><div class="bar"></div><div class="ml">${o.m+1}월</div><div class="iv"></div></div>`;
+      const segs=types.filter(t=>o.bt[t]).map(t=>`<i style="height:${(o.bt[t]/maxMin*100).toFixed(1)}%;background:rgba(var(--pal-${YR_WO_TYPES[t].pal}-rgb),0.85)"></i>`).join('');
+      return `<div class="yr-wo-col${o.cur?' cur':''}"><div class="bar">${o.n?`<em>${o.n}회 · ${h1(o.min)}h</em>`:''}${segs}</div><div class="ml">${o.m+1}월</div><div class="iv">${o.int?`강도 ${o.int}`:''}</div></div>`;
+    }).join('');
+    html+=`<div class="bento-item">
+      <div class="card-lbl"><i class="ti ti-barbell" style="color:rgba(var(--pal-sky-rgb),1);" aria-hidden="true"></i>올해의 운동</div>
+      ${stats}${split}
+      <div class="yr-wo-month">${cols}</div>
+      <div class="yr-wo-note">막대 높이는 이동 시간을 뺀 순수 운동 시간이에요.${mon.some(o=>o.cur)?` ${now.getMonth()+1}월은 진행 중이라 흐리게 보여요.`:''}</div>
+    </div>`;
+  }
+  // 신체 피드백 — 본앱 신체 탭과 같은 내용(월초·중순에만 새로 씀). 가장 최근 것 하나만.
+  let fb=null;try{fb=fbRows&&fbRows[0]&&JSON.parse(fbRows[0].content);}catch(e){}
+  if(fb&&fb.headline&&(fb.at||'').startsWith(String(y))){
+    const md=fb.at?`${+fb.at.slice(5,7)}/${+fb.at.slice(8,10)}`:'';
+    html+=`<div class="bento-item yr-fb">
+      <div class="card-lbl"><i class="ti ti-sparkles" style="color:rgba(var(--pal-mint-rgb),1);" aria-hidden="true"></i>최근 신체 피드백<span class="wl-hero-range">${md} 측정 기준</span></div>
+      <div class="yr-fb-hl">${escapeHtml(fb.headline)}</div>
+      ${(fb.body||'').split(/\n\n+/).map(p=>`<p>${escapeHtml(p)}</p>`).join('')}
+      ${fb.goalCheck?`<div class="yr-fb-ck${fb.goalOk?' ok':''}"><i class="ti ${fb.goalOk?'ti-circle-check':'ti-circle-dashed'}" aria-hidden="true"></i>${escapeHtml(fb.goalCheck)}</div>`:''}
+      ${(fb.targets||[]).length?`<div class="yr-fb-tg">${fb.targets.map(t=>`<span>${escapeHtml(t.label)}<b>${escapeHtml(t.v)}</b></span>`).join('')}</div>`:''}
+      ${fb.next?`<p class="yr-fb-nx">${escapeHtml(fb.next)}</p>`:''}
+    </div>`;
+  }
+  return html;
 }
 // 구간 상세 칸 — i번째 측정과 그 직전 측정 사이. 첫 측정이면 값만.
 function _yrBodyShowIv(i){

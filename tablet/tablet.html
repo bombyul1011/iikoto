@@ -1611,6 +1611,32 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .wl-chart-legend span{display:inline-flex;align-items:center;gap:5px;}
 .wl-chart-legend i.sw{width:10px;height:10px;border-radius:3px;display:inline-block;}
 .wl-chart-legend .wl-fade-note{color:var(--tm);}
+/* 연간 몸·식사 — 올해의 운동·신체 피드백(2026-12-24) */
+.yr-wo-split{display:flex;height:10px;border-radius:6px;overflow:hidden;gap:2px;margin:18px 0 8px;}
+.yr-wo-split i{display:block;height:100%;}
+.yr-wo-lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:var(--fs-xs);color:var(--ts);}
+.yr-wo-lg span{display:inline-flex;align-items:center;gap:5px;}
+.yr-wo-lg span>i{width:8px;height:8px;border-radius:50%;display:inline-block;}
+.yr-wo-lg b{color:var(--tp);font-weight:600;}
+.yr-wo-month{display:flex;gap:8px;margin-top:22px;padding-top:6px;}
+.yr-wo-col{flex:1;display:flex;flex-direction:column;align-items:center;min-width:0;}
+.yr-wo-col .bar{position:relative;width:100%;max-width:56px;height:120px;display:flex;flex-direction:column-reverse;border-bottom:1px solid rgba(195,175,168,0.45);}
+.yr-wo-col .bar i{display:block;width:100%;}
+.yr-wo-col .bar i:last-child{border-radius:5px 5px 0 0;}
+.yr-wo-col .bar em{position:absolute;left:50%;transform:translateX(-50%);top:-18px;font-style:normal;font-size:10.5px;color:var(--ts);white-space:nowrap;font-family:'DM Sans',sans-serif;}
+.yr-wo-col .ml{font-size:var(--fs-xs);color:var(--ts);margin-top:6px;}
+.yr-wo-col .iv{font-size:10.5px;color:rgba(var(--pal-yellow-rgb),1);filter:brightness(.75);height:14px;margin-top:2px;white-space:nowrap;}
+.yr-wo-col.cur .bar{opacity:.5;}
+.yr-wo-col.fut .ml{color:var(--tm);opacity:.5;}
+.yr-wo-note{margin-top:10px;font-size:11.5px;color:var(--tm);}
+.yr-fb-hl{font-size:var(--fs-lg);color:var(--tp);font-weight:600;margin:6px 0 10px;line-height:1.45;}
+.yr-fb p{font-size:var(--fs-sm);color:var(--ts);line-height:1.7;margin:0 0 10px;word-break:keep-all;}
+.yr-fb-ck{display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--ts);padding:8px 12px;border-radius:10px;background:rgba(195,175,168,0.12);margin:4px 0 10px;}
+.yr-fb-ck.ok{background:rgba(var(--pal-mint-rgb),0.14);color:rgba(40,120,80,0.95);}
+.yr-fb-tg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px;}
+.yr-fb-tg span{display:flex;flex-direction:column;gap:2px;padding:9px 12px;border-radius:12px;background:rgba(255,250,240,0.7);border:1px solid rgba(var(--divider-rgb),0.3);font-size:var(--fs-xs);color:var(--ts);}
+.yr-fb-tg b{font-family:'DM Sans',sans-serif;font-size:16px;color:var(--tp);}
+.yr-fb .yr-fb-nx{margin:0;color:var(--tp);}
 .wl-iv{margin-top:16px;padding:14px 16px;border-radius:14px;background:rgba(var(--pal-mint-rgb),0.10);border:1px solid rgba(var(--pal-mint-rgb),0.45);}
 .wl-iv-hd{display:flex;align-items:baseline;gap:8px;margin-bottom:12px;}
 .wl-iv-hd b{font-family:'DM Sans',sans-serif;font-size:var(--fs-lg);color:var(--tp);}
@@ -1629,7 +1655,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .wl-pill.out{background:rgba(var(--pal-orange-rgb),0.4);color:var(--pal-orange-text);}
 .wl-pill.al{background:rgba(var(--pal-rose-rgb),0.35);color:var(--pal-rose-text);}
 .wl-pill.ex{background:rgba(var(--pal-pink-rgb),0.35);color:var(--pal-pink-text);}
-@media(max-width:640px){.wl-hero,.wl-iv-g{grid-template-columns:1fr 1fr;}}
+@media(max-width:640px){.wl-hero,.wl-iv-g,.yr-fb-tg{grid-template-columns:1fr 1fr;}.yr-wo-month{gap:4px;}.yr-wo-col .bar em{font-size:9.5px;}}
 
 /* ══ 연간탭 재개편 — 한눈에·12칸 월 축·기록 서브탭 ══ */
 .yv-yearnav{display:inline-flex;align-items:center;gap:6px;margin-left:4px;font-family:'DM Sans',sans-serif;font-size:var(--fs-body);color:var(--ts);}
@@ -2127,6 +2153,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   </div>
 </div>
 
-<script src="tablet.js?v=1798061224"></script>
+<script src="tablet.js?v=1798061225"></script>
 </body>
 </html>
