@@ -1327,7 +1327,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   color:var(--tm);
   font-size:12px;
   text-align:center;}
-.habit-months span:first-child{text-align:left}
+.habit-months>span:first-child{text-align:left} /* 직계만 — 트랙 안 '1월'까지 왼쪽 정렬되면 칸이 어긋남 */
 .habit-months .future{opacity:.3}
 .habit-months-track{display:grid;
   grid-template-columns:repeat(12,1fr);}
@@ -1637,7 +1637,7 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .yr-hdr .yv-yearnav i.off{opacity:.2;cursor:default;}
 /* 한눈에 — 올해 숫자 */
 .yv-hero{display:grid;grid-template-columns:1.25fr repeat(5,1fr);gap:10px;align-items:end;}
-.yv-hero-lead{font-size:var(--fs-sm);color:var(--ts);line-height:1.5;}
+.yv-hero-lead{font-size:var(--fs-sm);color:var(--ts);line-height:1.5;word-break:keep-all;}
 .yv-hero-lead b{display:block;font-size:24px;color:var(--tp);letter-spacing:-.04em;font-weight:700;margin-bottom:4px;}
 .yv-n{font-size:var(--fs-xs);color:var(--ts);}
 .yv-n b{display:block;font-family:'DM Sans',sans-serif;font-size:26px;color:var(--tp);font-weight:700;letter-spacing:-.02em;margin-bottom:2px;}
@@ -2127,6 +2127,6 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
   </div>
 </div>
 
-<script src="tablet.js?v=1796717394"></script>
+<script src="tablet.js?v=1798061224"></script>
 </body>
 </html>

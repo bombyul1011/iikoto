@@ -5066,10 +5066,12 @@ function renderYrHabitInsights(ctx,habitStats){
   if(habitStats.length<2){el.innerHTML='';return;} // 습관이 1개뿐이면 비교 의미가 없어 생략
 
   // BEST FLOW는 비교 가능한 달(부분 달 제외)이 2달 이상인 습관 중에서 — 처음 k달 평균과 최근 k달 평균(k≤3)의 차이
-  const flowCands=habitStats.filter(h=>h.k>=1);
+  // 보관한 습관은 지금 이어가는 게 아니라 비교 대상에서 뺌(보관 습관만 남으면 전체로)
+  const live=habitStats.filter(h=>!h.archived),pool=live.length>=2?live:habitStats;
+  const flowCands=pool.filter(h=>h.k>=1);
   if(!flowCands.length){el.innerHTML='';return;}
   const bestFlow=[...flowCands].sort((a,b)=>b.delta-a.delta)[0];
-  const needsCare=[...habitStats].sort((a,b)=>a.overallPct-b.overallPct)[0];
+  const needsCare=[...pool].sort((a,b)=>a.overallPct-b.overallPct)[0];
   const kTxt=bestFlow.k===1?['첫 달','최근 달']:[`처음 ${bestFlow.k===3?'석':'두'} 달 평균`,`최근 ${bestFlow.k===3?'석':'두'} 달 평균`];
   const bestSpark=_yrSparklineSVG(bestFlow.activeSeq,'#4a8f6a');
   const careSpark=_yrSparklineSVG(needsCare.activeSeq,'#c08a2e');
@@ -5077,17 +5079,21 @@ function renderYrHabitInsights(ctx,habitStats){
   el.innerHTML=`
     <div class="habit-insights">
       <div class="habit-insight mint">
-        <div class="habit-insight-tag">BEST FLOW</div>
-        <div class="habit-insight-number">${bestFlow.delta>=0?'+':''}${bestFlow.delta}<span>%</span></div>
+        <div class="habit-insight-tag">${bestFlow.delta>0?'BEST FLOW':'STEADY'}</div>
+        <div class="habit-insight-number">${bestFlow.delta>0?'+':bestFlow.delta===0?'±':''}${bestFlow.delta}<span>%</span></div>
         <div class="habit-insight-title">${escapeHtml(bestFlow.name)}</div>
-        <p>${kTxt[0]} ${bestFlow.firstAvg}%에서 ${kTxt[1]} ${bestFlow.lastAvg}%로, 가장 크게 ${bestFlow.delta>=0?'올랐어요':'변화했어요'}.</p>
+        <p>${bestFlow.delta>0
+          ?`${kTxt[0]} ${bestFlow.firstAvg}%에서 ${kTxt[1]} ${bestFlow.lastAvg}%로, 가장 크게 올랐어요.`
+          :bestFlow.delta===0
+            ?`${kTxt[0]}과 ${kTxt[1]}이 ${bestFlow.lastAvg}%로 같아요. 오른 습관은 없었지만 가장 흔들림 없이 이어졌어요.`
+            :`오른 습관은 없었어요. ${kTxt[0]} ${bestFlow.firstAvg}%에서 ${kTxt[1]} ${bestFlow.lastAvg}%로, 가장 덜 줄었어요.`}</p>
         ${bestSpark}
       </div>
       <div class="habit-insight yellow">
         <div class="habit-insight-tag">NEEDS CARE</div>
         <div class="habit-insight-number">${needsCare.overallPct}<span>%</span></div>
         <div class="habit-insight-title">${escapeHtml(needsCare.name)}</div>
-        <p>${ctx.habits.length}개 습관 중 가장 낮은 달성률이에요. 조금 더 관심이 필요해 보여요.</p>
+        <p>${pool.length}개 습관 중 가장 낮은 달성률이에요. 조금 더 관심이 필요해 보여요.</p>
         ${careSpark}
       </div>
     </div>`;
@@ -5491,8 +5497,14 @@ function renderYrRhythmMonthlyFlow(ctx){
   const fullIdx=_yrFullMonths(ctx.states.rhythm);
   const lastIdx=fullIdx[fullIdx.length-1];
   const risingCats=top4.filter(k=>fullIdx.length>=2&&(byMonth[lastIdx][k]||0)>(byMonth[lastIdx-1][k]||0));
+  // 2026-12-24: 한 달 비교만으로 '계속 늘어나는 중'이라 하면 과장(휴식처럼 석 달 줄다 한 달 오른 것도 걸림) —
+  // 두 달 연속 오른 건 '이어서 늘고', 마지막 달만 오른 건 '지난달 늘었어요'로 나눠 말함
+  const nm=k=>RHYTHM_CATS[k].label,jn=a=>a.map(nm).join('·'),josa=a=>{const w=nm(a[a.length-1]);const c=w.charCodeAt(w.length-1)-0xAC00;return c>=0&&c%28?'은':'는';};
+  const prevIdx=fullIdx[fullIdx.length-2],twoUp=fullIdx.length>=3?risingCats.filter(k=>(byMonth[prevIdx][k]||0)>(byMonth[prevIdx-1][k]||0)):[];
+  const oneUp=risingCats.filter(k=>!twoUp.includes(k));
   const risingText=risingCats.length
-    ?`${risingCats.map(k=>RHYTHM_CATS[k].label).join('·')}${risingCats.length>1?'는':'은'} 최근 달에도 계속 늘어나는 중이라, 최근 들어 자리잡은 흐름으로 보여요.`
+    ?[twoUp.length?`${jn(twoUp)}${josa(twoUp)} 두 달 연속 늘어서, 최근 들어 자리잡는 흐름으로 보여요.`:'',
+      oneUp.length?`${jn(oneUp)}${josa(oneUp)} ${lastIdx+1}월에 전달보다 늘었어요.`:''].filter(Boolean).join(' ')
     :'월별로 큰 변화 없이 비슷한 패턴이 이어지고 있어요.';
 
   el.innerHTML=`
