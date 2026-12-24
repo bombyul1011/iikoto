@@ -406,6 +406,7 @@ function saveRhythmBlock(){
   const blocks=getRhythmBlocks(_rhythmDk);
   if(_rhythmEditIdx!=null){const j=resolveTarget('rhythmEdit',blocks,_rhythmEditIdx);if(j<0){_rhythmSubmitting=false;return;}_rhythmEditIdx=j;}
   const isNew=_rhythmEditIdx==null;
+  const wasOpen=!isNew&&blocks[_rhythmEditIdx]&&!blocks[_rhythmEditIdx].end; // 진행 중이던 막대에 종료 시각을 채우는지
   let newCid=null;
   // enjoy(감상) 카테고리이고 콘텐츠 칩으로 선택한 경우에만 contentCid를 붙임 — 직접입력/타 카테고리는 undefined 그대로(불필요한 null 남기지 않음)
   const contentCid=(cat==='enjoy'&&_rhythmFormCid)?_rhythmFormCid:undefined;
@@ -422,6 +423,11 @@ function saveRhythmBlock(){
     if(sb&&sb.cid)reconcileStopwatchesWithBlocks(true);
   }
   if(isNew)onRhythmBlockCreated(cat,text,_rhythmDk,start);
+  // 운동을 폼으로 끝냈거나(종료 시각 채움) 끝난 운동을 새로 적었으면 강도·메모 창 — 종료 버튼과 같은 흐름(2026-12-24: 폼으로 끝낼 땐 안 떴음)
+  if(cat==='exercise'&&end&&(isNew||wasOpen)){
+    const wcid=isNew?newCid:(blocks[_rhythmEditIdx]&&blocks[_rhythmEditIdx].cid),wdk=_rhythmDk;
+    if(wcid&&!rowFind('wnote',wcid))setTimeout(()=>openWorkoutNote(wcid,wdk),150);
+  }
   _rhythmFormOpen=false;_resetRhythmForm();
   refreshRhythmTrack();
   if(isNew&&!end)checkRhythmOverlapOnStart(_rhythmDk,newCid); // 종료 시각 없이 "시작"으로 만든 새 막대만 겹침 확인(과거 구간 수기 입력은 제외)
