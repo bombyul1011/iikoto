@@ -3049,12 +3049,25 @@ function perfRec(what,t0,ms){
     const rec={at:new Date().toISOString(),what:String(what).slice(0,60),ms:Math.round(ms),paint_ms:null,up:Math.round(performance.now()/1000),synced,device:_perfDev,
       v:(document.querySelector('script[src*="app.js"]')?.getAttribute('src')||'').split('v=')[1]||''};
     _perfQ.push(rec);
-    requestAnimationFrame(()=>setTimeout(()=>{rec.paint_ms=Math.round(performance.now()-t0);if(_perfQ.length>=20)perfFlush();},0));
+    const hid0=_perfHidAt;
+    requestAnimationFrame(()=>setTimeout(()=>{rec.paint_ms=Math.round(performance.now()-t0);
+      if(_perfHidAt!==hid0)rec.what+=' (가림)'; // 그 사이 앱을 내렸으면 화면이 안 그려진 게 정상 — 따로 표시
+      if(_perfQ.length>=20)perfFlush();},0));
   }catch(_){}
 }
 function perfWrap(what,fn){
   return function(){const t0=performance.now();try{return fn.apply(this,arguments);}finally{perfRec(typeof what==='function'?what.apply(null,arguments):what,t0,performance.now()-t0);}};
 }
+// 멈춤 감지(2026-12-26) — 켠 직후 동기화 다음 화면이 4~8초 늦게 그려진 적이 있어서, 0.25초마다 시계를 보고
+// 1초 넘게 응답이 없었으면(앱을 내린 동안은 빼고) 그 직전에 무슨 단계였는지와 함께 남김.
+let _perfHidAt=0,_perfPhase='시작',_perfBeat=performance.now();
+function perfPhase(p){_perfPhase=p;}
+document.addEventListener('visibilitychange',()=>{_perfHidAt=performance.now();_perfBeat=performance.now();});
+setInterval(()=>{
+  const n=performance.now(),gap=n-_perfBeat;_perfBeat=n;
+  if(document.visibilityState!=='visible'||n-_perfHidAt<gap)return;
+  if(gap>1000)perfRec('freeze:'+_perfPhase,n-gap,gap);
+},250);
 let _perfFlushing=false;
 async function perfFlush(){
   if(_perfFlushing||!navigator.onLine)return;
@@ -15932,15 +15945,15 @@ async function initSync(){
   }finally{
     window._restoring=false;
   }
-  loadDaily();
+  perfPhase('동기화 후 오늘 그리기');loadDaily();
   refreshIfTabOpen('v-weekly',loadWeekly);
   refreshIfTabOpen('v-monthly',loadMonthly);
   _initSyncDone=true;
   _logInitSyncMs(performance.now()-_t0);
-  refreshHomeIfOpen(); // 첫 동기화가 끝난 시점에 홈이 열려 있으면 받아온 최신 데이터로 다시 그림
+  perfPhase('동기화 후 홈·허브');refreshHomeIfOpen(); // 첫 동기화가 끝난 시점에 홈이 열려 있으면 받아온 최신 데이터로 다시 그림
   _chRefreshIfOpen(); // 앱을 켜자마자 콘텐츠 허브에 들어간 경우 — 받아온 데이터로 채움
-  maybeBackfillWeeklyReports(); // 지난주 리포트 보완 생성(월요일 한정) — 동기화로 지난주 데이터가 최신이 된 직후
-  syncAll(); // initSync가 안 다루는 것(하루한줄 주간분·이번 달 콘텐츠·남은 대기 재시도 등)을 이어서 한 번
+  perfPhase('주간 리포트 보완');maybeBackfillWeeklyReports(); // 지난주 리포트 보완 생성(월요일 한정) — 동기화로 지난주 데이터가 최신이 된 직후
+  perfPhase('syncAll');syncAll().finally(()=>perfPhase('syncAll 끝')); // initSync가 안 다루는 것(하루한줄 주간분·이번 달 콘텐츠·남은 대기 재시도 등)을 이어서 한 번
 }
 // 앱 시작 동기화에 걸린 시간 기록(최근 10회) — 설정 > 기기 저장 줄에 최근·평균으로 표시. 스플래시 길이 점검용(2026-12-04).
 function _logInitSyncMs(ms){
@@ -15957,7 +15970,7 @@ setTimeout(checkAndRecoverPushSubscription, 1500);
   while(!_initSyncDone&&Date.now()<deadline){
     await new Promise(res=>setTimeout(res,100));
   }
-  hideSplash();
+  perfPhase('스플래시 닫기');hideSplash();
   // 1시간 리마인드 알림으로 콜드 스타트된 경우 — 스플래시가 완전히 사라진 뒤에만 메모 모달을 띄운다.
   syncBirthdayFromServer(); // 서버에 저장된 생일을 로컬 사본(스플래시용)과 맞춤
   _openFromNotificationUrl(); // 알림 탭으로 열린 경우(URL 파라미터)에만 팝업
