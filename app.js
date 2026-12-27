@@ -73,6 +73,8 @@ function renderHomeBody(section){
     body.appendChild(makeAfternoonDock());
     _aflStartTicker();
   } else if(section==='dawn'){
+    const reportBanner=makeEveningReportBanner(); // 일요일·말일 밤 리포트 배너가 자정 뒤에도 이어지게
+    if(reportBanner)body.appendChild(reportBanner);
     body.appendChild(makeDawnPage());
     body.appendChild(makeTodayRhythmBanner());
   } else {
@@ -7210,9 +7212,10 @@ function checkAfternoonTodo(i,cid){
 // ██ 저녁 홈 — 리포트 배너 / 오늘의 꽃 / 오늘 저녁엔 / (습관·리듬은 공용 카드) ██
 // ══════════════════════════════════════════════════════════
 // 일요일 22시 이후엔 주간 리뷰, 말일 22시 이후엔 이번 달 누계 배너를 인사카드 바로 아래에 띄움(그 외엔 null).
-// 저녁 홈(19~24시)에서만 그려지므로 "22시 이후" = night_2 슬롯. getLogicalDate()는 새벽 4시 컷이라 논리적 요일/말일 판정에 사용(물리적 getDay() 대신).
+// 저녁 홈 22시 이후(night_2)와 새벽 홈(0~4시, dawn)에서 그려짐. getLogicalDate()는 새벽 4시 컷이라 논리적 요일/말일 판정에 사용(물리적 getDay() 대신).
 function makeEveningReportBanner(){
-  if(getHomeTimeSlot()!=='night_2')return null;
+  const slot=getHomeTimeSlot();
+  if(slot!=='night_2'&&slot!=='dawn')return null; // 자정~새벽 4시도 논리적으로는 전날 밤이라 계속 띄움(2026-12-28: 자정 넘어 들어오니 배너가 사라져 볼 곳이 없었음)
   const ld=getLogicalDate();
   const nextDay=new Date(ld);nextDay.setDate(ld.getDate()+1);
   const isLastDayOfMonth=nextDay.getDate()===1;
