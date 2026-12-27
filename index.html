@@ -1524,6 +1524,14 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .lib-nm{flex:1;min-width:0;cursor:pointer;}
 .lib-nm .t{font-size:var(--main-text-size);color:var(--tp);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .lib-sub{font-size:var(--xs-label-size);color:var(--ts);margin-top:1px;}
+.lib-pv{font-size:var(--xs-label-size);color:var(--ts);line-height:1.5;margin-top:3px;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:keep-all;}
+.lib-addmode{flex-shrink:0;width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-radius:12px;font-size:17px;cursor:pointer;border:1px solid transparent;}
+.lib-addmode.w{background:rgba(var(--pal-pink-rgb),0.26);border-color:rgba(var(--pal-pink-rgb),0.55);color:var(--pal-pink-text);}
+.lib-addmode.m{background:rgba(var(--pal-lavender-rgb),0.30);border-color:rgba(var(--pal-lavender-rgb),0.6);color:var(--pal-lavender-text);}
+.lib-addbox{margin-top:12px;}
+.lib-addbox .wl-addrow{margin-top:0;}
+.lib-addbox.rec{display:flex;flex-direction:column;gap:6px;}
+.lib-addbox .lib-rec{min-height:64px;}
 .lib-ic{font-size:14px;color:var(--zt);opacity:.8;flex-shrink:0;}
 .lib-put{flex-shrink:0;height:28px;padding:0 10px;display:flex;align-items:center;gap:3px;border-radius:9px;font-size:var(--dow-label-size);font-weight:500;border:1px solid color-mix(in srgb,var(--zb) 70%,transparent);background:rgba(var(--zr),0.22);color:var(--zt);cursor:pointer;}
 .lib-put i{font-size:12px;}
@@ -3181,7 +3189,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261226a"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261227a"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>

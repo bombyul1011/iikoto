@@ -12115,11 +12115,16 @@ function renderMealLibrary(){
     const open=_libOpen===x.name,isW=x.status==='wish';
     const sub=!isW&&x.last_used?`<div class="lib-sub">마지막 ${fmtMd(x.last_used)} · ${x.use_count||0}번</div>`:'';
     const det=open?`<div class="lib-det"><textarea class="wl-in lib-rec" id="lib-recipe-inp" rows="1" placeholder="레시피나 메모" oninput="_autoGrowMemo(this)" onblur="saveLibRecipe(${i},this)">${e(x.recipe)}</textarea><div class="lib-btns"><span class="wl-mb" onclick="deleteLibItem(${i})"><i class="ti ti-trash"></i>삭제</span>${isW?`<span class="wl-mb lv" onclick="moveLibItem(${i},'made')"><i class="ti ti-check"></i>해 먹었어요</span>`:`<span class="wl-mb" onclick="moveLibItem(${i},'wish')">위시로 되돌리기</span>`}</div></div>`:'';
-    return `<div class="lib-row${open?' open':''}"><div class="lib-line"><div class="lib-nm" onclick="toggleLibItem(${i})"><div class="t">${e(x.name)}</div>${sub}</div>${x.recipe?'<i class="ti ti-notebook lib-ic"></i>':''}<span class="lib-put" onclick="startLibPlacing(${i})">넣기<i class="ti ti-arrow-right"></i></span></div>${det}</div>`;
+    // 접힌 상태에선 레시피를 최대 세 줄까지 미리 보여 줌(펼치면 고칠 수 있는 입력칸으로 바뀜) — 2026-12-27
+    const pv=!open&&x.recipe?`<div class="lib-pv">${e(x.recipe)}</div>`:'';
+    return `<div class="lib-row${open?' open':''}"><div class="lib-line"><div class="lib-nm" onclick="toggleLibItem(${i})"><div class="t">${e(x.name)}</div>${sub}${pv}</div>${x.recipe&&open?'<i class="ti ti-notebook lib-ic"></i>':''}<span class="lib-put" onclick="startLibPlacing(${i})">넣기<i class="ti ti-arrow-right"></i></span></div>${det}</div>`;
   };
   const sec=(cls,ic,label,list,off,empty)=>`<div class="slabel wl-sl lib-${cls}"><span><i class="ti ${ic}"></i>${label}</span><em>${list.length}</em></div>`+
     (list.length?`<div class="card wl-list lib-card lib-${cls}">${list.map((x,j)=>row(x,off+j)).join('')}</div>`:`<div class="card wl-empty">${empty}</div>`);
-  p.innerHTML=`<div class="wl-addrow"><input class="wl-in" id="lib-add-inp" type="text" placeholder="먹고 싶은 메뉴 추가" autocomplete="off" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();addLibItem();}"><span class="wl-plus" onclick="addLibItem()"><i class="ti ti-plus"></i></span></div>`+
+  // 추가 칸: [먹고 싶은 메뉴 | 레시피] 중 골라서 넣음. 레시피를 고르면 아래에 레시피 입력칸이 열리고, 해 먹은 적 없어도 바로 레시피 칸에 들어감 — 2026-12-27
+  const rm=_libAddMode==='m';
+  p.innerHTML=`<div class="lib-addbox${rm?' rec':''}"><div class="wl-addrow"><span class="lib-addmode ${rm?'m':'w'}" onclick="setLibAddMode('${rm?'w':'m'}')" title="누르면 ${rm?'먹고 싶은 메뉴':'레시피'}로 바꿔요"><i class="ti ${rm?'ti-notebook':'ti-heart'}"></i></span><input class="wl-in" id="lib-add-inp" type="text" placeholder="${rm?'레시피 추가 — 요리 이름':'먹고 싶은 메뉴 추가'}" autocomplete="off" onkeydown="if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'&&!${rm}){event.preventDefault();addLibItem();}"><span class="wl-plus" onclick="addLibItem()"><i class="ti ti-plus"></i></span></div>
+    ${rm?`<textarea class="wl-in lib-rec" id="lib-add-rec" rows="3" placeholder="재료·만드는 법 (줄바꿈 그대로 저장돼요)" oninput="_autoGrowMemo(this)"></textarea>`:''}</div>`+
     sec('w','ti-heart','먹고 싶은 메뉴',wish,0,'먹고 싶은 메뉴를 추가해 보세요')+
     sec('m','ti-notebook','레시피',made,wish.length,'메모의 보관함 아이콘으로 레시피를 모아 보세요');
   const ta=document.getElementById('lib-recipe-inp');if(ta)_autoGrowMemo(ta);
@@ -12129,10 +12134,22 @@ function toggleLibItem(i){
   _libOpen=_libOpen===e.name?null:e.name;
   renderMealLibrary();
 }
+let _libAddMode='w';
+function setLibAddMode(m){
+  const v=(document.getElementById('lib-add-inp')||{}).value||'';
+  _libAddMode=m;renderMealLibrary();
+  const n=document.getElementById('lib-add-inp');if(n){n.value=v;n.focus();}
+}
 function addLibItem(){
   const inp=document.getElementById('lib-add-inp');
   const v=inp.value.trim();if(!v)return;
-  if(!libFind(v))libSet(v,{status:'wish'});
+  if(_libAddMode==='m'){
+    const rec=((document.getElementById('lib-add-rec')||{}).value||'').trim();
+    const ex=libFind(v);
+    if(ex&&ex.recipe&&rec&&ex.recipe!==rec&&!confirm(`'${v}' 레시피가 이미 있어요. 새로 적은 걸로 바꿀까요?`))return;
+    libSet(v,{status:'made',...(rec?{recipe:rec}:{})});
+    showToast(`${v} 레시피 보관됨`);
+  }else if(!libFind(v))libSet(v,{status:'wish'});
   inp.value='';renderMealLibrary();
   const n=document.getElementById('lib-add-inp');if(n)n.focus();
 }
