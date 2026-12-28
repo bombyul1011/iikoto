@@ -13347,9 +13347,18 @@ function _wl7Days(){
   const t=new Date();
   return Array.from({length:7},(_,i)=>dateKey(new Date(t.getFullYear(),t.getMonth(),t.getDate()-6+i)));
 }
-// 이번 주 탭 '최근 7일 ↔ 이번 달' 전환(2026-12-28) — 이번 달은 월~일 달력 칸에 수면 시간과 운동·외식·음주·간식 점, 아래 누계.
+// 한눈에 탭(옛 '이번 주' 탭) '최근 7일 ↔ 이번 달' 전환(2026-12-28) — 이번 달은 월~일 달력 칸에 수면 시간과 운동·외식·음주·간식 점, 아래 누계.
 let _wlRange='7';
-function wlSetRange(r){_wlRange=r;renderWlWeek();}
+function wlSetRange(r){_wlRange=r;renderWlWeek();if(r==='m')_wlSyncMonth();}
+// 이번 달 보기 — 최근 7일 밖의 날짜도 기기마다 같게 보이도록 달 전체를 받아 온 뒤 다시 그림(업로드 대기 중인 날짜는 덮지 않음)
+let _wlMonthSynced='';
+async function _wlSyncMonth(){
+  const t=new Date(),mk=dateKey(t).slice(0,7);
+  if(!navigator.onLine||_wlMonthSynced===mk+':'+dateKey(t))return;
+  const dks=Array.from({length:t.getDate()},(_,i)=>dateKey(new Date(t.getFullYear(),t.getMonth(),i+1)));
+  try{await Promise.all([syncSleepDownMany(dks),syncMealsDownMany(dks),syncRhythmBlocksDownMany(dks)]);_wlMonthSynced=mk+':'+dateKey(t);}catch(e){}
+  if(_wlRange==='m'&&document.getElementById('wellness-ov').classList.contains('on')&&_wlTab==='week')renderWlWeek();
+}
 function _wlMonthCard(t){
   const y=t.getFullYear(),mo=t.getMonth(),td=dateKey(t),last=new Date(y,mo+1,0).getDate();
   const all=Array.from({length:last},(_,i)=>dateKey(new Date(y,mo,i+1))),past=all.filter(dk=>dk<=td);
