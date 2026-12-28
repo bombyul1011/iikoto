@@ -13347,6 +13347,32 @@ function _wl7Days(){
   const t=new Date();
   return Array.from({length:7},(_,i)=>dateKey(new Date(t.getFullYear(),t.getMonth(),t.getDate()-6+i)));
 }
+// 이번 주 탭 '최근 7일 ↔ 이번 달' 전환(2026-12-28) — 이번 달은 월~일 달력 칸에 수면 시간과 운동·외식·음주·간식 점, 아래 누계.
+let _wlRange='7';
+function wlSetRange(r){_wlRange=r;renderWlWeek();}
+function _wlMonthCard(t){
+  const y=t.getFullYear(),mo=t.getMonth(),td=dateKey(t),last=new Date(y,mo+1,0).getDate();
+  const all=Array.from({length:last},(_,i)=>dateKey(new Date(y,mo,i+1))),past=all.filter(dk=>dk<=td);
+  const lead=(new Date(y,mo,1).getDay()+6)%7; // 월요일 시작
+  const cell=dk=>{
+    const d=parseDk(dk).getDate();
+    if(dk>td)return `<span class="mc fut"><em>${d}</em></span>`;
+    const s=getSleep(dk),h=s&&s.sleep&&s.wake?Math.round(sleepDurMin(s)/6)/10:null;
+    const ex=getRhythmBlocks(dk).some(b=>b.cat==='exercise'&&b.end),out=mealFlagCount(dk,'out')>0,al=mealFlagCount(dk,'al')>0,sn=!!getMeals(dk).snack;
+    return `<span class="mc${dk===td?' on':''}"><em>${d}</em><b class="${h==null?'none':h>=7?'full':''}">${h==null?'–':h}</b><span class="mds">${ex?'<i class="ex"></i>':''}${out?'<i class="out"></i>':''}${al?'<i class="al"></i>':''}${sn?'<i class="sn"></i>':''}</span></span>`;
+  };
+  const head='월화수목금토일'.split('').map(x=>`<span class="mh">${x}</span>`).join('');
+  const cal=`<div class="wl-mcal">${head}${'<span></span>'.repeat(lead)}${all.map(cell).join('')}</div>`;
+  const st=sleepStatsOf(past);
+  const exN=past.reduce((n,dk)=>n+getRhythmBlocks(dk).filter(b=>b.cat==='exercise'&&b.end).length,0);
+  const exD=past.filter(dk=>getRhythmBlocks(dk).some(b=>b.cat==='exercise'&&b.end)).length;
+  const outN=past.reduce((n,dk)=>n+mealFlagCount(dk,'out'),0),alD=past.filter(dk=>mealFlagCount(dk,'al')>0).length,snD=past.filter(dk=>getMeals(dk).snack).length;
+  const lg=`<div class="wl-mlg"><span><i class="ex"></i>운동</span><span><i class="out"></i>외식</span><span><i class="al"></i>음주</span><span><i class="sn"></i>간식</span><span class="r">숫자 = 잔 시간</span></div>`;
+  const tot=(v,u,l)=>`<div><div class="v">${v}${u?`<small>${u}</small>`:''}</div><div class="l">${l}</div></div>`;
+  const tots=`<div class="wl-7tot">${tot(st?Math.round(st.durMin/6)/10:'–',st?'h':'','평균 수면')}${tot(st?st.sleepStr:'–','','평균 취침')}${tot(exN,'회','운동')}${tot(outN,'회','외식')}${tot(alD,'일','음주')}${tot(snD,'일','간식')}</div>
+    <div class="wl-msub">운동한 날 ${exD}일 · ${past.length}일 중</div>`;
+  return cal+lg+tots;
+}
 function renderWlWeek(){
   const el=document.getElementById('wl-p-week');if(!el)return;
   const t=new Date(),td=dateKey(t),tm=dateKey(new Date(t.getFullYear(),t.getMonth(),t.getDate()+1));
@@ -13374,8 +13400,8 @@ function renderWlWeek(){
     <div class="card wl-menu">${_wlMenuRows(m)}${tmr}</div>
     ${_woTodayRows(td)}
     ${_wlRemindHtml(false)}
-    <div class="slabel">최근 7일<em>${fmtMd(dks[0])} – ${fmtMd(td)}</em></div>
-    <div class="card wl-7card">${grid}${tots}</div>
+    <div class="slabel wl-rng"><span class="${_wlRange==='m'?'':'on'}" onclick="wlSetRange('7')">최근 7일</span><span class="${_wlRange==='m'?'on':''}" onclick="wlSetRange('m')">이번 달</span><em>${_wlRange==='m'?`${t.getMonth()+1}월 1일 – ${fmtMd(td)}`:`${fmtMd(dks[0])} – ${fmtMd(td)}`}</em></div>
+    <div class="card wl-7card">${_wlRange==='m'?_wlMonthCard(t):grid+tots}</div>
     <div class="slabel">먼저 먹을 재료<em>재고 ${pan.filter(x=>x.status==='stock').length}</em></div>
     <div class="card wl-menu">${chips}${buy}</div>`;
 }
