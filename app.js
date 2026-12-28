@@ -13385,7 +13385,7 @@ function renderWlWeek(){
   const t=new Date(),td=dateKey(t),tm=dateKey(new Date(t.getFullYear(),t.getMonth(),t.getDate()+1));
   const m=getMeals(td),mt=getMeals(tm),filled=MEAL_KEYS.filter(k=>mt[k]);
   const tmr=filled.length
-    ?`<div class="wl-tmr" onclick="wlTmrToggle()"><em>내일</em><span class="sum">${filled.map(k=>escapeHtml(mt[k])).join(' · ')}</span><i class="ti ti-chevron-${_wlTmrOpen?'up':'down'}"></i></div>${_wlTmrOpen?`<div class="wl-tmr-rows">${_wlMenuRows(mt)}</div>`:''}`
+    ?`<div class="wl-tmr" onclick="wlTmrToggle()"><em>내일</em><span class="sum">${_wlTmrOpen?'':filled.map(k=>escapeHtml(mt[k])).join(' · ')}</span><i class="ti ti-chevron-${_wlTmrOpen?'up':'down'}"></i></div>${_wlTmrOpen?`<div class="wl-tmr-rows">${_wlMenuRows(mt)}</div>`:''}`
     :`<div class="wl-tmr"><em>내일</em><span class="sum empty">아직 비어 있어요</span><span class="wl-go" onclick="wlTab('meal');wlMealView('plan')">메뉴판<i class="ti ti-arrow-right"></i></span></div>`;
   // 최근 7일 — 날짜별 수면 막대·운동·외식·음주·간식, 아래 합계
   const dks=_wl7Days(),DOW='일월화수목금토';
@@ -13407,7 +13407,7 @@ function renderWlWeek(){
     <div class="card wl-menu">${_wlMenuRows(m)}${tmr}</div>
     ${_woTodayRows(td)}
     ${_wlRemindHtml(false)}
-    <div class="slabel wl-rng"><span class="${_wlRange==='m'?'':'on'}" onclick="wlSetRange('7')">최근 7일</span><span class="${_wlRange==='m'?'on':''}" onclick="wlSetRange('m')">이번 달</span><em>${_wlRange==='m'?`${t.getMonth()+1}월 1일 – ${fmtMd(td)}`:`${fmtMd(dks[0])} – ${fmtMd(td)}`}</em></div>
+    <div class="slabel wl-rng"><span class="${_wlRange==='m'?'':'on'}" onclick="wlSetRange('7')">최근 7일</span><span class="${_wlRange==='m'?'on':''}" onclick="wlSetRange('m')">이번 달</span><em>${_wlRange==='m'?`${t.getMonth()+1}월 1일 – 오늘`:`${fmtMd(dks[0])} – ${fmtMd(td)}`}</em></div>
     <div class="card wl-7card">${_wlRange==='m'?_wlMonthCard(t):grid+tots}</div>
     <div class="slabel">먼저 먹을 재료<em>재고 ${pan.filter(x=>x.status==='stock').length}</em></div>
     <div class="card wl-menu">${chips}${buy}</div>`;
