@@ -1193,8 +1193,14 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .afl-band-l{position:relative;display:flex;align-items:center;gap:5px;font-size:13px;font-weight:500;min-width:0;white-space:nowrap;}
 .afl-band-l span{overflow:hidden;text-overflow:ellipsis;}
 .afl-band-t{position:relative;flex-shrink:0;font-size:11px;font-variant-numeric:tabular-nums;}
-.afl-pill{position:absolute;left:44px;display:inline-flex;align-items:center;gap:4px;height:24px;box-sizing:border-box;padding:0 10px 0 8px;border-radius:14px;background:rgba(255,250,240,0.95);border:1px solid rgba(70,155,110,0.55);font-size:13px;font-weight:500;color:rgba(25,100,60,0.95);white-space:nowrap;max-width:calc(50% - 50px);overflow:hidden;z-index:5;}
-.afl-pill.plan{background:transparent;border:1px dashed rgba(235,130,50,0.55);color:var(--pal-orange-text);font-weight:400;}
+.meal-chip{position:absolute;height:20px;margin-top:-2px;display:flex;align-items:center;gap:4px;padding:0 7px;box-sizing:border-box;border-radius:10px;background:rgba(255,250,240,0.95);border:1px solid rgba(70,155,110,0.55);color:rgba(25,100,60,0.95);font-size:11px;font-weight:500;overflow:hidden;box-shadow:0 2px 6px -3px rgba(40,90,60,.25);}
+.meal-chip i{font-size:12px;flex-shrink:0;}
+.meal-chip-l{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.meal-chip-t{flex-shrink:0;font-family:'DM Sans',sans-serif;font-variant-numeric:tabular-nums;color:rgba(25,100,60,0.7);font-size:10.5px;font-weight:400;}
+.meal-chip.plan{background:transparent;border:1px dashed rgba(235,130,50,0.55);color:var(--pal-orange-text);font-weight:400;box-shadow:none;}
+.meal-chip.plan .meal-chip-t{color:var(--pal-orange-text);opacity:.75;}
+.rhythm-track .meal-chip{right:0;width:38%;}
+.afl-track .meal-chip{left:40px;width:calc(50% - 46px);z-index:5;}
 .afl-right{position:absolute;left:calc(50% + 4px);right:0;top:0;bottom:0;}
 .afl-ritem{position:absolute;left:0;right:0;display:flex;align-items:flex-start;gap:6px;z-index:1;}
 .afl-rline{position:absolute;left:7px;width:1px;background:rgba(var(--divider-rgb),0.45);}
@@ -1875,6 +1881,11 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .rt-fill-label{position:relative;font-size:var(--rt-fill-label-size);font-weight:500;color:var(--tp);display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1;}
 .rt-fill-time{position:relative;flex-shrink:0;font-size:var(--dow-label-size);color:var(--tp);font-variant-numeric:tabular-nums;font-family:'DM Sans',sans-serif;margin-left:6px;}
 .rt-fill-actions{position:relative;flex-shrink:0;display:flex;align-items:center;gap:5px;padding-left:6px;}
+.rt-fill.rt-fill-rail{right:calc(38% + 4px);}
+.rt-fill.rt-fill-short{padding:0 6px;}
+.rt-fill.rt-fill-short .rt-fill-label{font-size:11px;gap:3px;}
+.rt-fill.rt-fill-short .rt-fill-actions{gap:2px;padding-left:4px;}
+.rt-fill.rt-fill-short .rt-fill-actions i{font-size:11px!important;}
 .rt-fill.ongoing{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,0.35) 0 3px,transparent 3px 6px);}
 /* 현재시각 — 선+원 마커만(라벨 없이 양옆 시간눈금으로 직관 파악) */
 .rt-now-line{position:absolute;left:44px;right:0;height:2px;border-radius:1px;background:linear-gradient(90deg,rgba(235,180,20,0.9),rgba(255,205,110,0.75));z-index:20;}
@@ -3189,7 +3200,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261228a"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261228b"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>

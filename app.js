@@ -841,6 +841,9 @@ function buildDailyRhythmTrack(dk){
     return durB-durA; // 긴 것 먼저 → 낮은 z-index → 뒤로, 짧은 것 나중 → 높은 z-index → 앞으로
   });
   let maxBottom=TOTAL_H;
+  // 2026-12-28 시안: 식사는 오른쪽 레일(칩)로 빼서 활동 막대를 덮지 않게 — 식사와 시간이 겹치는 활동만 레일 폭만큼 비켜 줌.
+  const mealSpans=blocks.filter(function(b){return b.kind==='meal';}).map(function(b){return [b.start-5,(b.end!=null?b.end:b.start+30)+5];});
+  const overlapsMeal=function(s,e){return mealSpans.some(function(m){return s<m[1]&&e>m[0];});};
   blocksSorted.forEach(function(bk,bi){
     const offset=(bk.sortKey!=null)?(bk.sortKey-bk.start):0; // 자정 넘김 보정값(+1440 또는 0)
     const by=toY(bk.start+offset);
@@ -852,12 +855,18 @@ function buildDailyRhythmTrack(dk){
     // 긴 블록일수록 텍스트가 블록 중앙(화면 스크롤상 한참 아래)에 있으면 블록 시작 지점과 눈에 안 들어와
     // 매칭이 어려웠던 문제와, 점심식사처럼 짧은 블록이 긴 블록 한가운데 걸치는 문제를 함께 해결.
     const durMin=stubEnd-bk.start;
+    if(bk.kind==='meal'){
+      html+=mealChipHtml(bk.label,minToHHMM(bk.start),'','top:'+by+'px;z-index:'+(60+bi)+';');
+      return;
+    }
     const alignCls=durMin>60?' rt-fill-top':'';
-    html+='<div class="rt-fill'+alignCls+(bk.ongoing?' ongoing':'')+'" style="top:'+by+'px;height:'+bh+'px;background-color:'+bk.color+';z-index:'+(10+bi)+';">';
+    const shortCls=bh<22?' rt-fill-short':''; // 한 줄이 안 들어가는 짧은 막대 — 작은 글씨, 시간 숨김
+    const railCls=bk.kind==='manual'&&overlapsMeal(bk.start,stubEnd)?' rt-fill-rail':'';
+    html+='<div class="rt-fill'+alignCls+shortCls+railCls+(bk.ongoing?' ongoing':'')+'" style="top:'+by+'px;height:'+bh+'px;background-color:'+bk.color+';z-index:'+(10+bi)+';">';
     if(!bk.noLabel){
       const iconHtml=bk.icon?'<i class="ti ti-tools-kitchen-3" aria-hidden="true"></i>':'';
       html+='<span class="rt-fill-label">'+iconHtml+escapeHtml(bk.label)+'</span>';
-      const timeRangeHtml=(!bk.ongoing&&bk.start!=null&&bk.end!=null)?'<span class="rt-fill-time">'+minToHHMM(bk.start)+'-'+minToHHMM(bk.end)+'</span>':'';
+      const timeRangeHtml=(!shortCls&&!bk.ongoing&&bk.start!=null&&bk.end!=null)?'<span class="rt-fill-time">'+minToHHMM(bk.start)+'-'+minToHHMM(bk.end)+'</span>':'';
       if(timeRangeHtml)html+=timeRangeHtml;
       const delBtn=bk.manualIdx!=null?'<span class="rt-del" onclick="event.stopPropagation();deleteRhythmBlock('+bk.manualIdx+')"><i class="ti ti-x ico-sz-13" aria-hidden="true"></i></span>':'';
       const editBtn=bk.manualIdx!=null?'<span class="rt-edit" onclick="event.stopPropagation();openRhythmEditForm('+bk.manualIdx+')"><i class="ti ti-pencil ico-sz-13" aria-hidden="true"></i></span>':'';
@@ -7069,6 +7078,11 @@ function endAfternoonNow(){
 function refreshAfternoonHome(){
   if(document.getElementById('afternoon-flow-card'))renderHomeBody('afternoon');
 }
+// 식사 칩 — 리듬 기록 트랙(오른쪽 레일)과 오후 홈 '오늘의 흐름'(왼쪽 막대 칸)이 같은 모양을 씀(2026-12-28).
+// 위치·폭은 각 트랙 CSS(.rhythm-track .meal-chip / .afl-track .meal-chip)가 정하고, 여기선 모양만.
+function mealChipHtml(label,time,cls,style){
+  return `<div class="meal-chip${cls?' '+cls:''}" style="${style||''}"><i class="ti ti-salad" aria-hidden="true"></i><span class="meal-chip-l">${escapeHtml(label||'')}</span>${time?`<span class="meal-chip-t">${time}</span>`:''}</div>`;
+}
 function makeAfternoonFlowCard(){
   const dk=dateKey(getLogicalDate());
   const now=new Date();
@@ -7096,12 +7110,12 @@ function makeAfternoonFlowCard(){
   let pills='';
   raw.filter(bk=>bk.kind==='meal').forEach(bk=>{
     if(bk.start<S0||bk.start>E0)return;
-    pills+=`<div class="afl-pill" style="top:${Math.round(_aflY(bk.start))}px;"><i class="ti ti-salad" aria-hidden="true"></i>${escapeHtml(bk.label)}</div>`;
+    pills+=mealChipHtml(bk.label,minToHHMM(bk.start),'',`top:${Math.round(_aflY(bk.start))}px;`);
   });
   const meals=getMeals(dk);
   if(!(meals.dinner_time||meals.dinner)){
     const avg=_aflAvgDinnerMin(dk);
-    if(avg!=null&&avg>=S0&&avg<=E0&&nowMin>=avg-60)pills+=`<div class="afl-pill plan" style="top:${Math.round(_aflY(avg))}px;"><i class="ti ti-salad" aria-hidden="true"></i>저녁 식사 예정</div>`;
+    if(avg!=null&&avg>=S0&&avg<=E0&&nowMin>=avg-60)pills+=mealChipHtml('저녁 식사 예정',minToHHMM(avg),'plan',`top:${Math.round(_aflY(avg))}px;`);
   }
   // 오른쪽 컬럼 — 겹치면 아래로 밀어냄(밀린 만큼 트랙 높이도 늘려 넘치지 않게)
   const ROW_H=36;let prevBottom=-Infinity,prevCy=null,right='';
