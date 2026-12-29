@@ -455,6 +455,7 @@ function saveRhythmBlock(){
   _rhythmFormOpen=false;_resetRhythmForm();
   refreshRhythmTrack();
   if(isNew&&!end)checkRhythmOverlapOnStart(_rhythmDk,newCid); // 종료 시각 없이 "시작"으로 만든 새 막대만 겹침 확인(과거 구간 수기 입력은 제외)
+  if(isNew&&!end)reconcileStopwatchesWithBlocks(); // 작품을 골라 시작했으면 콘텐츠 허브 스톱워치도 켬
   setTimeout(()=>{_rhythmSubmitting=false;},500);
 }
 // 리듬 블록 카테고리에 대응하는 습관(월간 결산용)을 자동으로 체크
@@ -645,12 +646,13 @@ function deleteRhythmBlock(idx){
   addDelPending('rblocks',dk,b.cid);
   blocks.splice(idx,1);
   saveRhythmBlocks(dk,blocks);
+  reconcileStopwatchesWithBlocks(); // 돌고 있던 감상 막대를 지웠으면 스톱워치도 끔(되돌리면 다시 이어짐)
   refreshRhythmTrack();
   const cat=RHYTHM_CATS[b.cat],what=[cat?cat.label:'막대',b.start&&b.end?b.start+'–'+b.end:b.start].filter(Boolean).join(' ');
   showUndoAction(`'${escapeHtml(what)}' 막대를 지웠어요`,()=>{
     removeDelPending('rblocks',dk,b.cid);
     const cur=getRhythmBlocks(dk);
-    if(!cur.some(x=>x.cid===b.cid)){cur.splice(Math.min(idx,cur.length),0,b);saveRhythmBlocks(dk,cur);}
+    if(!cur.some(x=>x.cid===b.cid)){cur.splice(Math.min(idx,cur.length),0,b);saveRhythmBlocks(dk,cur);reconcileStopwatchesWithBlocks();}
     if(_rhythmDk===dk)refreshRhythmTrack();
   });
 }
@@ -2443,7 +2445,7 @@ function renderHome(){
   renderHomeBody(section);
   loadHomeGreeting(section);
   const readingBtn=document.querySelector('.reading-icon-btn');
-  if(readingBtn)readingBtn.classList.toggle('sw-active',_swRunning);
+  if(readingBtn)readingBtn.classList.toggle('sw-active',_swRunning||_cswRunning);
 }
 // 홈이 화면에 열려 있을 때만 최신 상태로 다시 그림 — 동기화가 끝난 직후(syncAll)와 앱 복귀(visibilitychange)에서 호출.
 // - 슬롯이 바뀌었으면(예: 오전에 켜 둔 앱을 오후에 다시 염) 인사카드·본문 전체를 새로 그림.
@@ -10375,13 +10377,39 @@ function createInstantCommitStopwatch(config){
     if(!st.running||!st.blockCid)return false;
     const dk=dateKey(getLogicalDate(st.startTs));
     const b=getRhythmBlocks(dk).find(x=>x.cid===st.blockCid);
-    if(!b||!b.end||!b.start)return false;
-    const info={startTs:st.startTs,cid:st.cid,blockCid:st.blockCid,end:b.end,seconds:_rhythmDurationMin(b.start,b.end)*60,userInitiated:!!userInitiated};
+    if(b&&(!b.end||!b.start))return false;
+    if(!b&&S.get(S.key('rblocks',dk))==null)return false; // 그날 기록이 이 기기에 아직 없으면 판단하지 않음
+    // 막대가 아예 없으면(지웠거나 다른 기기에서 지움) 진행률 창·안내 없이 상태만 끔
+    const info=b?{startTs:st.startTs,cid:st.cid,blockCid:st.blockCid,end:b.end,seconds:_rhythmDurationMin(b.start,b.end)*60,userInitiated:!!userInitiated}
+      :{startTs:st.startTs,cid:st.cid,blockCid:st.blockCid,deleted:true};
     if(hasTicker){clearInterval(st.tickInterval);st.tickInterval=null;}
     if(persistKey)try{localStorage.removeItem(persistKey);}catch(e){}
     st.running=false;st.startTs=0;st.cid=null;st.blockCid=null;st.seconds=0;
     onExternalEnd(st,info);
-    return true;
+    return !info.deleted;
+  }
+
+  // 이 기기의 시작 버튼이 아닌 곳(단축어·맥 위젯·다른 기기·리듬 등록창)에서 시작한 감상 막대를 이어받음(2026-12-29).
+  // 끝나지 않았고 작품이 연결된 막대만. 막대는 그대로 두고 상태만 켬 — 그래서 새 막대가 생기거나 습관이 다시 체크되지 않음.
+  function adopt(){
+    if(st.running||st.starting||!config.adoptInfo)return false;
+    const now=Date.now(),today=dateKey(getLogicalDate(now)),prev=dateKey(new Date(parseDk(today).getTime()-86400000));
+    for(const dk of [today,prev]){
+      const open=getRhythmBlocks(dk).filter(b=>b&&b.cid&&b.cat==='enjoy'&&b.contentCid&&b.start&&!b.end).sort((a,b)=>(b.created||0)-(a.created||0));
+      for(const b of open){
+        const extra=config.adoptInfo(b.contentCid);if(!extra)continue;
+        // 시작 시각 — 만든 때와 막대의 시각이 같으면 초까지 정확한 만든 때를, 다르면(시간 정해서 시작 등) 막대의 시각을 씀
+        const m=toMin(b.start),d=new Date(b.created||0);
+        let ts=b.created;
+        if(!ts||ts>now||d.getHours()*60+d.getMinutes()!==m||dateKey(getLogicalDate(ts))!==dk)ts=parseDk(dk).getTime()+(m<240?m+1440:m)*60000;
+        if(ts>now||now-ts>16*3600000)continue;
+        st.running=true;st.cid=b.contentCid;st.startTs=ts;st.blockCid=b.cid;
+        onRestored(st,extra);persist();
+        if(hasTicker)st.tickInterval=setInterval(()=>{onTick(st);},1000);
+        return true;
+      }
+    }
+    return false;
   }
 
   function stop(){
@@ -10433,7 +10461,7 @@ function createInstantCommitStopwatch(config){
     }catch(e){}
   }
 
-  return{state:st,start,stop,toggle,restoreFromStorage,persist,reconcile:(userInitiated)=>finishIfBlockEnded(!!userInitiated)};
+  return{state:st,start,stop,toggle,restoreFromStorage,persist,adopt,reconcile:(userInitiated)=>finishIfBlockEnded(!!userInitiated)};
 }
 
 // ══════════════════════════════════════════════════════════
@@ -10455,6 +10483,10 @@ const _cswSw=createInstantCommitStopwatch({
   checkReadingHabit:false,
   hasTicker:false,
   extraState:{cat:null,title:null,mk:null},
+  adoptInfo:function(cid){
+    const f=_findContentByCidNearMk(cid,monthKey(new Date())),c=f&&f.idx>=0?f.list[f.idx]:null;
+    return c&&(c.cat==='drama'||c.cat==='movie')?{cat:c.cat,title:c.title||'',mk:f.mk}:null;
+  },
   onResolve:function(st,cid,knownMk){
     // 1단계(조회 전용) — st.running은 아직 false. 여기서 렌더링하면 화면이 "시작 전" 상태로 그려지는
     // 순서버그가 남으므로 절대 렌더링 호출 금지(재생 버튼 눌러도 화면은 새로고침 전까지 안 바뀌는 먹통 증상의 원인).
@@ -10510,6 +10542,7 @@ const _cswSw=createInstantCommitStopwatch({
     renderCwatchMainCard();
     _refreshEveningContentRow();
     // 사용자가 종료를 직접 눌렀으면 평소처럼 진행률 입력창을, 취침시각 등으로 자동 정리된 경우엔 안내 토스트만.
+    if(info.deleted)return;
     if(info.userInitiated)openContentProgressModal(info.cid,Math.round(info.seconds/60),info.seconds,st.mk);
     else showToast('켜 둔 시청을 '+info.end+'에 종료 처리했어요');
   }
@@ -10693,7 +10726,11 @@ function _commitEnjoyRhythmBlock(opts){
 // 함수 이름은 그대로 유지 — 인라인 onclick 등 외부 호출부를 바꾸지 않기 위함.
 function toggleContentStopwatch(cid,knownMk){_cswSw.toggle(cid,knownMk);}
 // 켜 둔 시청·독서 스톱워치의 막대가 이미 닫혀 있으면(취침시각 자동마감, 다른 기기에서 종료 등) 스톱워치 상태를 정리 — 취침시각 저장·앱 복귀·시작 시 호출.
-function reconcileStopwatchesWithBlocks(userInitiated){const a=_cswSw.reconcile(userInitiated),b=_swSw.reconcile(userInitiated);return a||b;}
+function reconcileStopwatchesWithBlocks(userInitiated){
+  const a=_cswSw.reconcile(userInitiated),b=_swSw.reconcile(userInitiated);
+  if(_cswSw.adopt()||_swSw.adopt())restoreStopwatchUI(); // 밖에서 시작한 감상 이어받기
+  return a||b;
+}
 function stopContentStopwatch(){_cswSw.stop();}
 // 새로고침·앱 재시작으로 메모리 상태가 초기화돼도 시청중 표시를 이어감(초단위 표시가 없어 setInterval 재개는 불필요)
 _cswSw.restoreFromStorage();
@@ -13248,6 +13285,7 @@ const _swSw=createInstantCommitStopwatch({
   checkReadingHabit:true,
   hasTicker:true,
   extraState:{title:null},
+  adoptInfo:function(cid){const b=getBooks().find(x=>x.cid===cid);return b?{title:b.title||''}:null;},
   onTick:function(st){
     // 실제 경과시간(시작시각 기준)으로 재계산 — 화면이 꺼져 setInterval이 멈췄다 재개되어도
     // 그 사이 흐른 시간이 누락되지 않고 정확히 보정됨
@@ -13296,6 +13334,7 @@ const _swSw=createInstantCommitStopwatch({
     _refreshEveningContentRow();
     renderCwatchMainCard();
     renderChQuotes();
+    if(info.deleted)return;
     if(info.userInitiated)openProgressModal(info.cid,info.seconds);
     else showToast('켜 둔 독서를 '+info.end+'에 종료 처리했어요');
   },
