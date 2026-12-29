@@ -5000,13 +5000,21 @@ async function _syncDownAll(dk,mk,wk,mon,now){
     ...(_memoMode==='scrap'?[syncRowsDown('scrap')]:[])
   ]);
 }
-// 화면을 보고 있는 동안 30초마다 번호만 확인 — 바뀐 게 있을 때만 받고, 기기에 저장된 내용이 실제로 달라졌을 때만 다시 그림.
-// 글을 쓰는 중이면 건너뛰고 다음 차례에. 처음 전부 받기 전이거나 날이 바뀐 뒤면 평소 동기화에 맡김
-let _peeking=false;
+// 화면을 보고 있는 동안 15초마다 번호만 확인 — 바뀐 게 있을 때만 받고, 기기에 저장된 내용이 실제로 달라졌을 때만 다시 그림.
+// 글을 쓰는 중(8초 안에 입력했거나, 이 창을 쓰면서 입력칸에 쓰다 만 글이 있음)이면 다음 차례에 — 빈 칸에 커서만 남은 건 쓰는 중이 아님. 처음 전부 받기 전이거나 날이 바뀐 뒤면 평소 동기화에 맡김
+let _peeking=false,_lastTypeAt=0;
+['input','keydown','compositionupdate'].forEach(t=>document.addEventListener(t,()=>{_lastTypeAt=Date.now();},true));
+function _isWriting(){
+  if(Date.now()-_lastTypeAt<8000)return true;
+  const ae=document.activeElement;
+  if(!ae||!document.hasFocus())return false;
+  if(ae.tagName==='SELECT')return true;
+  return (/^(INPUT|TEXTAREA)$/.test(ae.tagName)&&!/^(checkbox|radio|button|range)$/.test(ae.type)||ae.isContentEditable)&&!!(ae.value??ae.textContent??'').trim();
+}
 async function syncPeek(){
-  const st=_syncState(),ae=document.activeElement;
+  const st=_syncState();
   if(_peeking||_syncAllRun||!_initSyncDone||window._restoring||document.hidden||!navigator.onLine||!st||st.all!==dateKey(new Date()))return;
-  if(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable))return;
+  if(_isWriting())return;
   _peeking=true;
   try{
     const d=await _askChanges(st.ver);
@@ -5019,7 +5027,7 @@ async function syncPeek(){
     if(read()!==before||list.some(([t])=>t==='habits'||t==='recurring_items'))_afterSyncRender();
   }finally{_peeking=false;}
 }
-setInterval(syncPeek,30000);
+setInterval(syncPeek,15000);
 window.addEventListener('online',()=>syncAll());
 // 돌아왔을 때 받아오기 — 폰은 앱 복귀(visibilitychange), PC는 창을 클릭·전환(focus)할 때.
 // PC 창은 다른 기기를 쓰는 동안에도 '보이는 상태'라 visibilitychange가 안 걸려서 focus를 함께 씀.
