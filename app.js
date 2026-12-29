@@ -3272,10 +3272,10 @@ function genCid(){
 }
 // 되돌리기 버튼이 있는 토스트 공용 — 한 번에 하나만(새로 띄우면 앞의 되돌리기 기회는 끝남)
 let _undoActTimer=null,_undoActFn=null;
-function showUndoAction(msgHtml,onUndo,ms=5000){
+function showUndoAction(msgHtml,onUndo,ms=5000,label='되돌리기'){
   let t=document.getElementById('act-undo-toast');
   if(!t){t=document.createElement('div');t.id='act-undo-toast';t.className='undo-toast';document.body.appendChild(t);}
-  t.innerHTML=`${msgHtml} <span class="undo-btn" onclick="runUndoAction()">되돌리기</span>`;
+  t.innerHTML=`${msgHtml} <span class="undo-btn" onclick="runUndoAction()">${label}</span>`;
   _undoActFn=onUndo;t.classList.add('on');clearTimeout(_undoActTimer);
   _undoActTimer=setTimeout(()=>{t.classList.remove('on');_undoActFn=null;},ms);
 }
@@ -5002,6 +5002,13 @@ async function _syncDownAll(dk,mk,wk,mon,now){
 }
 // 화면을 보고 있는 동안 15초마다 번호만 확인 — 바뀐 게 있을 때만 받고, 기기에 저장된 내용이 실제로 달라졌을 때만 다시 그림.
 // 글을 쓰는 중(8초 안에 입력했거나, 이 창을 쓰면서 입력칸에 쓰다 만 글이 있음)이면 다음 차례에 — 빈 칸에 커서만 남은 건 쓰는 중이 아님. 처음 전부 받기 전이거나 날이 바뀐 뒤면 평소 동기화에 맡김
+// 받을 것 하나가 기기의 어느 자리에 저장되는지(작은 표들은 각자의 onDown이 화면을 맞춤)
+function _syncLsKey(t,k){return _SYNC_LS[t]?S.key(_SYNC_LS[t],k):t==='contents'?S.key('contents',k):t==='goal_notes'?k:t==='habit_checks'?S.key('hc',weekKey(parseDk(k))):t;}
+// 내용만 비교하기 위한 글자 — 칸 순서, 빈 값(null·''·false·빈 목록)과 고친 시각의 차이는 무시
+function _plainJson(v){
+  const c=x=>Array.isArray(x)?x.map(c):x&&typeof x==='object'?Object.keys(x).sort().reduce((o,k)=>{const y=x[k];if(k!=='updatedAt'&&y!=null&&y!==''&&y!==false&&y!==0&&!(Array.isArray(y)&&!y.length))o[k]=c(y);return o;},{}):x;
+  return JSON.stringify(c(v))||'';
+}
 let _peeking=false,_lastTypeAt=0;
 ['input','keydown','compositionupdate'].forEach(t=>document.addEventListener(t,()=>{_lastTypeAt=Date.now();},true));
 function _isWriting(){
@@ -5021,10 +5028,10 @@ async function syncPeek(){
     if(typeof d!=='object'||d.reset||_syncAllRun)return;
     if(!d.changes.length&&!st.todo.length)return;
     _absorbChanges(d);
-    const list=(_syncState()||{todo:[]}).todo,read=()=>list.map(([t,k])=>localStorage.getItem(_SYNC_LS[t]?S.key(_SYNC_LS[t],k):t==='contents'?S.key('contents',k):t==='goal_notes'?k:t==='habit_checks'?S.key('hc',weekKey(parseDk(k))):t)).join('\u0001');
+    const list=(_syncState()||{todo:[]}).todo,read=()=>list.map(([t,k])=>_plainJson(S.get(_syncLsKey(t,k)))).join('\u0001');
     const before=read();
     await _applySyncTodo();
-    if(read()!==before||list.some(([t])=>t==='habits'||t==='recurring_items'))_afterSyncRender();
+    if(read()!==before)_afterSyncRender(); // 내가 방금 고친 것이 서버를 돌아온 경우는 내용이 같으므로 다시 그리지 않음(펼쳐 둔 칸이 접히지 않게)
   }finally{_peeking=false;}
 }
 setInterval(syncPeek,15000);
@@ -5033,9 +5040,22 @@ window.addEventListener('online',()=>syncAll());
 // PC 창은 다른 기기를 쓰는 동안에도 '보이는 상태'라 visibilitychange가 안 걸려서 focus를 함께 씀.
 // 둘이 동시에 오거나 주기 타이머와 겹쳐도 15초 안에는 한 번만 돌림(syncAll 자체도 겹침 방지가 있음).
 let _lastReturnSync=0;
+// 새 버전 알림 — 앱을 며칠씩 켜 두거나, 맥이 저장해 둔 옛 화면을 그대로 띄우면 배포한 버전이 안 들어오는 일이 있었음(2026-12-29).
+// 켠 직후와 돌아올 때(30분에 한 번만) 서버의 첫 화면이 가리키는 app.js 버전을 보고, 다르면 토스트로 알려 줌. 저절로 새로 열지는 않음.
+let _verCheckAt=0;
+async function checkNewVersion(){
+  if(!navigator.onLine||APP_BUILD==='?'||Date.now()-_verCheckAt<1800000)return;
+  _verCheckAt=Date.now();
+  try{
+    const res=await _fetchWithTimeout('./',{cache:'no-cache'},15000);if(!res.ok)return;
+    const m=(await res.text()).match(/app\.js\?v=([^"&]+)/);
+    if(m&&m[1]!==APP_BUILD)showUndoAction('새 버전이 있어요',()=>location.reload(),20000,'새로 열기');
+  }catch(e){_verCheckAt=Date.now()-1500000;} // 못 읽었으면 5분 뒤에 다시
+}
 function syncOnReturn(){
   if(document.hidden)return;
   refreshHomeIfOpen(); // 돌아온 즉시 로컬 데이터 기준으로 시계·시간대부터 맞춤(오프라인이어도 동작)
+  checkNewVersion();
   if(!navigator.onLine||Date.now()-_lastReturnSync<15000)return;
   _lastReturnSync=Date.now();
   setTimeout(syncAll,300);
@@ -16328,6 +16348,7 @@ setTimeout(checkAndRecoverPushSubscription, 1500);
   // 1시간 리마인드 알림으로 콜드 스타트된 경우 — 스플래시가 완전히 사라진 뒤에만 메모 모달을 띄운다.
   syncBirthdayFromServer(); // 서버에 저장된 생일을 로컬 사본(스플래시용)과 맞춤
   _openFromNotificationUrl(); // 알림 탭으로 열린 경우(URL 파라미터)에만 팝업
+  setTimeout(checkNewVersion,4000);
 })();
 
 // ── 검색(메모·투두·스크랩) ──

@@ -685,3 +685,86 @@ revoke all on function public.quick_scrap(text,text,text,text) from public;
 grant execute on function public.quick_scrap(text,text,text,text) to anon, authenticated;
 notify pgrst, 'reload schema';
 
+-- 단축어 '할 일'의 대화 흐름(추가·체크·방금 체크 취소). quick_step과 같은 방식: 목록·순서·저장을 모두 여기서 정함.
+-- 응답: {type: list|text|done, title, items, state, message}
+-- state: 'list' 또는 'list|cid|조각번호|원래 시각' — 뒤쪽은 방금 체크한 항목(취소용). 조각번호 -1은 조각 없는 할 일.
+-- 완료 규칙은 본앱과 같음: 조각은 조각별 완료 시각, 마지막 조각까지 끝나면 전체 완료, "18:30 …"은 실제 체크 시각으로 교체, 알림 정리.
+create or replace function public.quick_todo(p_state text default '', p_input text default '')
+returns jsonb language plpgsql volatile security invoker set search_path = '' as $$
+declare
+  c_add constant text := '새 할 일 추가';
+  c_undo constant text := '방금 체크 취소';
+  v_tz text := coalesce((select nullif(timezone,'') from public.user_settings limit 1), 'Asia/Seoul');
+  v_now timestamp := now() at time zone v_tz;
+  v_dk text := to_char(v_now - interval '4 hours', 'YYYY-MM-DD');
+  v_ms bigint := floor(extract(epoch from now()) * 1000);
+  s text[] := string_to_array(coalesce(p_state,''), '|');
+  v_in text := btrim(coalesce(p_input,''), E' \t\r\n');
+  t record; h record; v_title text; v_undo text := ''; v_items jsonb; v_sp jsonb; v_st jsonb; v_done boolean; v_n int; v_idx int; v_orig text;
+begin
+  if coalesce(s[1],'') = 'add' then return public.quick_add('todo', p_input) || '{"type":"done"}'; end if;
+
+  if s[1] = 'list' and v_in <> '' then
+    if v_in = c_add then return jsonb_build_object('type','text','title','할 일을 적어 주세요','state','add'); end if;
+
+    if v_in = c_undo and coalesce(s[2],'') <> '' then
+      select * into t from public.todos where date_key = v_dk and client_id = s[2];
+      if found then
+        v_idx := s[3]::int; v_sp := coalesce(t.strike_parts,'[]'); v_st := coalesce(t.strike_times,'{}');
+        if v_idx >= 0 then
+          select coalesce(jsonb_agg(e),'[]') into v_sp from jsonb_array_elements(v_sp) e where e <> to_jsonb(v_idx);
+          v_st := v_st - v_idx::text;
+        end if;
+        update public.todos set done = false, completed_at = null, strike_parts = v_sp, strike_times = v_st,
+          text = case when coalesce(s[4],'') <> '' then regexp_replace(text, '^\d{1,2}:\d{2}', s[4]) else text end where id = t.id;
+        -- 아직 오지 않은 알림이면 다시 걸어 둠
+        if t.done and t.todo_alert_on and t.alert_time ~ '^\d{1,2}:\d{2}$' and (t.date_key || ' ' || t.alert_time)::timestamp > v_now then
+          insert into public.alerts(source_type, source_cid, alert_at, title, sent)
+            values ('todo', t.client_id, (t.date_key || ' ' || t.alert_time)::timestamp at time zone v_tz, case when coalesce(s[4],'') <> '' then regexp_replace(t.text, '^\d{1,2}:\d{2}', s[4]) else t.text end, false)
+            on conflict (source_type, source_cid) do update set alert_at = excluded.alert_at, title = excluded.title, sent = false;
+        end if;
+        v_title := '체크를 취소했어요';
+      end if;
+    else
+      -- 고른 글과 같은 첫 번째 남은 항목을 완료
+      select q.* into h from public.quick_todo_open(v_dk) q where q.label = v_in order by q.ord limit 1;
+      if found then
+        select * into t from public.todos where date_key = v_dk and client_id = h.cid;
+        v_sp := coalesce(t.strike_parts,'[]'); v_st := coalesce(t.strike_times,'{}'); v_done := true;
+        if h.idx >= 0 then
+          v_sp := v_sp || to_jsonb(h.idx); v_st := v_st || jsonb_build_object(h.idx::text, v_ms);
+          select count(*) into v_n from public.quick_todo_parts(t.text) p where not v_sp @> to_jsonb(p.idx);
+          v_done := v_n = 0;
+        end if;
+        if v_done then v_orig := (regexp_match(t.text, '^(\d{1,2}:\d{2})\s+\S'))[1]; end if;
+        update public.todos set strike_parts = v_sp, strike_times = v_st, done = v_done, completed_at = case when v_done then v_ms end,
+          text = case when v_orig is not null then regexp_replace(text, '^\d{1,2}:\d{2}', to_char(v_now,'HH24:MI')) else text end where id = t.id;
+        if v_done then delete from public.alerts where source_type in ('todo','todo_snooze') and source_cid = t.client_id; end if;
+        v_title := h.label || ' 완료'; v_undo := '|' || t.client_id || '|' || h.idx || '|' || coalesce(v_orig,'');
+      else v_title := '이미 끝났거나 바뀐 항목이에요'; end if;
+    end if;
+  end if;
+
+  select coalesce(jsonb_agg(q.label order by q.ord),'[]') into v_items from public.quick_todo_open(v_dk) q;
+  return jsonb_build_object('type','list','state','list' || v_undo,
+    'title', coalesce(v_title, case when jsonb_array_length(v_items) > 0 then '남은 할 일 ' || jsonb_array_length(v_items) else '남은 할 일이 없어요' end),
+    'items', jsonb_build_array(c_add) || case when v_undo <> '' then jsonb_build_array(c_undo) else '[]' end || v_items);
+end $$;
+-- "묶음 > 조각 / 조각"을 나눔(본앱 parseTodoTextParts). "->" 화살표는 묶음 표시가 아님
+create or replace function public.quick_todo_parts(p_text text) returns table(idx int, prefix text, part text) language sql immutable set search_path = '' as $$
+  with a as (select regexp_instr(p_text, '(?<!-)>') i),
+  b as (select case when i > 0 then btrim(left(p_text, i - 1)) else '' end pre, case when i > 0 then substr(p_text, i + 1) else p_text end rest from a)
+  select (row_number() over (order by u.n) - 1)::int, b.pre, btrim(u.x) from b, unnest(string_to_array(b.rest, '/')) with ordinality u(x, n) where btrim(u.x) <> '' $$;
+-- 그날 남은 할 일(조각이 여러 개면 조각별 한 줄). 순서는 본앱 목록과 같음: 시간대 → 고정 → 직접 정한 순서 → 앞머리 시각
+create or replace function public.quick_todo_open(p_dk text) returns table(ord bigint, cid text, idx int, label text) language sql stable set search_path = '' as $$
+  select row_number() over (order by case t.time_section when 'morning' then 0 when 'afternoon' then 1 when 'night' then 2 else 3 end, coalesce(t.pinned,false) desc,
+      t.sort_order nulls last, coalesce(lpad(substring(t.text from '^\d{1,2}:\d{2}'),5,'0'),'99'), t.created, p.idx),
+    t.client_id, case when c.n > 1 then p.idx else -1 end,
+    case when c.n > 1 then case when p.prefix <> '' then p.prefix || ' > ' else '' end || p.part else btrim(t.text) end
+  from public.todos t cross join lateral (select count(*) n from public.quick_todo_parts(t.text)) c
+    cross join lateral (select * from public.quick_todo_parts(t.text) q where c.n > 1 or q.idx = 0) p
+  where t.date_key = p_dk and not coalesce(t.is_event,false) and not coalesce(t.done,false) and t.client_id is not null
+    and (c.n = 1 or not coalesce(t.strike_parts,'[]') @> to_jsonb(p.idx)) $$;
+revoke all on function public.quick_todo(text,text), public.quick_todo_parts(text), public.quick_todo_open(text) from public;
+grant execute on function public.quick_todo(text,text), public.quick_todo_parts(text), public.quick_todo_open(text) to anon, authenticated;
+notify pgrst, 'reload schema';
