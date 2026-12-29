@@ -5201,7 +5201,8 @@ function initTextScaleUI(){
 // ██ 공용 유틸 (3/3 — 나머지는 리듬집계유틸, CONSTANTS~SUPABASE SYNC 부근) — SPLASH/DATE NAV/TABS/모달헬퍼 ██
 // ══════════════════════════════════════════════════════════
 // ── SPLASH
-// 고정 2.2초가 아니라 "최소 2.2초는 유지 + initSync(30일치 동기화) 완료" 중 늦게 끝나는 시점에 해제.
+// 최소 시간과 첫 동기화 중 늦게 끝나는 시점에 해제. 최소 시간은 앱을 연 순간부터 1.7초 — 로고·글자·점이 다 나타나는 데 걸리는 만큼
+// (예전엔 코드를 다 읽은 뒤부터 2.2초를 더 기다려 실제로는 3초 가까이였음. 바뀐 것만 받게 되면서 줄임, 2026-12-29). 생일에는 색종이를 보도록 예전 길이 그대로.
 // 예전엔 화면은 열렸는데 뒤에서 아직 동기화 중이라 클릭이 씹히는 구간이 있었음 — 스플래시가 그 구간을
 // 그대로 덮어써서, 스플래시가 사라진 순간부터는 확실히 조작 가능하게 함.
 let _initSyncDone=false;
@@ -5216,8 +5217,7 @@ function hideSplash(){
   setTimeout(()=>{ s.style.display='none'; },700);
 }
 
-const _SPLASH_MIN_MS=2200;
-const _splashMinTimer=new Promise(res=>setTimeout(res,_SPLASH_MIN_MS));
+const _splashMinTimer=new Promise(res=>setTimeout(res,document.getElementById('splash')?.classList.contains('bday')?2200:Math.max(200,1700-performance.now())));
 
 // ── DATE NAV
 // 특정 탭이 현재 열려있을 때만 해당 로드 함수를 다시 호출 — 데이터/날짜가 바뀐 뒤 열린 탭만 갱신할 때 공용으로 사용
@@ -16157,7 +16157,7 @@ restoreMemoPhotoQueue(); // 지난번 앱이 닫혀 못 올린 사진 이어서 
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{
     navigator.serviceWorker.register('./sw.js').then(reg=>{
-      reg.update();
+      reg.update().catch(()=>{}); // 오프라인이면 실패하는 게 정상
     }).catch(()=>{});
   });
 }
@@ -16311,16 +16311,19 @@ function _logInitSyncMs(ms){
   perfRec('initSync',performance.now()-ms,ms);
   try{const log=(S.get('init_sync_ms')||[]).slice(-9);log.push({at:Date.now(),ms:Math.round(ms)});S.set('init_sync_ms',log);}catch(e){}
 }
-setTimeout(initSync, 500);
+// 오늘 이미 전부 받아 둔 기기면 바뀐 것만 확인하므로, 신호가 약해도 시작 화면을 오래 붙잡지 않음(아래 deadline)
+const _quickStart=(s=>!!s&&s.full===dateKey(new Date())&&s.build===APP_BUILD)(_syncState());
+setTimeout(initSync, 50);
 setTimeout(checkAndRecoverPushSubscription, 1500);
 // initSync(오프라인이면 즉시 반환) 완료와 최소 스플래시 시간 중 늦게 끝나는 쪽에 맞춰 해제.
-// initSync 시작(500ms 지연)까지 감안해 넉넉히 폴링하되, 혹시 실패해도 최소시간 이후엔 반드시 내려가도록 방어.
+// 혹시 실패해도 정해 둔 시간 뒤엔 반드시 내려가도록 방어.
 (async function waitAndHideSplash(){
   await _splashMinTimer;
-  const deadline=Date.now()+8000; // 동기화가 비정상적으로 오래 걸려도 최대 8초 뒤엔 강제로 화면을 보여줌
+  const deadline=Date.now()+(_quickStart?1500:8000); // 동기화가 비정상적으로 오래 걸려도 이 시간 뒤엔 화면을 보여줌(동기화는 뒤에서 계속)
   while(!_initSyncDone&&Date.now()<deadline){
-    await new Promise(res=>setTimeout(res,100));
+    await new Promise(res=>setTimeout(res,50));
   }
+  perfRec('boot:시작 화면 끝',0,performance.now());
   hideSplash();
   // 1시간 리마인드 알림으로 콜드 스타트된 경우 — 스플래시가 완전히 사라진 뒤에만 메모 모달을 띄운다.
   syncBirthdayFromServer(); // 서버에 저장된 생일을 로컬 사본(스플래시용)과 맞춤

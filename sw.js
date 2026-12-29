@@ -1,9 +1,6 @@
 // iikoto Service Worker
 const CACHE = 'iikoto-v2.45';
-const ASSETS = [
-  './',
-  './index.html'
-];
+const ASSETS = ['./'];
 
 self.addEventListener('install', e => {
   e.waitUntil(
@@ -26,29 +23,69 @@ self.addEventListener('fetch', e => {
   if(e.request.method !== 'GET') return;
   if(e.request.url.includes('workers.dev')) return;
 
-  // 네트워크 우선 — 성공한 응답만 캐시에 갱신하고, 실패하면 같은 요청의 캐시로 대신함.
-  // 앱 셸('./') 대체는 페이지 이동 요청에만 적용(감사 P1-10 — 예전엔 app.js 요청에도 HTML을 돌려줘 스플래시에서 멈출 수 있었음).
-  // app.js는 ?v= 버전이 달라도 캐시에 있는 것을 대신 씀(이이타비 sw와 같은 방식).
-  const reqUrl = new URL(e.request.url);
-  const isAppJs = reqUrl.pathname.endsWith('/app.js') || reqUrl.pathname.endsWith('/workout.js'); // 운동 탭 파일도 ?v= 무시하고 캐시로 대신
+  const url = new URL(e.request.url), root = new URL('./', self.location).pathname;
+  const own = url.origin === self.location.origin;
+  // 1) 앱 첫 화면(index.html) — 늘 최신을 확인하되, 2.5초 안에 답이 없으면(약한 신호) 저장해 둔 화면으로 먼저 열고 받은 건 다음에 씀.
+  //    알림으로 열려 주소 뒤에 ?가 붙어도 저장은 './' 한 자리에. cache:'no-cache'라 배포 직후에도 브라우저의 10분 사본 대신 새 것을 확인함.
+  if (e.request.mode === 'navigate' && own && (url.pathname === root || url.pathname === root + 'index.html')) {
+    const net = fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }).then(async res => {
+      if (res.ok) await (await caches.open(CACHE)).put('./', res.clone());
+      return res;
+    });
+    e.waitUntil(net.catch(() => {}));
+    e.respondWith((async () => {
+      const saved = await caches.match('./');
+      if (!saved) return net.catch(() => Response.error());
+      const slow = new Promise(ok => setTimeout(() => ok(null), 2500));
+      return (await Promise.race([net.catch(() => null), slow])) || saved;
+    })());
+    return;
+  }
+  // 2) 앱 코드(app.js?v=…, workout.js?v=…) — 버전이 같으면 기기에 있는 걸 바로 씀. 버전을 올리면 주소가 달라져 새로 받음.
+  //    혹시 같은 버전인데 내용이 다르면(배포 순간의 엇갈림) 뒤에서 확인해 다음 실행 때 바로잡음.
+  if (own && url.search && (url.pathname === root + 'app.js' || url.pathname === root + 'workout.js')) {
+    const save = async res => {
+      if (!res.ok) return;
+      const c = await caches.open(CACHE);
+      await c.put(e.request, res);
+      await Promise.all((await c.keys()).filter(k => k.url !== e.request.url && new URL(k.url).pathname === url.pathname).map(k => c.delete(k)));
+    };
+    e.respondWith(caches.match(e.request).then(hit => {
+      if (hit) {
+        e.waitUntil(new Promise(ok => setTimeout(ok, 4000)).then(() => fetch(url.href, { cache: 'no-cache' })).then(save).catch(() => {}));
+        return hit;
+      }
+      return fetch(e.request).then(res => { e.waitUntil(save(res.clone()).catch(() => {})); return res; })
+        .catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || Response.error()));
+    }));
+    return;
+  }
+  // 3) 바뀌지 않는 글꼴·아이콘 — 한 번 받으면 계속 그걸 씀(오프라인에서도 아이콘이 보이게)
+  if ((url.hostname === 'cdn.jsdelivr.net' && url.pathname.includes('@tabler/icons-webfont@')) || url.hostname === 'fonts.gstatic.com' || (own && /\/fonts\/[^/]+\.woff2$/.test(url.pathname))) {
+    e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
+      if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {})); }
+      return res;
+    })));
+    return;
+  }
+  // 4) 나머지(아카이브앱 등) — 네트워크 우선, 실패하면 같은 요청의 캐시로 대신함(감사 P1-10)
   e.respondWith(
     fetch(e.request)
       .then(res => {
         if (res && res.ok) {
           const clone = res.clone();
-          // app.js?v=... 처럼 쿼리만 다른 옛 버전이 캐시에 계속 쌓이지 않도록, 같은 경로의 이전 항목을 지우고 새로 넣는다.
+          // 쿼리만 다른 옛 버전이 캐시에 계속 쌓이지 않도록, 같은 경로의 이전 항목을 지우고 새로 넣는다.
           caches.open(CACHE).then(async c => {
-            const path = new URL(e.request.url).pathname;
             const keys = await c.keys();
             await Promise.all(keys
-              .filter(k => k.url !== e.request.url && new URL(k.url).pathname === path)
+              .filter(k => k.url !== e.request.url && new URL(k.url).pathname === url.pathname && new URL(k.url).origin === url.origin)
               .map(k => c.delete(k)));
             await c.put(e.request, clone);
           }).catch(() => {});
         }
         return res;
       })
-      .catch(() => caches.match(e.request, { ignoreSearch: isAppJs }).then(hit => {
+      .catch(() => caches.match(e.request).then(hit => {
         if (hit) return hit;
         if (e.request.mode === 'navigate') return caches.match('./').then(shell => shell || Response.error());
         return Response.error();
