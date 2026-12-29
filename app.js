@@ -178,7 +178,8 @@ function autoCloseUnfinishedRhythmBlocks(todayDk,sleepTime){
 // row→local 매핑 공용화(memoRowToLocal 등과 동일 패턴) — syncRhythmBlocksDown/DownMany 양쪽에서 재사용, 중복 정의 제거
 function rhythmBlockRowToLocal(r){return {cat:r.cat,start:r.start_time,end:r.end_time,text:r.text||'',created:r.created,cid:r.client_id||genCid(),autoClosed:!!r.auto_closed,contentCid:r.content_cid||null};}
 function _rblockRow(dk,b){return {date_key:dk,cat:b.cat,start_time:b.start,end_time:b.end,text:b.text||'',created:b.created||Date.now(),client_id:b.cid,auto_closed:!!b.autoClosed,content_cid:b.contentCid||null};}
-async function syncRhythmBlocksUp(dk){
+async function syncRhythmBlocksUp(dk){return _coalesceUp('rblocks|'+dk,()=>_syncRhythmBlocksUpInner(dk));}
+async function _syncRhythmBlocksUpInner(dk){
   const blocks=getRhythmBlocks(dk);
   if(ensureItemCids(blocks))S.set(S.key('rblocks',dk),blocks);
   const delCids=getDelPendingCids('rblocks',dk);
@@ -188,28 +189,37 @@ async function syncRhythmBlocksUp(dk){
   if(ok)delCids.forEach(cid=>removeDelPending('rblocks',dk,cid));
   return ok;
 }
-async function syncRhythmBlocksDown(dk){
-  const rows=await supaFetch('rhythm_blocks?date_key=eq.'+dk+'&order=created');
-  if(!rows)return; // 연결 실패 — 로컬 유지
-  if(S.get(S.key('rblocks_pending',dk)))return; // 업로드 대기중인 로컬 수정 있으면 덮어쓰지 않음
-  S.set(S.key('rblocks',dk),rows.map(rhythmBlockRowToLocal));markSyncedFromServer('rblocks',dk);
-  reconcileAfterRhythmSync();
-}
+// 하루치 내려받기는 여러 날짜용(…DownMany)을 그대로 씀 — 두 벌로 두면 규칙이 어긋나기 쉬움
+async function syncRhythmBlocksDown(dk){return syncRhythmBlocksDownMany([dk]);}
 // ── initSync 전용 범위 다운로드 — 날짜별로 따로 fetch하면 N일치면 N번 왕복이 그대로 쌓여
 // (특히 LTE/콜드스타트에서) 로딩이 길어짐. date_key=in.(...) 한 번으로 묶어 왕복을 1회로 줄임.
 // 매핑 로직은 각 syncXDown의 기존 rowToLocal/변환 그대로 재사용 — 중복 재구현 안 함.
 // pending 있는 날짜는 덮어쓰지 않는 것도 syncXDown과 동일하게 유지.
-async function _syncManyDown(table,dks,pendingKey,mapFn,setFn,orderCol='created'){
-  if(!dks.length)return;
+// 돌려주는 값: 서버 내용을 제대로 반영한 날짜들(Set). 연결 실패면 빈 Set. 올릴 것이 남았거나 받는 사이 이 기기에서 고친 날짜는
+// 빠지므로, 부른 쪽(_applySyncTodo)이 그 날짜를 '아직 안 받음'으로 남겨 두고 다음에 다시 받음 — 누락 방지의 핵심.
+async function _syncManyDown(table,dks,lsKey,pendingKey,mapFn,setFn,orderCol='created'){
+  const done=new Set();
+  if(!dks.length)return done;
+  const raw=dk=>localStorage.getItem(S.key(lsKey,dk)),before={};
+  dks.forEach(dk=>{before[dk]=raw(dk);});
   const rows=await supaFetch(`${table}?date_key=in.(${dks.join(',')})&order=${orderCol}`);
-  if(!rows)return; // 연결 실패 — 로컬 유지
+  if(!rows)return done; // 연결 실패 — 로컬 유지
   const byDk={};
   dks.forEach(dk=>{byDk[dk]=[];});
   rows.forEach(r=>{if(byDk[r.date_key])byDk[r.date_key].push(r);});
   dks.forEach(dk=>{
     if(pendingKey&&S.get(S.key(pendingKey,dk)))return; // 업로드 대기중인 로컬 수정 있으면 덮어쓰지 않음
-    setFn(dk,byDk[dk].map(mapFn));
+    if(raw(dk)!==before[dk])return; // 받는 사이에 이 기기에서 고침 — 받은 값은 이미 옛것이라 버림
+    if(setFn(dk,byDk[dk].map(mapFn))!==false)done.add(dk);
   });
+  return done;
+}
+// 서버에서 받은 목록이 기기 것과 내용이 같은지(순서·표기 차이는 무시) — 같으면 다시 저장하거나 화면을 다시 그리지 않음
+function _sameAsLocal(type,dk,list){
+  const cur=S.get(S.key(type,dk)),toRow=_UPSNAP_SPEC[type][2];
+  if(!Array.isArray(cur)||cur.length!==list.length||cur.some(x=>!x.cid||x.photoLocalUrl||x.photoStatus))return false;
+  const h=l=>l.map(x=>_rowHash(toRow(dk,x))).sort().join();
+  return h(cur)===h(list);
 }
 // todos 서버 행 → 로컬 객체 매핑을 한 곳에 모은 공용 함수 — 다운로드 경로 3곳(syncTodosDown/syncTodosDownMany/syncMonthRange)이 모두 이걸 쓴다.
 // todos 필드가 늘어나면 이 함수 하나만 고치면 되고, 한 경로만 놓쳐 필드가 누락된 채 로컬을 덮어쓰는 사고를 막는다.
@@ -242,29 +252,40 @@ function syncCalCacheFromTodos(dk){
   S.set(S.key('cal_todos_cache',dk),getTodos(dk));
 }
 async function syncTodosDownMany(dks){
-  let hasMultidayChange=false;
-  await _syncManyDown('todos',dks,'todos_pending',
+  let hasMultidayChange=false,changed=false;
+  const done=await _syncManyDown('todos',dks,'todos','todos_pending',
     todoRowToLocal,
     (dk,mapped)=>{
       const deduped=dedupeRecurTodos(mapped);
-      S.set(S.key('todos',dk),deduped);markSyncedFromServer('todos',dk);
-      if(deduped.some(t=>t.isEvent&&t.eventEndDate))hasMultidayChange=true;
+      if(!_sameAsLocal('todos',dk,deduped)){
+        const multi=l=>(l||[]).some(t=>t.isEvent&&t.eventEndDate);
+        if(multi(S.get(S.key('todos',dk)))||multi(deduped))hasMultidayChange=true; // 지워진 연속일정도 포함
+        S.set(S.key('todos',dk),deduped);changed=true;
+      }
+      markSyncedFromServer('todos',dk);
+      if(S.get(S.key('cal_todos_cache',dk)))syncCalCacheFromTodos(dk); // 월간 달력이 따로 들고 있는 사본도 함께
     });
   // 여러 날짜(최대 30여일)를 한 번에 받아오는 경로 — 다른 기기의 연속일정/오프 변경이 섞여 있을 수 있으므로
   // 루프 전체가 끝난 뒤 한 번만 캐시 무효화(다운로드 도중 여러 번 지우는 것보다 효율적, syncTodosDown과 동일 원칙).
   if(hasMultidayChange)_invalidateVacationCache();
-  renderTodos();
+  if(changed)renderTodos();
+  return done;
 }
 async function syncMemosDownMany(dks){
-  await _syncManyDown('memos',dks,'memos_pending',memoRowToLocal,(dk,mapped)=>{S.set(S.key('memos',dk),mapped);markSyncedFromServer('memos',dk);});
-  renderMemos();
+  let changed=false;
+  const done=await _syncManyDown('memos',dks,'memos','memos_pending',memoRowToLocal,(dk,mapped)=>{
+    if(!_sameAsLocal('memos',dk,mapped)){S.set(S.key('memos',dk),mapped);changed=true;}
+    markSyncedFromServer('memos',dk);
+  });
+  if(changed)renderMemos();
+  return done;
 }
 async function syncSleepDownMany(dks){
-  await _syncManyDown('sleep',dks,'sleep_pending',sleepRowToLocal,(dk,mapped)=>{if(mapped.length)S.set(S.key('sleep',dk),mapped[0]);});
+  return _syncManyDown('sleep',dks,'sleep','sleep_pending',sleepRowToLocal,(dk,mapped)=>{if(mapped.length)S.set(S.key('sleep',dk),mapped[0]);},'date_key'); // sleep 표에는 created 칸이 없음 — 예전엔 created로 정렬을 요청해 여러 날짜 받기가 늘 거절됐음(2026-12-29)
 }
 async function syncMealsDownMany(dks){
-  await _syncManyDown('meal_entries',dks,null,r=>r,(dk,rows)=>{
-    if((S.get(S.key('meals_fields_pending',dk))||[]).length)return; // 업로드 대기중인 필드 있으면 덮어쓰지 않음
+  return _syncManyDown('meal_entries',dks,'meals',null,r=>r,(dk,rows)=>{
+    if((S.get(S.key('meals_fields_pending',dk))||[]).length)return false; // 업로드 대기중인 필드 있으면 덮어쓰지 않음
     if(rows.length)S.set(S.key('meals',dk),mealRowsToLocal(rows));
   },'created_at');
 }
@@ -292,9 +313,10 @@ async function ensureDaysCached(kind,fromDk,toDk){
   return missing.length;
 }
 async function syncRhythmBlocksDownMany(dks){
-  await _syncManyDown('rhythm_blocks',dks,'rblocks_pending',rhythmBlockRowToLocal,
-    (dk,mapped)=>{S.set(S.key('rblocks',dk),mapped);markSyncedFromServer('rblocks',dk);});
+  const done=await _syncManyDown('rhythm_blocks',dks,'rblocks','rblocks_pending',rhythmBlockRowToLocal,
+    (dk,mapped)=>{if(!_sameAsLocal('rblocks',dk,mapped))S.set(S.key('rblocks',dk),mapped);markSyncedFromServer('rblocks',dk);});
   reconcileAfterRhythmSync();
+  return done;
 }
 // 다른 기기에서 막대가 종료·수정돼 내려왔을 때, 이 기기에서 돌던 시청·독서 스톱워치 상태를 막대(진실의 원천)에 맞춤.
 function reconcileAfterRhythmSync(){
@@ -2987,15 +3009,16 @@ async function syncHabitGoalsUp(){
   return await supaUpsert('goal_notes','note_key',[{note_key:'habit_goals',lines:goals}]);
 }
 async function syncHabitGoalsDown(){
-  if(isGPending('habit_goals')){await gpendUpAndClear('habit_goals');return;}
+  if(isGPending('habit_goals'))return gpendUpAndClear('habit_goals');
   const rows=await supaFetch('goal_notes?note_key=eq.habit_goals');
-  if(!rows||isGPending('habit_goals'))return;
+  if(!rows||isGPending('habit_goals'))return false;
   if(!rows.length){
     const local=getHabitGoals();
     if(Object.keys(local).length)await syncHabitGoalsUp();
-    return;
+    return true;
   }
   S.set('habit_goals',rows[0].lines||{});
+  return true;
 }
 // 리듬 카테고리 → 습관 id 자동체크 매핑. 여기 추가되는 카테고리는 그 리듬블록이 생성되는 순간
 // 자동으로 해당 습관이 체크됨(이미 켜져 있으면 그대로 둠 — 수동으로 끈 걸 되살리지 않기 위함, checkHabitDirect 참고).
@@ -3069,16 +3092,8 @@ function perfRec(what,t0,ms){
 function perfWrap(what,fn){
   return function(){const t0=performance.now();try{return fn.apply(this,arguments);}finally{perfRec(typeof what==='function'?what.apply(null,arguments):what,t0,performance.now()-t0);}};
 }
-// 멈춤 감지(2026-12-26) — 켠 직후 동기화 다음 화면이 4~8초 늦게 그려진 적이 있어서, 0.25초마다 시계를 보고
-// 1초 넘게 응답이 없었으면(앱을 내린 동안은 빼고) 그 직전에 무슨 단계였는지와 함께 남김.
-let _perfHidAt=0,_perfPhase='시작',_perfBeat=performance.now();
-function perfPhase(p){_perfPhase=p;}
-document.addEventListener('visibilitychange',()=>{_perfHidAt=performance.now();_perfBeat=performance.now();});
-setInterval(()=>{
-  const n=performance.now(),gap=n-_perfBeat;_perfBeat=n;
-  if(document.visibilityState!=='visible'||n-_perfHidAt<gap)return;
-  if(gap>1000)perfRec('freeze:'+_perfPhase,n-gap,gap);
-},250);
+let _perfHidAt=0;
+document.addEventListener('visibilitychange',()=>{_perfHidAt=performance.now();});
 let _perfFlushing=false;
 async function perfFlush(){
   if(_perfFlushing||!navigator.onLine)return;
@@ -3489,15 +3504,16 @@ function _fetchWithTimeout(url,opts,ms){
   const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);
   return fetch(url,{...opts,signal:c.signal}).finally(()=>clearTimeout(t));
 }
+let _supaFails=0; // 읽기에 실패한 횟수 — '전부 받기'가 하나도 빠짐없이 끝났는지 볼 때 씀
 async function supaFetch(path,method='GET',body=null){
   try{
     const opts={method,headers:supaHeaders({'Content-Type':'application/json'})};
     if(body)opts.body=JSON.stringify(body);
     const res=await _fetchWithTimeout(SUPA_URL+'/rest/v1/'+path,opts,method==='GET'?15000:20000);
-    if(!res.ok){console.warn('supa err:',path,await res.text());return null;}
+    if(!res.ok){if(method==='GET')_supaFails++;console.warn('supa err:',path,await res.text());return null;}
     if(method==='DELETE'||res.status===204)return true;
     return await res.json();
-  }catch(e){return null;}
+  }catch(e){if(method==='GET')_supaFails++;return null;}
 }
 
 async function supaUpsert(path,onConflict,body){
@@ -3768,7 +3784,10 @@ async function syncListUpSafe(table,filterQ,uniqueCols,localItems,toRow,delCids)
   }else{
     try{localStorage.removeItem(_upSnapKey(table,filterQ));}catch(e){}
   }
-  if(delCids&&delCids.length){
+  // 지웠다가 '되돌리기'로 다시 살린 항목은 지우지 않음
+  const alive=new Set(localItems.map(x=>x.cid));
+  delCids=(delCids||[]).filter(c=>!alive.has(c));
+  if(delCids.length){
     const inList=delCids.map(c=>encodeURIComponent(c)).join(',');
     const q=filterQ?`&${filterQ}`:'';
     const res=await supaFetch(`${table}?client_id=in.(${inList})${q}`,'DELETE');
@@ -3810,7 +3829,7 @@ function saveRecurringItems(v){S.set('recurring_items',v);markGPending('recurrin
 function getRecurSkips(dk){return S.get(S.key('recur_skip',dk))||[];}
 function addRecurSkip(ruleCid,dk){
   const skips=getRecurSkips(dk);
-  if(!skips.includes(ruleCid)){skips.push(ruleCid);S.set(S.key('recur_skip',dk),skips);autoSync('recurSkip',dk);}
+  if(!skips.includes(ruleCid)){skips.push(ruleCid);S.set(S.key('recur_skip',dk),skips);S.set(S.key('recurskip_pending',dk),true);autoSync('recurSkip',dk);}
 }
 // 반복 규칙별 실체화 허용 범위(다른 곳에서도 참조 — 예: recurSheetDeleteAll이 로컬 삭제 범위를 정할 때).
 const RECUR_TODO_PREVIEW_DAYS=7;
@@ -4191,11 +4210,12 @@ async function syncQuoteUp(cid){
 }
 async function syncQuotesDownAll(){
   const rows=await supaFetch('reading_quotes?order=created');
-  if(!rows)return;
+  if(!rows)return false;
+  const dels=new Set(S.get('quote_delpending_list')||[]); // 지웠는데 아직 서버에 남은 문장이 되살아나지 않게
   const local=getQuotes();
   const localByCid={};
   local.forEach(q=>{localByCid[q.cid]=q;});
-  const merged=rows.map(r=>{
+  const merged=rows.filter(r=>!dels.has(r.cid)).map(r=>{
     if(S.get('quote_pending_'+r.cid)&&localByCid[r.cid])return localByCid[r.cid]; // 업로드 대기중이면 로컬 우선
     return {cid:r.cid,bookCid:r.book_cid,text:r.text,created:r.created,comment:r.comment||'',fav:!!r.fav};
   });
@@ -4205,6 +4225,14 @@ async function syncQuotesDownAll(){
   });
   saveQuotesLocal(merged);
   renderChQuotes();
+  return true;
+}
+// 못 지운 문장 다시 지우기 — 예전엔 앱을 켤 때만 다시 시도했음
+async function flushQuoteDels(){
+  for(const cid of S.get('quote_delpending_list')||[]){
+    const res=await supaFetch(`reading_quotes?cid=eq.${cid}`,'DELETE');
+    if(res!==null)S.set('quote_delpending_list',(S.get('quote_delpending_list')||[]).filter(c=>c!==cid));
+  }
 }
 // book shape를 다시 contents 필드로 되돌려 저장. cid로 항목을 찾아 반영하고, 없으면(완전 신규 책) 새 contents 항목 생성.
 function upsertBookLocal(book){
@@ -4375,19 +4403,7 @@ function saveGoal(key,lines){S.set(key,lines);markGPending(key);autoSync('goal',
 
 // ── SUPABASE SYNC
 function _todoRow(dk,t){return {date_key:dk,text:t.text,done:t.done,created:t.created,time_section:t.timeSection||'none',client_id:t.cid,strike_parts:t.strikeParts||[],strike_times:t.strikeTimes||{},completed_at:(t.completedAt!=null?t.completedAt:null),sort_order:(typeof t.sortOrder==='number'?t.sortOrder:null),is_event:!!t.isEvent,event_cat:t.eventCat||null,event_time:t.eventTime||null,event_end_date:t.eventEndDate||null,cat:t.cat||'todo',pinned:!!t.pinned,recur_rule_cid:t.recurRuleCid||null,alert_time:t.alertTime||null,event_alert_on:!!t.eventAlertOn,todo_alert_on:!!t.todoAlertOn,is_vacation:!!t.isVacation};}
-async function syncTodosDown(dk){
-  const rows=await supaFetch('todos?date_key=eq.'+dk+'&order=created');
-  if(!rows)return; // 연결 실패(null) — 로컬 유지. 빈 배열은 "서버에 진짜 0개"라는 뜻이라 그대로 반영.
-  if(S.get(S.key('todos_pending',dk)))return; // 업로드 대기중인 로컬 수정(미루기 등) 있으면 덮어쓰지 않음
-  const mapped=rows.map(todoRowToLocal);
-  const deduped=dedupeRecurTodos(mapped);
-  S.set(S.key('todos',dk),deduped);markSyncedFromServer('todos',dk);
-  // 다른 기기에서 온 변경사항 중 연속일정(오프 여부 포함)이 있으면 isVacationDate 캐시도 함께 무효화 —
-  // 로컬 직접 저장/삭제 때만 무효화하던 기존 처리가 sync down 경로를 놓쳐, 다른 기기에서 바꾼 오프 상태가
-  // 이 기기에서 캐시된 옛 판정으로 계속 보이는 문제가 있었음.
-  if(deduped.some(t=>t.isEvent&&t.eventEndDate))_invalidateVacationCache();
-  renderTodos();
-}
+async function syncTodosDown(dk){return syncTodosDownMany([dk]);}
 // 같은 dk에 대한 업로드가 동시에(재진입) 실행되는 것을 막는 락 — saveTodos의 즉시 업로드(autoSync)와
 // 탭 전환/주기 동기화(syncAll)가 같은 dk를 거의 동시에 올리면, 두 개의 upsert 요청이 겹쳐 서버가
 // "ON CONFLICT DO UPDATE cannot affect row a second time"로 거부하는 경합이 있었음.
@@ -4397,26 +4413,28 @@ async function syncTodosDown(dk){
 // 락에 걸리면, 그 삭제가 반영 안 된 이전 업로드 결과를 "성공"으로 착각해 todos_pending을 꺼버림 —
 // 실제 재발 사건으로 확정). 요청 병합(coalescing) 방식으로 교체: 락에 걸린 동안 들어온
 // 요청은 진행 중인 작업이 끝난 뒤 반드시 한 번 더(그 시점의 최신 로컬 상태로) 실행되도록 큐잉한다.
-const _syncingTodosUpDk=new Map(); // dk → 현재 실행 중인 Promise
-const _pendingTodosUpDk=new Map(); // dk → 완료 후 한 번 더 실행 예약된 Promise(대기자들이 공유)
-async function syncTodosUp(dk){
-  if(_syncingTodosUpDk.has(dk)){
-    // 이미 실행 중 — 새로 시작하지 않되, 그 결과를 재사용하지도 않는다. 진행 중인 작업이 끝나면
-    // 반드시 한 번 더(최신 로컬 상태로) 돌리도록 예약하고, 그 재실행 결과를 기다린다.
-    if(!_pendingTodosUpDk.has(dk)){
-      const rerun=_syncingTodosUpDk.get(dk).then(()=>syncTodosUp(dk)).finally(()=>{_pendingTodosUpDk.delete(dk);});
-      _pendingTodosUpDk.set(dk,rerun);
-    }
-    return _pendingTodosUpDk.get(dk);
+// 할일·메모·리듬이 함께 씀(예전엔 할일에만 있어서, 메모·리듬은 거의 동시에 두 번 올릴 때 옛 내용이 나중에 도착할 수 있었음)
+const _upRunning=new Map(),_upQueued=new Map(); // '종류|날짜' → 실행 중 / 끝난 뒤 한 번 더 예약된 Promise
+async function _coalesceUp(id,fn){
+  if(_upRunning.has(id)){
+    // 이미 실행 중 — 그 결과를 재사용하지 않고, 끝나면 최신 로컬 상태로 반드시 한 번 더 돌린 결과를 기다림
+    if(!_upQueued.has(id))_upQueued.set(id,_upRunning.get(id).catch(()=>{}).then(()=>{_upQueued.delete(id);return _coalesceUp(id,fn);}));
+    return _upQueued.get(id);
   }
-  const p=_syncTodosUpInner(dk);
-  _syncingTodosUpDk.set(dk,p);
-  try{
-    return await p;
-  }finally{
-    _syncingTodosUpDk.delete(dk);
-  }
+  const p=fn();
+  _upRunning.set(id,p);
+  try{return await p;}finally{_upRunning.delete(id);}
 }
+// 올리고 나서 '대기' 표시를 끄는 곳은 여기 하나 — 성공했고, 올리는 사이에 그 묶음을 다시 고치지 않았고, 지울 것도 안 남았을 때만 끔.
+// 예전엔 성공하면 무조건 꺼서, 올리는 중에 또 고친 내용이 '다 올렸음'으로 표시되고 다음 내려받기 때 덮일 수 있었음(2026-12-29).
+const _UP_FN={todos:dk=>syncTodosUp(dk),memos:dk=>syncMemosUp(dk),rblocks:dk=>syncRhythmBlocksUp(dk),contents:mk=>syncContentsUp(mk)};
+async function upAndClear(type,key){
+  const raw=()=>localStorage.getItem(S.key(type,key)),sent=raw();
+  const ok=await _UP_FN[type](key);
+  if(ok&&raw()===sent&&!getDelPendingCids(type,key).length)S.set(S.key(type+'_pending',key),false);
+  return !!ok;
+}
+async function syncTodosUp(dk){return _coalesceUp('todos|'+dk,()=>_syncTodosUpInner(dk));}
 async function _syncTodosUpInner(dk){
   const todos=getTodos(dk);
   if(ensureItemCids(todos))S.set(S.key('todos',dk),todos);
@@ -4439,14 +4457,9 @@ async function _syncTodosUpInner(dk){
   return ok;
 }
 function _memoRow(dk,m){return {date_key:dk,memo_time:m.time,text:m.text,created:m.created,client_id:m.cid,photo_url:m.photoUrl||null};}
-async function syncMemosDown(dk){
-  const rows=await supaFetch('memos?date_key=eq.'+dk+'&order=created');
-  if(!rows)return; // 연결 실패(null) — 로컬 유지. 빈 배열은 "서버에 진짜 0개"라는 뜻이라 그대로 반영.
-  if(S.get(S.key('memos_pending',dk)))return; // 업로드 대기중인 로컬 수정 있으면 덮어쓰지 않음
-  S.set(S.key('memos',dk),rows.map(memoRowToLocal));markSyncedFromServer('memos',dk);
-  renderMemos();
-}
-async function syncMemosUp(dk){
+async function syncMemosDown(dk){return syncMemosDownMany([dk]);}
+async function syncMemosUp(dk){return _coalesceUp('memos|'+dk,()=>_syncMemosUpInner(dk));}
+async function _syncMemosUpInner(dk){
   const memos=getMemos(dk);
   if(ensureItemCids(memos))S.set(S.key('memos',dk),memos);
   const delCids=getDelPendingCids('memos',dk);
@@ -4460,13 +4473,7 @@ async function syncMemosUp(dk){
   const stillUploading=memos.some(m=>m.photoStatus==='pending_upload');
   return ok&&!stillUploading;
 }
-async function syncSleepDown(dk){
-  const rows=await supaFetch(`sleep?date_key=eq.${dk}`);
-  if(!rows)return; // 연결 실패(null) — 로컬 유지
-  if(S.get(S.key('sleep_pending',dk)))return; // 업로드 대기중인 로컬 수정 있으면 덮어쓰지 않음
-  if(!rows.length)return;
-  S.set(S.key('sleep',dk),sleepRowToLocal(rows[0]));
-}
+async function syncSleepDown(dk){return syncSleepDownMany([dk]);}
 // 성공 여부를 돌려줌 — 호출부는 true일 때만 sleep_pending을 끈다(감사 P1-1).
 // 값을 전부 비운 경우도 서버에 빈 값으로 올림(감사 P3-6 — 예전엔 건너뛰어서 서버의 옛 값이 다시 내려왔음).
 async function syncSleepUp(dk){
@@ -4481,13 +4488,7 @@ async function _syncSleepUpAndClear(dk){
   if(ok&&JSON.stringify(getSleep(dk))===sent)S.set(S.key('sleep_pending',dk),false);
   return ok;
 }
-async function syncMealsDown(dk){
-  const rows=await supaFetch(`meal_entries?date_key=eq.${dk}`);
-  if(!rows)return; // 연결 실패(null) — 로컬 유지
-  if((S.get(S.key('meals_fields_pending',dk))||[]).length)return; // 업로드 대기중인 필드 있으면 덮어쓰지 않음
-  if(!rows.length)return;
-  S.set(S.key('meals',dk),mealRowsToLocal(rows));
-}
+async function syncMealsDown(dk){return syncMealsDownMany([dk]);}
 // 필드 단위 patch — pending 큐에 쌓인 컬럼만 골라서 서버로 보냄(나머지 컬럼은 손대지 않음).
 // resolution=merge-duplicates upsert는 body에 없는 컬럼을 기존값 그대로 두므로,
 // 로컬이 낡아 있어도 서버의 다른 필드를 덮어쓸 방법이 없어짐.
@@ -4525,10 +4526,10 @@ async function syncMealsUp(dk){
   return allOk;
 }
 async function syncHabitsDown(){
-  if(isGPending('habits')){await gpendUpAndClear('habits');return;}
+  if(isGPending('habits'))return gpendUpAndClear('habits');
   const rows=await supaFetch('habits?order=sort_order');
-  if(!rows||isGPending('habits'))return;
-  if(rows.length===0&&getHabits().length>0){syncHabitsUp();return;}
+  if(!rows||isGPending('habits'))return false;
+  if(rows.length===0&&getHabits().length>0){syncHabitsUp();return true;}
   // habit_id(카탈로그 id)/custom도 함께 복원 — 이걸 빠뜨리면 로컬의 id가 사라져
   // 습관과 과거 체크 기록(id 기반 키)의 연결이 끊김.
   // 활성/비활성 이력을 periods(jsonb 배열) 컬럼 하나로 관리 —
@@ -4540,6 +4541,7 @@ async function syncHabitsDown(){
     if(r.periods&&r.periods.length)h.periods=r.periods;
     return h;
   }));
+  return true;
 }
 // 습관은 지우지 않고 켜고 끄기(periods)만 하므로(2026-09-06~) 서버 행을 지우는 경로는 없음.
 async function syncHabitsUp(){
@@ -4556,14 +4558,15 @@ async function syncHabitsUp(){
 // 구분을 못 해 그 삭제를 무효화시키는 사고를 만들 수 있었음(실제 재현 사례는
 // 없었지만 구조적으로 위험). 서버가 규칙의 유일한 원본이므로 그 값을 그대로 신뢰.
 async function syncRecurringItemsDown(){
-  if(isGPending('recurring_items')||getDelPendingCids('recurring_items','global').length){await gpendUpAndClear('recurring_items');return;}
+  if(isGPending('recurring_items')||getDelPendingCids('recurring_items','global').length)return gpendUpAndClear('recurring_items');
   const rows=await supaFetch('recurring_items?order=sort_order');
-  if(!rows||isGPending('recurring_items'))return;
+  if(!rows||isGPending('recurring_items'))return false;
   S.set('recurring_items',rows.map(r=>({
     cid:r.client_id,text:r.text,isEvent:!!r.is_event,eventTime:r.event_time||null,
     eventCat:r.event_cat||null,timeSection:r.time_section||null,
     rule:r.rule,startDate:r.start_date,endDate:r.end_date||null
   })));
+  return true;
 }
 async function syncRecurringItemsUp(){
   const items=getRecurringItems();
@@ -4606,35 +4609,45 @@ async function syncRecurFutureDel(){
   S.set('recur_future_delpending',remaining);
 }
 // 실체화 스킵 기록(그 규칙을 그 날짜엔 만들지 않음) — "오늘만 삭제"에서만 씀. 배열 하나뿐이라 upsert 없이 통째로 저장.
+// 오프라인이거나 실패하면 'recurskip_pending' 표시를 남겨 나중에 다시 올림(예전엔 한 번만 시도해서, 놓치면 지운 반복 할일이 되살아날 수 있었음)
 async function syncRecurSkipUp(dk){
-  const skips=getRecurSkips(dk);
-  if(!skips.length)return true;
-  return await supaUpsert('recurring_exceptions','recur_cid,date_key',skips.map(cid=>({recur_cid:cid,date_key:dk,status:'skipped'})));
+  const skips=getRecurSkips(dk),key=S.key('recurskip_pending',dk);
+  const ok=!skips.length||await supaUpsert('recurring_exceptions','recur_cid,date_key',skips.map(cid=>({recur_cid:cid,date_key:dk,status:'skipped'})));
+  if(ok&&getRecurSkips(dk).length===skips.length)try{localStorage.removeItem(key);}catch(e){}
+  return !!ok;
 }
 async function syncRecurSkipDown(dk){
   const rows=await supaFetch(`recurring_exceptions?date_key=eq.${dk}`);
-  if(!rows)return;
-  if(!rows.length)return;
-  S.set(S.key('recur_skip',dk),rows.map(r=>r.recur_cid));
+  if(!rows||S.get(S.key('recurskip_pending',dk)))return false;
+  if(rows.length)S.set(S.key('recur_skip',dk),rows.map(r=>r.recur_cid));
+  return true;
 }
 async function syncHCDown(wk){
   // 업로드 대기 중인 체크가 있으면 서버 값으로 덮지 않음(감사 5-1 — 예전엔 업로드 실패 직후 내려받기가 체크를 되돌릴 수 있었음)
-  if(S.get('hc_pending_'+wk)||getDelPendingCids('hc',wk).length)return;
+  if(S.get('hc_pending_'+wk)||getDelPendingCids('hc',wk).length)return false;
+  const raw=()=>localStorage.getItem(S.key('hc',wk)),before=raw();
   const ws=wk.replace('week:','');const we=getWeekEnd(ws);
   const rows=await supaFetch(`habit_checks?date_key=gte.${ws}&date_key=lt.${we}`);
-  if(!rows||S.get('hc_pending_'+wk))return;
+  if(!rows||S.get('hc_pending_'+wk)||raw()!==before)return false; // 받는 사이 이 기기에서 체크했으면 받은 값은 버림
   const checks={};const times={};
   rows.forEach(r=>{const d=parseDk(r.date_key);const dow=monIdx(d);const key=`${r.habit_name}-${dow}`;checks[key]=true;if(r.checked_time)times[key]=r.checked_time;});
   S.set(S.key('hc',wk),checks);
   if(Object.keys(times).length)S.set(S.key('hcTime',wk),times);
+  _hcSnap(wk,checks,times);
+  return true;
 }
+// 서버와 맞춘 상태 기록: {습관-요일: 시각|null}
+function _hcSnap(wk,checks,times){const o={};Object.keys(checks).forEach(k=>{if(checks[k])o[k]=times[k]||null;});S.set('hcsnap:'+wk,o);}
 async function syncHCUp(wk){
   const checks=getHabitChecks(wk);const ws=wk.replace('week:','');
   const times=getHabitCheckTimes(wk);
   const rows=[];const mon=parseDk(ws);
+  // 마지막으로 서버와 맞춘 뒤 이 기기에서 켰거나 시각이 바뀐 것만 올림 — 예전엔 그 주에 켜진 것을 전부 올려서,
+  // 다른 기기에서 끈 체크가 이 기기의 옛 내용으로 되살아날 수 있었음(2026-12-29). 맞춘 기록이 없으면 예전처럼 전부
+  const snap=S.get('hcsnap:'+wk);
   // 키 앞부분은 원래 습관 "이름"이었으나 카탈로그 도입 후 습관 "id"로 바뀜(예: 'exercise-3').
   // 서버 컬럼명(habit_name)은 그대로 두고 담기는 값만 id로 바뀐 것 — 별도 변경 없이 자연히 호환됨.
-  Object.keys(checks).filter(k=>checks[k]).forEach(k=>{
+  Object.keys(checks).filter(k=>checks[k]&&!(snap&&k in snap&&snap[k]===(times[k]||null))).forEach(k=>{
     const parts=k.split('-');const dow=parseInt(parts[parts.length-1]);
     const habitId=parts.slice(0,-1).join('-');
     const d=new Date(mon);d.setDate(mon.getDate()+dow);
@@ -4648,10 +4661,12 @@ async function syncHCUp(wk){
   for(const dkKey of delKeys){
     const sepIdx=dkKey.lastIndexOf('|');
     const habitId=dkKey.slice(0,sepIdx),dateStr=dkKey.slice(sepIdx+1);
+    if(getHabitChecks(wk)[habitId+'-'+monIdx(parseDk(dateStr))])continue; // 껐다가 다시 켠 것은 지우지 않음
     const res=await supaFetch(`habit_checks?habit_name=eq.${encodeURIComponent(habitId)}&date_key=eq.${dateStr}`,'DELETE');
     if(res===null)return false; // 네트워크 실패 — 삭제 대기 목록 유지, 다음 기회에 재시도
   }
   delKeys.forEach(k=>removeDelPending('hc',wk,k));
+  _hcSnap(wk,checks,times);
   return true;
 }
 // 습관 체크 업로드 후 대기 표시 해제 — 성공했고 그사이 같은 주의 체크·시각이 바뀌지 않았을 때만(감사 P1-1)
@@ -4703,17 +4718,19 @@ async function gpendUpAndClear(name){
   return run;
 }
 async function syncGoalDown(key){
-  if(isGPending(key)){await gpendUpAndClear(key);return;} // 업로드 대기 중이면 서버 값으로 덮지 않고 먼저 올림
+  if(isGPending(key))return gpendUpAndClear(key); // 업로드 대기 중이면 서버 값으로 덮지 않고 먼저 올림
+  const before=localStorage.getItem(key);
   const rows=await supaFetch(`goal_notes?note_key=eq.${encodeURIComponent(key)}`);
-  if(!rows)return;
-  if(isGPending(key))return; // 받는 사이에 새로 입력됨 — 덮지 않음
+  if(!rows)return false;
+  if(isGPending(key)||localStorage.getItem(key)!==before)return false; // 받는 사이에 새로 입력됨 — 덮지 않음
   if(!rows.length){
     // 로컬에 데이터 있으면 Supabase로 올려줌 (사파리에서 입력 후 PWA 접속 시)
     const local=getGoal(key);
-    if(local&&local.some(l=>l.trim()))await syncGoalUp(key);
-    return;
+    if(typeof local==='string'?local.trim():Array.isArray(local)&&local.some(l=>l&&l.trim()))await syncGoalUp(key);
+    return true;
   }
   S.set(key,rows[0].lines);
+  return true;
 }
 async function syncGoalUp(key){
   const lines=S.get(key)??getGoal(key);
@@ -4725,21 +4742,23 @@ async function syncWChallengeDown(wk){
   // 로컬에서 변경이 있었으면 Up 우선 (다른 기기 데이터로 덮어쓰지 않음)
   if(S.get(pendingKey)){
     await autoSync('wchallenge',key);
-    return;
+    return !S.get(pendingKey);
   }
+  const before=localStorage.getItem(key);
   const rows=await supaFetch(`goal_notes?note_key=eq.${encodeURIComponent(key)}`);
-  if(!rows)return;
+  if(!rows||S.get(pendingKey)||localStorage.getItem(key)!==before)return false; // 받는 사이 고쳤으면 덮지 않음(예전엔 확인이 없었음)
   if(!rows.length){
     const local=S.get(key);
     if(local&&local.length&&local.some(i=>i.text&&i.text.trim())){
       await supaUpsert('goal_notes','note_key',[{note_key:key,lines:local}]);
     }
-    return;
+    return true;
   }
   // Supabase → 로컬 반영 후 weekly 탭 열려있으면 화면 갱신
   S.set(key,rows[0].lines);
   const weeklyView=document.getElementById('v-weekly');
   if(weeklyView&&weeklyView.classList.contains('on'))setupWeeklyChallengeToggle();
+  return true;
 }
 // syncContentsDown은 mk별 락 큐를 통해서만 실제 로직(syncContentsDownRaw)을 실행 —
 // saveContents가 유발하는 syncContentsUp과 절대 동시에 실행되지 않도록 보장한다.
@@ -4748,11 +4767,11 @@ async function syncContentsDown(mk){
 }
 async function syncContentsDownRaw(mk){
   const rows=await supaFetch(`contents?month_key=eq.${mk}&order=created`);
-  if(!rows)return;
+  if(!rows)return false;
   // rows=0이고 로컬에 데이터 있으면 덮어쓰지 않음 (사파리↔PWA 엇박 방지)
   if(!rows.length&&getContents(mk).length){
-    if(S.get(S.key('contents_pending',mk)))await syncContentsUp(mk);
-    return;
+    if(S.get(S.key('contents_pending',mk)))await upAndClear('contents',mk);
+    return true;
   }
   const local=getContents(mk);
   const localByCid={};
@@ -4787,7 +4806,9 @@ async function syncContentsDownRaw(mk){
   // cid 없는 로컬 항목은 새로 만드는 경로가 없어 생기지 않지만, 혹시 있으면 지우지 않고 cid를 붙여 보존
   local.forEach(it=>{if(!it.cid){it.cid=genCid();merged.push(it);}});
   S.set(S.key('contents',mk),merged);markSyncedFromServer('contents',mk,fromServer);
-  if(S.get(S.key('contents_pending',mk)))await syncContentsUp(mk).then(ok=>{if(ok)S.set(S.key('contents_pending',mk),false);});
+  _booksCache=null; // 다른 기기에서 바뀐 책이 메모해 둔 옛 목록에 가려지지 않게
+  if(S.get(S.key('contents_pending',mk)))await upAndClear('contents',mk);
+  return true;
 }
 function _contentRow(mk,it){return {month_key:mk,content_cat:it.cat,title:it.title,start_date:it.startDate,end_date:it.endDate,status:it.status,review:it.review||'',stars:it.stars||0,poster:it.poster||null,author:it.author||'',music_url:it.musicUrl||null,album:it.album||null,release_year:it.releaseYear||null,total_unit:it.totalUnit||null,current_unit:it.currentUnit||null,notes:it.notes||[],review_saved_dk:it.reviewSavedDk||null,review_saved_time:it.reviewSavedTime||null,unit_label:it.unitLabel||null,read_seconds:it.readSeconds||0,watched_days_count:it.watchedDaysCount||null,watch_span_days:it.watchSpanDays||null,watched_seconds:it.watchedSeconds||null,pause_history:it.pauseHistory||null,created:it.created,client_id:it.cid,last_activity_at:it.lastActivityAt||null};}
 async function syncContentsUp(mk){
@@ -4803,8 +4824,7 @@ async function syncContentsUp(mk){
 async function autoSync(type,key){
   if(!navigator.onLine)return;
   if(type==='reading_quote'){await syncQuoteUp(key);}
-  else if(type==='todos'){if(await syncTodosUp(key))S.set(S.key('todos_pending',key),false);}
-  else if(type==='memos'){if(await syncMemosUp(key))S.set(S.key('memos_pending',key),false);}
+  else if(type==='todos'||type==='memos'||type==='rblocks'||type==='contents')await upAndClear(type,key);
   else if(type==='sleep'){await _syncSleepUpAndClear(key);}
   else if(type==='meals_field'){await syncMealsUp(key);}
   else if(type==='habits')await gpendUpAndClear('habits');
@@ -4814,14 +4834,12 @@ async function autoSync(type,key){
   else if(type==='hc')await _syncHCUpAndClear(key);
   else if(type==='goal')await gpendUpAndClear(key);
   else if(type==='wchallenge'){
-    const data=S.get(key);
+    const data=S.get(key),sent=JSON.stringify(data);
     if(data){
       const ok=await supaUpsert('goal_notes','note_key',[{note_key:key,lines:data}]);
-      if(ok)S.set('wchallenge_pending_'+key.replace('wchallenge_',''),false);
+      if(ok&&JSON.stringify(S.get(key))===sent)S.set('wchallenge_pending_'+key.replace('wchallenge_',''),false); // 올리는 사이 또 고쳤으면 다음에 다시
     }
   }
-  else if(type==='contents'){if(await syncContentsUp(key))S.set(S.key('contents_pending',key),false);}
-  else if(type==='rblocks'){if(await syncRhythmBlocksUp(key))S.set(S.key('rblocks_pending',key),false);}
   else if(type==='cdlog'){if(await syncContentDailyLogUp(key))S.set(S.key('cdlog_pending',key),false);}
 }
 // delCids 기반 삭제(syncListUpSafe) 패턴을 쓰는 타입 공통 재시도 헬퍼 — pending 플래그가 서 있거나
@@ -4829,10 +4847,9 @@ async function autoSync(type,key){
 // 끈다. todos에서 "재시도 게이트가 delPending을 안 봐서 삭제가 영영 재시도 안 됨" 버그가 있었는데
 // 같은 패턴을 쓰는 memos/contents/rblocks도 동일한 사각지대를 갖고 있어 공통화함 —
 // 새 타입이 추가돼도 이 헬퍼를 쓰면 delPending 누락 문제가 구조적으로 재발하지 않음.
-function pushDelPendingAwareUpTask(upTasks,pendingKey,delType,dk,upFn){
-  if(S.get(pendingKey)||getDelPendingCids(delType,dk).length){
-    upTasks.push(upFn().then(ok=>{if(ok)S.set(pendingKey,false);}));
-  }
+function pushDelPendingAwareUpTask(upTasks,type,key){
+  if(!S.get(S.key(type+'_pending',key))&&!getDelPendingCids(type,key).length)return;
+  upTasks.push(type==='contents'?runContentsSyncLocked(key,()=>upAndClear(type,key)):upAndClear(type,key));
 }
 // 겹침 방지 — 돌고 있는 중에 또 불리면 기다렸다가 끝난 뒤 한 번만 최신 상태로 다시 돌림(요청 병합, 결과 공유 아님)
 let _syncAllRun=null,_syncAllAgain=false;
@@ -4848,10 +4865,7 @@ async function _syncAllOnce(){
   if(!navigator.onLine)return;
   if(window._restoring)return; // 복구 중엔 sync 차단
   const dk=dateKey(currentDate),mk=monthKey(currentDate),now=new Date(),wk=weekKey(now);
-  // 이번 주 하루한줄
-  const weekOnelines=[];
   const mon=mondayOf(now);
-  for(let i=0;i<7;i++){const d=new Date(mon);d.setDate(mon.getDate()+i);weekOnelines.push(syncGoalDown(S.key('oneline',dateKey(d))));}
   // pending인 것들 먼저 Up
   const upTasks=[];
   // pending 플래그는 각 syncXxxUp이 성공(ok)했을 때만 끈다. 예전엔 무조건 껐는데, 업로드 실패 시에도
@@ -4859,48 +4873,25 @@ async function _syncAllOnce(){
   // (PC 완료체크가 모바일 미반영 후 새로고침 시 PC도 미체크로 되돌아간 사례).
   // todos/memos/contents/rblocks — delCids 기반 삭제 패턴 공통 타입. pending 플래그 또는 delPending
   // 큐 중 하나라도 남아있으면 재시도(공통 헬퍼로 4곳 통일 — 개별 사각지대 재발 방지).
-  pushDelPendingAwareUpTask(upTasks,S.key('todos_pending',dk),'todos',dk,()=>syncTodosUp(dk));
-  pushDelPendingAwareUpTask(upTasks,S.key('memos_pending',dk),'memos',dk,()=>syncMemosUp(dk));
+  pushDelPendingAwareUpTask(upTasks,'todos',dk);
+  pushDelPendingAwareUpTask(upTasks,'memos',dk);
   if((S.get(S.key('meals_fields_pending',dk))||[]).length)upTasks.push(syncMealsUp(dk));
   if(S.get(S.key('sleep_pending',dk)))upTasks.push(_syncSleepUpAndClear(dk));
-  pushDelPendingAwareUpTask(upTasks,S.key('contents_pending',mk),'contents',mk,()=>runContentsSyncLocked(mk,()=>syncContentsUp(mk)));
+  pushDelPendingAwareUpTask(upTasks,'contents',mk);
   // wchallenge는 autoSync 내부에서 ok 체크 후 자체적으로 pending을 끄므로 여기선 호출만 한다.
   if(S.get('wchallenge_pending_'+wk))upTasks.push(autoSync('wchallenge','wchallenge_'+wk));
-  pushDelPendingAwareUpTask(upTasks,S.key('rblocks_pending',dk),'rblocks',dk,()=>syncRhythmBlocksUp(dk));
+  pushDelPendingAwareUpTask(upTasks,'rblocks',dk);
   if(S.get('hc_pending_'+wk))upTasks.push(_syncHCUpAndClear(wk));
   if((S.get('recur_future_delpending')||[]).length)upTasks.push(syncRecurFutureDel());
   if(upTasks.length)await Promise.all(upTasks);
   // 현재 날짜 밖에 남은 대기도 날짜와 상관없이 다시 올림(감사 5-2). 방금 시도한 현재 날짜분은 건너뜀.
   await retryAllPending(new Set(['todos|'+dk,'memos|'+dk,'meals|'+dk,'sleep|'+dk,'contents|'+mk,'rblocks|'+dk,'hc|'+wk,'wchallenge|'+wk]));
-  // 이번 주 리듬블록(가로바용) 날짜키
-  const weekRblockDks=[];
-  for(let i=0;i<7;i++){const d=new Date(mon);d.setDate(mon.getDate()+i);weekRblockDks.push(dateKey(d));}
-  // Down (Supabase → 로컬)
-  // 반복 규칙(recurring_items)/스킵기록(recurring_exceptions)은 todos보다 먼저 로컬에 반영되어야 함 —
-  // 실체화 자체는 서버(materialize-recurring cron)가 전담하지만, "오늘만 삭제"
-  // 등 클라이언트가 화면에 보여줄 스킵 상태는 여전히 로컬에도 필요해서, todos보다 먼저 받아둬야 화면이
-  // 일시적으로 어긋나지 않음. 병렬 Promise.all 안에서는 응답 순서가 보장되지 않으므로, 이 두 개만
-  // await로 먼저 끝내고 나머지를 병렬로 진행.
-  await Promise.all([syncRecurringItemsDown(),syncRecurSkipDown(dk)]);
-  await Promise.all([
-    syncTodosDown(dk),syncMemosDown(dk),syncSleepDown(dk),syncMealsDown(dk),
-    syncHabitsDown(),syncHCDown(wk),syncContentsDown(mk),
-    syncGoalDown(S.key('mgoal',monthKey(now))),
-    syncHabitGoalsDown(),
-    syncWChallengeDown(wk),
-    // 날짜 없는 전역 데이터 — 예전엔 initSync(최초 1회)에만 있어서 앱을 켜둔 채로 오래 쓰면
-    // 다른 기기(모바일 등)에서 바꾼 보관함/독서 내역이 반영 안 되던 버그 수정
-    (S.get(S.key('todos_pending',RESERVE_DK))?Promise.resolve():syncTodosDown(RESERVE_DK)),
-    // 책은 이제 contents(cat='book')로 통합되어 syncContentsDown(mk)가 이미 이번 달치를 받아오지만,
-    // 서재(완독 목록)는 여러 달에 걸쳐 쌓이므로 최근 몇 달치를 추가로 받아 최신 상태 반영.
-    ...Array.from({length:5},(_, i)=>i+1).map(i=>syncContentsDown(monthKey(new Date(now.getFullYear(),now.getMonth()-i,1)))),
-    syncQuotesDownAll(),
-    ...weekOnelines,
-    ...weekRblockDks.map(rdk=>syncRhythmBlocksDown(rdk)),
-    // 웰니스 작은 표 3종(신체·식재료·메뉴 보관함) — 예전엔 앱 시작·웰니스 열 때만 받아서 다른 기기 변경이 늦게 보였음
-    syncRowsDown('body'),syncRowsDown('pantry'),syncRowsDown('menulib'),
-    ...(_memoMode==='scrap'?[syncRowsDown('scrap')]:[]) // 스크랩은 목록을 열어 둔 때만
-  ]);
+  await _syncDown(dk,mk,wk,mon,now);
+  _afterSyncRender();
+  // 애플 캘린더 → iikoto 자동 동기화: 앱의 기존 동기화 시점에 얹되 5분 간격 제한(조용히, 바뀐 게 있을 때만 알림)
+  syncAppleCalendar({silent:true});
+}
+function _afterSyncRender(){
   loadDaily();
   refreshIfTabOpen('v-weekly',loadWeekly);
   refreshIfTabOpen('v-monthly',loadMonthly);
@@ -4910,9 +4901,125 @@ async function _syncAllOnce(){
   // 홈이 열려 있으면 동기화로 받아온 최신 데이터(기상·식사·리듬·할 일 등)와 시간대로 홈을 다시 그림 — 시간대(아침/오후/저녁/새벽) 공통
   refreshHomeIfOpen();
   _chRefreshIfOpen();
-  // 애플 캘린더 → iikoto 자동 동기화: 앱의 기존 동기화 시점에 얹되 5분 간격 제한(조용히, 바뀐 게 있을 때만 알림)
-  syncAppleCalendar({silent:true});
 }
+// ── 바뀐 것만 받기(2026-12-29) ──
+// 서버의 표들은 바뀔 때마다 스스로 번호표를 남김(server/db/functions.sql의 sync_mark). 앱은 sync_changes(마지막 번호) 한 번으로
+// "그 뒤로 바뀐 것" 목록만 받아, 그 날짜·그 종류만 내려받음. 예전엔 바뀐 게 없어도 매번 36번쯤 요청했음.
+// 누락을 막는 규칙:
+//  1) 목록을 받으면 '받을 것(todo)'에 먼저 적고 번호를 올림(한 번에 저장) → 하나씩 실제로 반영된 것만 지움. 도중에 끊기거나 앱이 꺼져도 남음.
+//  2) 올릴 것이 남았거나 받는 사이 고친 날짜는 '반영 안 됨'으로 남아 다음에 다시 받음(각 …Down 함수가 돌려주는 값).
+//  3) 하루의 첫 동기화, 앱 파일이 바뀐 뒤, 번호표를 읽을 수 없을 때는 예전처럼 전부 받음.
+// sync_mark = {ver 마지막 번호, todo [[표,대상,번호]…], full 앱 시작 때 30일치를 전부 받은 날, all 전부 받기를 마지막으로 한 날, build 그때의 앱 파일}
+const SYNC_KEY='sync_mark';
+let _syncVerSeen=null;
+function _syncState(){const s=S.get(SYNC_KEY);return s&&typeof s.ver==='number'&&Array.isArray(s.todo)?s:null;}
+// 반환: {ver,changes} / 'net'(연결 문제) / 'old'(번호표를 못 읽음 → 전부 받기)
+async function _askChanges(since){
+  try{
+    const res=await _fetchWithTimeout(SUPA_URL+'/rest/v1/rpc/sync_changes',{method:'POST',headers:supaHeaders({'Content-Type':'application/json'}),body:JSON.stringify({p_since:since})},15000);
+    if(!res.ok)return res.status>=500||res.status===429||res.status===401?'net':'old';
+    const d=await res.json();
+    return d&&typeof d.ver==='number'&&Array.isArray(d.changes)?d:'old';
+  }catch(e){return 'net';}
+}
+// 목록을 '받을 것'에 더하고 번호를 올림 — 반드시 한 번의 저장으로
+function _absorbChanges(d){
+  const st=_syncState();if(!st)return;
+  // 이미 적혀 있던 것도 번호를 새로 적음 — 받고 있는 도중에 같은 것이 또 바뀌었으면, 먼저 시작한 받기가 끝나도 지워지지 않고 한 번 더 받게
+  d.changes.forEach(([t,k])=>{const e=st.todo.find(x=>x[0]===t&&x[1]===k);if(e)e[2]=d.ver;else st.todo.push([t,k,d.ver]);});
+  st.ver=d.ver;S.set(SYNC_KEY,st);
+}
+// 표마다 어떤 함수로 받는지 — 반영된 대상 목록을 돌려줌. 새 표를 동기화에 넣으면 서버 트리거와 여기, 두 곳에 추가
+const _each=async(list,fn)=>{const done=[];await Promise.all(list.map(async k=>{if(await fn(k))done.push(k);}));return done;};
+const _days=fn=>async list=>{const done=[];for(let i=0;i<list.length;i+=60)done.push(...await fn(list.slice(i,i+60)));return done;};
+const _whole=fn=>async list=>await fn()?list:[];
+const SYNC_DOWN={
+  recurring_items:_whole(()=>syncRecurringItemsDown()),
+  recurring_exceptions:l=>_each(l,syncRecurSkipDown),
+  todos:_days(l=>syncTodosDownMany(l)),memos:_days(l=>syncMemosDownMany(l)),rhythm_blocks:_days(l=>syncRhythmBlocksDownMany(l)),
+  sleep:_days(l=>syncSleepDownMany(l)),meal_entries:_days(l=>syncMealsDownMany(l)),
+  habit_checks:async l=>{const wks=[...new Set(l.map(dk=>weekKey(parseDk(dk))))],ok=new Set(await _each(wks,syncHCDown));return l.filter(dk=>ok.has(weekKey(parseDk(dk))));},
+  contents:l=>_each(l,syncContentsDown),
+  goal_notes:l=>_each(l,k=>k==='habit_goals'?syncHabitGoalsDown():k.startsWith('wchallenge_')?syncWChallengeDown(k.slice(11)):syncGoalDown(k)),
+  habits:_whole(()=>syncHabitsDown()),reading_quotes:_whole(()=>syncQuotesDownAll()),
+  body_records:_whole(()=>syncRowsDown('body')),pantry_items:_whole(()=>syncRowsDown('pantry')),menu_library:_whole(()=>syncRowsDown('menulib')),
+  workout_notes:_whole(()=>syncRowsDown('wnote')),scraps:_whole(()=>syncRowsDown('scrap'))
+};
+const _SYNC_LS={todos:'todos',memos:'memos',rhythm_blocks:'rblocks',sleep:'sleep',meal_entries:'meals'};
+// 아주 오래된 날짜인데 이 기기에 사본도 없으면 받을 필요 없음(열 때 서버에서 받음)
+function _syncSkippable(t,k){
+  return !!_SYNC_LS[t]&&/^\d{4}-/.test(k)&&k<dateKey(new Date(Date.now()-60*864e5))&&localStorage.getItem(S.key(_SYNC_LS[t],k))==null;
+}
+// '받을 것'을 실제로 받음. 반영된 것만 지움
+async function _applySyncTodo(){
+  const st=_syncState();if(!st||!st.todo.length)return;
+  const by={},at={};st.todo.forEach(([t,k,v])=>{(by[t]=by[t]||[]).push(k);at[t+'|'+k]=v;});
+  const run=async t=>{
+    let done=[];
+    try{
+      const skip=by[t].filter(k=>_syncSkippable(t,k)),list=by[t].filter(k=>!skip.includes(k));
+      done=[...skip,...(SYNC_DOWN[t]?(list.length?await SYNC_DOWN[t](list):[]):list)];
+    }catch(e){logAppErr('sync '+t,e);}
+    if(!done.length)return;
+    const set=new Set(done),cur=_syncState();if(!cur)return;
+    cur.todo=cur.todo.filter(([a,b,v])=>!(a===t&&set.has(b)&&v===at[a+'|'+b]));S.set(SYNC_KEY,cur);
+  };
+  // 반복 규칙·"오늘만 삭제" 표시는 할일보다 먼저 있어야 화면이 잠깐 어긋나지 않음
+  const first=['recurring_items','recurring_exceptions'].filter(t=>by[t]);
+  if(first.length)await Promise.all(first.map(run));
+  await Promise.all(Object.keys(by).filter(t=>!first.includes(t)).map(run));
+}
+async function _syncDown(dk,mk,wk,mon,now){
+  const st=_syncState(),today=dateKey(now);
+  const d=await _askChanges(st?st.ver:null);
+  if(d==='net')return;
+  const ok=d!=='old',fresh=ok&&st&&!d.reset;
+  if(ok&&d.reset)try{localStorage.removeItem(SYNC_KEY);}catch(e){}
+  if(fresh)_absorbChanges(d);
+  if(!fresh||st.all!==today){
+    const f0=_supaFails;
+    await _syncDownAll(dk,mk,wk,mon,now);
+    // 기준이 없던 기기(첫 전부 받기가 끊겼거나 서버를 되돌린 경우)도 여기서 기준을 세움. full이 비어 있어 다음에 앱을 켤 때 30일치를 전부 받음
+    if(_supaFails===f0&&ok){const cur=_syncState()||{ver:d.ver,todo:[]};cur.all=today;S.set(SYNC_KEY,cur);}
+  }
+  await _applySyncTodo();
+  // 같은 브라우저의 다른 창이 이미 받아 둔 변경이면 이 창이 메모해 둔 계산값만 비움(그리기는 이어서 함)
+  const v=(_syncState()||{}).ver;if(v!==_syncVerSeen){_syncVerSeen=v;_booksCache=null;_invalidateVacationCache();}
+}
+// 전부 받기 — 번호표와 상관없이 지금 화면들이 쓰는 것을 모두 다시 받음
+async function _syncDownAll(dk,mk,wk,mon,now){
+  const week=[];for(let i=0;i<7;i++){const x=new Date(mon);x.setDate(mon.getDate()+i);week.push(dateKey(x));}
+  await Promise.all([syncRecurringItemsDown(),syncRecurSkipDown(dk)]);
+  await Promise.all([
+    syncTodosDownMany([dk,RESERVE_DK]),syncMemosDown(dk),syncSleepDown(dk),syncMealsDown(dk),syncRhythmBlocksDownMany([...new Set([...week,dk])]),
+    syncHabitsDown(),syncHCDown(wk),syncHabitGoalsDown(),syncWChallengeDown(wk),syncGoalDown(S.key('mgoal',monthKey(now))),
+    ...week.map(x=>syncGoalDown(S.key('oneline',x))),
+    // 서재(완독 목록)는 여러 달에 걸쳐 쌓이므로 최근 6개월
+    ...[...new Set([mk,...[0,1,2,3,4,5].map(i=>monthKey(new Date(now.getFullYear(),now.getMonth()-i,1)))])].map(syncContentsDown),
+    syncQuotesDownAll(),syncRowsDown('body'),syncRowsDown('pantry'),syncRowsDown('menulib'),
+    ...(_memoMode==='scrap'?[syncRowsDown('scrap')]:[])
+  ]);
+}
+// 화면을 보고 있는 동안 30초마다 번호만 확인 — 바뀐 게 있을 때만 받고, 기기에 저장된 내용이 실제로 달라졌을 때만 다시 그림.
+// 글을 쓰는 중이면 건너뛰고 다음 차례에. 처음 전부 받기 전이거나 날이 바뀐 뒤면 평소 동기화에 맡김
+let _peeking=false;
+async function syncPeek(){
+  const st=_syncState(),ae=document.activeElement;
+  if(_peeking||_syncAllRun||!_initSyncDone||window._restoring||document.hidden||!navigator.onLine||!st||st.all!==dateKey(new Date()))return;
+  if(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable))return;
+  _peeking=true;
+  try{
+    const d=await _askChanges(st.ver);
+    if(typeof d!=='object'||d.reset||_syncAllRun)return;
+    if(!d.changes.length&&!st.todo.length)return;
+    _absorbChanges(d);
+    const list=(_syncState()||{todo:[]}).todo,read=()=>list.map(([t,k])=>localStorage.getItem(_SYNC_LS[t]?S.key(_SYNC_LS[t],k):t==='contents'?S.key('contents',k):t==='goal_notes'?k:t==='habit_checks'?S.key('hc',weekKey(parseDk(k))):t)).join('\u0001');
+    const before=read();
+    await _applySyncTodo();
+    if(read()!==before||list.some(([t])=>t==='habits'||t==='recurring_items'))_afterSyncRender();
+  }finally{_peeking=false;}
+}
+setInterval(syncPeek,30000);
 window.addEventListener('online',()=>syncAll());
 // 돌아왔을 때 받아오기 — 폰은 앱 복귀(visibilitychange), PC는 창을 클릭·전환(focus)할 때.
 // PC 창은 다른 기기를 쓰는 동안에도 '보이는 상태'라 visibilitychange가 안 걸려서 focus를 함께 씀.
@@ -4947,12 +5054,14 @@ function _collectPendingTargets(){
     let m=k.match(flagRe);
     if(m){if(S.get(k))add(m[1],m[2]);continue;}
     if((m=k.match(/^meals_fields_pending:(.+)$/))){if((S.get(k)||[]).length)add('meals',m[1]);continue;}
+    if((m=k.match(/^recurskip_pending:(.+)$/))){add('recurskip',m[1]);continue;}
     if((m=k.match(/^hc_pending_(.+)$/))){if(S.get(k))add('hc',m[1]);continue;}
     if((m=k.match(/^wchallenge_pending_(.+)$/))){if(S.get(k))add('wchallenge',m[1]);continue;}
     if((m=k.match(/^quote_pending_(.+)$/))){if(S.get(k))add('quote',m[1]);continue;}
     if(k.startsWith(GPEND_PREFIX)){if(S.get(k))add('gpend',k.slice(GPEND_PREFIX.length));continue;}
   }
   for(const t of ['todos','memos','contents','rblocks','hc'])(S.get(t+'_delpending_list')||[]).forEach(e=>{if(e&&e.dk)add(t,e.dk);});
+  if((S.get('quote_delpending_list')||[]).length)add('quotedel','all');
   if((S.get('recurring_items_delpending_list')||[]).length)add('gpend','recurring_items');
   // 메뉴 보관함 — 바뀐 필드·삭제 대기가 남아 있으면 다시 올림(예전엔 앱 시작·보관함 열 때만 재시도)
   // 행 단위 작은 표(메뉴 보관함·몸 측정·식재료) — 바뀐 칸·삭제 대기가 남아 있으면 다시 올림
@@ -4963,10 +5072,10 @@ function _collectPendingTargets(){
   return out.filter(([t,k])=>{const m=String(k).match(/\d{4}-\d{2}(-\d{2})?/);if(!m)return true;const d=m[1]?m[0]:m[0]+'-31';return d>=cutoff;});
 }
 async function _retryPendingTarget(type,key){
-  if(type==='todos'){if(await syncTodosUp(key))S.set(S.key('todos_pending',key),false);}
-  else if(type==='memos'){if(await syncMemosUp(key))S.set(S.key('memos_pending',key),false);}
-  else if(type==='rblocks'){if(await syncRhythmBlocksUp(key))S.set(S.key('rblocks_pending',key),false);}
-  else if(type==='contents'){if(await runContentsSyncLocked(key,()=>syncContentsUp(key)))S.set(S.key('contents_pending',key),false);}
+  if(type==='todos'||type==='memos'||type==='rblocks')await upAndClear(type,key);
+  else if(type==='contents')await runContentsSyncLocked(key,()=>upAndClear('contents',key));
+  else if(type==='recurskip')await syncRecurSkipUp(key);
+  else if(type==='quotedel')await flushQuoteDels();
   else if(type==='cdlog'){if(await syncContentDailyLogUp(key))S.set(S.key('cdlog_pending',key),false);}
   else if(type==='sleep')await _syncSleepUpAndClear(key);
   else if(type==='meals')await syncMealsUp(key);
@@ -11014,7 +11123,8 @@ const MONTH_SYNC_TTL=60*1000; // 60초 — 이 시간이 지나면 캐시를 신
 // 예전엔 서버에 행이 있는 날짜만 덮어써서, 다른 기기에서 지운 메모·리듬이 이 기기에 계속 남았고
 // 그 날짜를 고치면 서버에 되살아났음. 업로드 대기(pending)가 있는 날짜는 지금처럼 건드리지 않음.
 function _monthDays(y,mo){const n=new Date(y,mo+1,0).getDate(),out=[];for(let d=1;d<=n;d++)out.push(`${y}-${pad(mo+1)}-${pad(d)}`);return out;}
-function _applyMonthDay(type,dk,rows){
+function _applyMonthDay(type,dk,rows,before){
+  if(localStorage.getItem(S.key(type,dk))!==before[type+dk])return; // 받는 사이 이 기기에서 고친 날은 덮지 않음
   if(S.get(S.key(type+'_pending',dk)))return;
   if(rows&&rows.length){S.set(S.key(type,dk),rows);markSyncedFromServer(type,dk);return;}
   const cur=S.get(S.key(type,dk));
@@ -11029,6 +11139,8 @@ async function syncMonthRange(y,mo){
   const daysInMonth=new Date(y,mo+1,0).getDate();
   const start=`${y}-${pad(mo+1)}-01`;
   const end=`${y}-${pad(mo+1)}-${pad(daysInMonth)}`;
+  const before={};_monthDays(y,mo).forEach(dk=>['memos','rblocks','sleep','meals'].forEach(t=>{before[t+dk]=localStorage.getItem(S.key(t,dk));}));
+  const kept=(t,dk)=>localStorage.getItem(S.key(t,dk))===before[t+dk];
   const [mRows,tRows,sRows,mlRows,hcRows,rbRows]=await Promise.all([
     supaFetch(`memos?date_key=gte.${start}&date_key=lte.${end}&order=created`),
     supaFetch(`todos?date_key=gte.${start}&date_key=lte.${end}&order=created`),
@@ -11040,7 +11152,7 @@ async function syncMonthRange(y,mo){
   if(mRows){
     const byDate={};
     mRows.forEach(r=>{(byDate[r.date_key]=byDate[r.date_key]||[]).push(memoRowToLocal(r));});
-    _monthDays(y,mo).forEach(dk=>_applyMonthDay('memos',dk,byDate[dk]));
+    _monthDays(y,mo).forEach(dk=>_applyMonthDay('memos',dk,byDate[dk],before));
   }
   if(tRows){
     const byDate={};
@@ -11062,11 +11174,12 @@ async function syncMonthRange(y,mo){
       S.set(S.key('cal_todos_cache',dk),src);
     }
   }
-  if(sRows)sRows.forEach(r=>{if(!S.get(S.key('sleep_pending',r.date_key)))S.set(S.key('sleep',r.date_key),sleepRowToLocal(r));});
+  if(sRows)sRows.forEach(r=>{if(!S.get(S.key('sleep_pending',r.date_key))&&kept('sleep',r.date_key))S.set(S.key('sleep',r.date_key),sleepRowToLocal(r));});
   if(mlRows){
     const byDate={};
     mlRows.forEach(r=>{(byDate[r.date_key]=byDate[r.date_key]||[]).push(r);});
     Object.keys(byDate).forEach(dk=>{
+      if(!kept('meals',dk))return;
       const pend=S.get(S.key('meals_fields_pending',dk))||[];
       const serverRow=mealRowsToLocal(byDate[dk]);
       if(!pend.length){S.set(S.key('meals',dk),serverRow);return;}
@@ -11082,7 +11195,7 @@ async function syncMonthRange(y,mo){
     // 공용 매핑(rhythmBlockRowToLocal)을 써야 contentCid·autoClosed가 빠지지 않음(감사 P1-3 — 자체 매핑이 두 필드를 누락해
     // 월간탭을 연 뒤 리듬을 고치면 그날 감상 블록이 작품 연결 없이 서버로 올라갔음)
     rbRows.forEach(r=>{(byDate[r.date_key]=byDate[r.date_key]||[]).push(rhythmBlockRowToLocal(r));});
-    _monthDays(y,mo).forEach(dk=>_applyMonthDay('rblocks',dk,byDate[dk]));
+    _monthDays(y,mo).forEach(dk=>_applyMonthDay('rblocks',dk,byDate[dk],before));
   }
   if(hcRows){
     const byWeek={};const timesByWeek={};
@@ -11096,6 +11209,7 @@ async function syncMonthRange(y,mo){
       if(S.get('hc_pending_'+wk)||getDelPendingCids('hc',wk).length)return; // 업로드 대기 중인 주는 건드리지 않음(감사 5-1 — 방금 해제한 체크가 되살아나지 않게)
       const merged=Object.assign({},getHabitChecks(wk),byWeek[wk]);
       S.set(S.key('hc',wk),merged);
+      if(S.get('hcsnap:'+wk))S.set('hcsnap:'+wk,{...S.get('hcsnap:'+wk),...Object.fromEntries(Object.keys(byWeek[wk]).map(k=>[k,(timesByWeek[wk]||{})[k]||null]))});
       if(timesByWeek[wk]){
         const mergedTimes=Object.assign({},getHabitCheckTimes(wk),timesByWeek[wk]);
         S.set(S.key('hcTime',wk),mergedTimes);
@@ -12222,8 +12336,9 @@ async function syncRowsUp(n){
 async function syncRowsDown(n){
   await syncRowsUp(n);
   const st=ROW_STORES[n];
+  const before=localStorage.getItem(st.ls);
   const rows=await supaFetch(`${st.table}?order=${st.order}`);
-  if(!rows)return;
+  if(!rows||localStorage.getItem(st.ls)!==before)return false; // 받는 사이 고쳤으면 다음에 다시
   const pend=_rowPend(n),dels=_rowDels(n),local=rowGet(n),next=[];
   rows.forEach(r=>{
     const id=r[st.key];if(dels.includes(id))return;
@@ -12235,6 +12350,7 @@ async function syncRowsDown(n){
   local.forEach(l=>{if(pend[l[st.key]]&&!next.some(x=>x[st.key]===l[st.key]))next.push(l);}); // 아직 못 올린 새 항목
   S.set(st.ls,next);
   if(st.onDown)st.onDown();
+  return true;
 }
 // ── 메뉴 보관함: 먹고 싶음(wish) / 해 먹은 것(made) + 레시피 — 표 menu_library(메뉴 이름 하나가 한 줄, 공용 저장 ROW_STORES.menulib)
 function getMenuLib(){return rowGet('menulib');}
@@ -16039,13 +16155,43 @@ if('serviceWorker' in navigator){
 }
 
 // 앱 시작 시 항상 Supabase에서 복구 (로컬 무시)
+// 전부 받기가 끝난 뒤 번호표 기준을 세움. 하나라도 못 받았으면 '전부 받음'으로 표시하지 않아 다음에 다시 전부 받음.
+// 방금 올리느라 안 받은 날짜와, 아직 올릴 것이 남아 덮지 않은 날짜는 '받을 것'에 적어 둠.
+function _markFullSynced(d,fails0,upDates,today){
+  if(!d||typeof d!=='object')return;
+  const whole=_supaFails===fails0;
+  if(_syncState()&&!d.reset)_absorbChanges(d);
+  else if(whole)S.set(SYNC_KEY,{ver:d.ver,todo:[]});
+  else{try{localStorage.removeItem(SYNC_KEY);}catch(e){}return;}
+  const st=_syncState(),add=(t,k)=>{if(!st.todo.some(x=>x[0]===t&&x[1]===k))st.todo.push([t,k,d.ver]);};
+  upDates.forEach(k=>Object.keys(_SYNC_LS).forEach(t=>add(t,k)));
+  const T={todos:'todos',memos:'memos',rblocks:'rhythm_blocks',sleep:'sleep',meals:'meal_entries',contents:'contents'};
+  _collectPendingTargets().forEach(([t,k])=>{
+    if(T[t])add(T[t],k);
+    else if(t==='hc')add('habit_checks',k.replace('week:',''));
+    else if(t==='wchallenge')add('goal_notes','wchallenge_'+k);
+    else if(t==='gpend')add(k==='habits'||k==='recurring_items'?k:'goal_notes',k==='habits'||k==='recurring_items'?'*':k);
+  });
+  if(whole){st.full=st.all=today;st.build=APP_BUILD;}
+  S.set(SYNC_KEY,st);
+}
 async function initSync(){
   if(!navigator.onLine){_initSyncDone=true;return;}
   const _t0=performance.now();
+  // 오늘 이미 30일치를 전부 받아 둔 기기면, 남은 것을 올리고 바뀐 것만 받음(보통 요청 1번). 하루의 첫 실행·앱 파일이 바뀐 뒤에는 아래에서 전부 받음
+  const st0=_syncState(),today0=dateKey(new Date());
+  if(st0&&st0.full===today0&&st0.build===APP_BUILD){
+    syncUserTimezoneIfChanged();
+    try{await syncAll();}catch(e){logAppErr('initSync',e);}
+    _initSyncDone=true;_logInitSyncMs(performance.now()-_t0);
+    maybeBackfillWeeklyReports();
+    return;
+  }
   syncUserTimezoneIfChanged(); // fire-and-forget — 시간대 안 바뀌었으면 로컬 비교만 하고 끝나 로딩에 영향 없음
   window._restoring=true;
   // 첫 동기화 도중 오류(예: 예상 밖 모양의 데이터로 렌더가 실패)가 나도 잠금이 반드시 풀리게 함(감사 P1-7) —
   // 예전엔 잠금이 남아 그 세션 내내 다운로드와 2분 재시도가 멈췄음
+  const d0=await _askChanges(st0?st0.ver:null),fails0=_supaFails; // 전부 받기 '전에' 번호를 읽어 둠 — 받는 도중 바뀐 것은 다음에 다시 잡힘
   try{
     var dates=[];
     for(var i=29;i>=0;i--){var d=new Date();d.setDate(d.getDate()-i);dates.push(dateKey(d));}
@@ -16062,16 +16208,16 @@ async function initSync(){
       // uploadedDates에 찍혀 아래 pastDown 대상에서도 빠져버려, "Up도 실패, Down도 스킵"으로 로컬 변경사항이
       // 통째로 유실되는 경로가 있었음(기기간 체크 상태가 반복적으로 되돌아가던 문제와 연결).
       if(S.get(S.key('todos_pending',dk))){
-        if(await syncTodosUp(dk)){S.set(S.key('todos_pending',dk),false);didUp=true;}
+        if(await upAndClear('todos',dk))didUp=true;
       }
       if(S.get(S.key('memos_pending',dk))){
-        if(await syncMemosUp(dk)){S.set(S.key('memos_pending',dk),false);didUp=true;}
+        if(await upAndClear('memos',dk))didUp=true;
       }
       if((S.get(S.key('meals_fields_pending',dk))||[]).length){
         await syncMealsUp(dk);
       }
       if(S.get(S.key('rblocks_pending',dk))){
-        if(await syncRhythmBlocksUp(dk)){S.set(S.key('rblocks_pending',dk),false);didUp=true;}
+        if(await upAndClear('rblocks',dk))didUp=true;
       }
       if(didUp)uploadedDates[dk]=true;
     }
@@ -16091,7 +16237,7 @@ async function initSync(){
     for(var i=0;i<futureDates.length;i++){
       var fdk=futureDates[i];
       if(S.get(S.key('todos_pending',fdk))){
-        if(await syncTodosUp(fdk)){S.set(S.key('todos_pending',fdk),false);uploadedDates[fdk]=true;}
+        if(await upAndClear('todos',fdk))uploadedDates[fdk]=true;
       }
     }
     // (2026-12-04) 서로 관계없는 표들의 내려받기는 동시에 보냄 — 예전엔 약 25번을 하나씩 차례로 기다려 스플래시가 길어졌음.
@@ -16112,13 +16258,8 @@ async function initSync(){
       ...[0,1,2,3,4,5].map(i=>syncContentsDown(monthKey(new Date(nowB.getFullYear(),nowB.getMonth()-i,1)))),
       // 문장 수집 — 내려받기 → 삭제 대기 → 올리기 대기를 예전 순서대로
       (async()=>{
+        await flushQuoteDels();
         await syncQuotesDownAll();
-        const pendDel=S.get('quote_delpending_list')||[];
-        for(const cid of pendDel){
-          saveQuotesLocal(getQuotes().filter(q=>q.cid!==cid));
-          const res=await supaFetch(`reading_quotes?cid=eq.${cid}`,'DELETE');
-          if(res!==null)S.set('quote_delpending_list',(S.get('quote_delpending_list')||[]).filter(c=>c!==cid));
-        }
         for(const q of getQuotes()){
           if(S.get('quote_pending_'+q.cid))await syncQuoteUp(q.cid);
         }
@@ -16139,22 +16280,23 @@ async function initSync(){
         syncSleepDownMany(pastDown),syncMealsDownMany(both),syncRhythmBlocksDownMany(both),
         // 예비 투두
         S.get(S.key('todos_pending',RESERVE_DK))
-          ?syncTodosUp(RESERVE_DK).then(ok=>{if(ok)S.set(S.key('todos_pending',RESERVE_DK),false);})
+          ?upAndClear('todos',RESERVE_DK)
           :syncTodosDown(RESERVE_DK)
       ]);
     }
   }finally{
     window._restoring=false;
   }
-  perfPhase('동기화 후 오늘 그리기');loadDaily();
+  _markFullSynced(d0,fails0,Object.keys(uploadedDates||{}),today0);
+  loadDaily();
   refreshIfTabOpen('v-weekly',loadWeekly);
   refreshIfTabOpen('v-monthly',loadMonthly);
   _initSyncDone=true;
   _logInitSyncMs(performance.now()-_t0);
-  perfPhase('동기화 후 홈·허브');refreshHomeIfOpen(); // 첫 동기화가 끝난 시점에 홈이 열려 있으면 받아온 최신 데이터로 다시 그림
+  refreshHomeIfOpen(); // 첫 동기화가 끝난 시점에 홈이 열려 있으면 받아온 최신 데이터로 다시 그림
   _chRefreshIfOpen(); // 앱을 켜자마자 콘텐츠 허브에 들어간 경우 — 받아온 데이터로 채움
-  perfPhase('주간 리포트 보완');maybeBackfillWeeklyReports(); // 지난주 리포트 보완 생성(월요일 한정) — 동기화로 지난주 데이터가 최신이 된 직후
-  perfPhase('syncAll');syncAll().finally(()=>perfPhase('syncAll 끝')); // initSync가 안 다루는 것(하루한줄 주간분·이번 달 콘텐츠·남은 대기 재시도 등)을 이어서 한 번
+  maybeBackfillWeeklyReports(); // 지난주 리포트 보완 생성(월요일 한정) — 동기화로 지난주 데이터가 최신이 된 직후
+  syncAll(); // 남은 업로드 대기와, 전부 받는 동안 바뀐 것을 이어서 한 번(보통 요청 1번)
 }
 // 앱 시작 동기화에 걸린 시간 기록(최근 10회) — 설정 > 기기 저장 줄에 최근·평균으로 표시. 스플래시 길이 점검용(2026-12-04).
 function _logInitSyncMs(ms){
@@ -16171,7 +16313,7 @@ setTimeout(checkAndRecoverPushSubscription, 1500);
   while(!_initSyncDone&&Date.now()<deadline){
     await new Promise(res=>setTimeout(res,100));
   }
-  perfPhase('스플래시 닫기');hideSplash();
+  hideSplash();
   // 1시간 리마인드 알림으로 콜드 스타트된 경우 — 스플래시가 완전히 사라진 뒤에만 메모 모달을 띄운다.
   syncBirthdayFromServer(); // 서버에 저장된 생일을 로컬 사본(스플래시용)과 맞춤
   _openFromNotificationUrl(); // 알림 탭으로 열린 경우(URL 파라미터)에만 팝업

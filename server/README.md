@@ -10,7 +10,7 @@
 | `functions/materialize-recurring/` | 반복 할일·일정 실체화 (v6, 예약 작업 비밀값 검사, 한국 날짜 기준) | Supabase Edge Function |
 | `functions/weekly-backup/` | 주간 자동 백업 → R2 `backups/` (v1, 아래 '자동 백업' 참고) | Supabase Edge Function |
 | `functions/compare-calendars/` | 애플 캘린더 → 이이코토 일정 동기화 (v7, 예약 작업 비밀값 또는 앱 키 검사, `ics.ts` 포함) | Supabase Edge Function |
-| `functions/scrap-title/` | 스크랩 링크의 제목 가져오기 (v1, 앱 키 검사, 외부 웹 주소만 허용) | Supabase Edge Function |
+| `functions/scrap-title/` | 스크랩 링크의 제목 가져오기 (v2, 앱 키 검사, 외부 웹 주소만 허용. 단축어용 DB 함수 scrap_title_parse와 제목 규칙이 같으니 함께 고칠 것) | Supabase Edge Function |
 | `workers/iikoto-img-proxy.js` | 포스터·표지 이미지 중계 | Cloudflare Worker |
 | `workers/ocr-prox.js` | 구글 비전 OCR 중계 | Cloudflare Worker |
 | `workers/aladin-book-proxy.js` | 책 페이지 수 조회 — 2026-12-02 알라딘 OpenAPI 종료로 국립중앙도서관 ISBN 서지정보 API로 교체(인증키는 워커 Secret `NL_CERT_KEY`, 워커 이름은 그대로) | Cloudflare Worker |
@@ -57,3 +57,9 @@
 
 ## 옛 식사 표 삭제 (2026-12-01)
 - `meals`(하루 1행) 표 삭제. 425끼니 모두 `meal_entries`에 있는 것을 확인한 뒤 지움. 마지막 내용(144행)은 R2 자동 백업 `iikoto-2026-11-29.json.gz` 등에 1년간 남음. 앱 수동 백업 목록에서도 뺌.
+
+## 바뀐 것만 받는 동기화 (2026-12-29)
+- 기록 표 17개에 `sync_mark` 트리거 3개씩(추가·수정·삭제). 바뀔 때마다 `sync_state.ver`를 올리고 `sync_marks`에 (표, 날짜·달·이름)별 번호를 남김. 어디서 고쳐도(앱·이이타비·맥 위젯·단축어·예약 작업) 잡힘.
+- 앱은 `rpc/sync_changes(p_since)` 한 번으로 바뀐 목록만 받아 그것만 내려받음(app.js `_syncDown`·`SYNC_DOWN`). 하루의 첫 실행, 앱 파일이 바뀐 뒤, 번호표를 못 읽을 때는 전부 받음.
+- 새 표를 동기화에 넣을 때: 서버 트리거 목록(functions.sql)과 app.js `SYNC_DOWN` 두 곳에 추가.
+- 비상시: `drop function public.sync_changes(bigint)`만 하면 앱은 예전처럼 전부 받기로 돌아감.

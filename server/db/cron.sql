@@ -74,3 +74,8 @@ select cron.schedule('backup-stale-check-daily', '17 0 * * *', $$
   where not exists (select 1 from public.backup_log where ok and created_at > now() - interval '8 days')
     and not exists (select 1 from public.alerts where source_type='backup_stale' and source_cid=to_char(now() at time zone 'Asia/Seoul','YYYY-MM-DD'));
 $$);
+
+-- 매일 03:40 KST — 예약 작업 실행 로그는 최근 7일만(2026-12-29, 지우는 규칙이 없어 107MB까지 쌓였음)
+select cron.schedule('cleanup-cron-logs-daily', '40 18 * * *', $$
+  delete from cron.job_run_details where end_time < now() - interval '7 days'
+$$);
