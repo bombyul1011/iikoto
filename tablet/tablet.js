@@ -1965,7 +1965,8 @@ function renderMonthCal(y,mo,d){
     const fut=dk>todayDk;
     const evHtml=(evBy[dk]||[]).map(e=>`<div class="mcal-ev" style="--t:var(--ev-${e.cat}-text,var(--ev-etc-text));--b:var(--ev-${e.cat}-bg,var(--ev-etc-bg));">${e.time?`<span>${e.time}</span>`:''}${escapeHtml(e.text||'')}</div>`).join('');
     const sl=!fut&&sleepBy[dk]!=null?`<span class="mcal-sl">${Math.floor(sleepBy[dk]/60)}:${pad(sleepBy[dk]%60)}</span>`:'';
-    const tx=!fut&&one[dk]?`<div class="mcal-tx">${escapeHtml(one[dk])}</div>`:'';
+    // 하루한줄 — 넓은 화면은 글 그대로, 좁은 화면(휴대폰)은 '썼다' 표시만(.mcal-txm, CSS로 전환)
+    const tx=!fut&&one[dk]?`<div class="mcal-tx">${escapeHtml(one[dk])}</div><i class="ti ti-pencil mcal-txm" aria-hidden="true"></i>`:'';
     const set=checkedBy[dk];
     const dots=!fut&&set?habits.filter(h=>set.has(_habitCheckKeyOf(h))).map(h=>`<i style="background:${HABIT_COLOR_BORDER_MAP[h.color]?`rgba(var(--pal-${h.color}-rgb),0.95)`:'var(--tm)'}"></i>`).join(''):'';
     html+=`<div class="mcal-cell${wd>=5?' we':''}${dk===todayDk?' today':''}${fut?' fut':''}" onclick="mcalOpenDay('${dk}')"><div class="mcal-top"><span class="mcal-n">${day}</span>${sl}</div>${evHtml}${tx}<div class="mcal-dots">${dots}</div></div>`;
@@ -2127,11 +2128,14 @@ async function renderMonthTimetable(y,mo,contentsData){
 
   el.innerHTML=`<div class="tt-head-row"><div class="tt-cat-fixed-sp"></div><div class="tt-head-scroll" data-tt="1"><div class="tt-head-dates">${headHtml}</div></div></div><div>${rowsHtml}</div>`;
 
-  // 여러 행(카테고리별 트랙)과 헤더가 각각 독립 스크롤 컨테이너라 가로 스크롤을 서로 동기화
+  _ttSyncScroll(el);
+}
+// 칸 트랙(콘텐츠 타임라인·습관·운동) — 헤더와 행마다 따로인 가로 스크롤을 한 줄처럼 함께 넘기도록 동기화
+function _ttSyncScroll(el){
   const allScrolls=el.querySelectorAll('[data-tt]');
   allScrolls.forEach(s=>{
     s.addEventListener('scroll',()=>{
-      allScrolls.forEach(o=>{if(o!==s)o.scrollLeft=s.scrollLeft;});
+      allScrolls.forEach(o=>{if(o!==s&&o.scrollLeft!==s.scrollLeft)o.scrollLeft=s.scrollLeft;});
     });
   });
 }
@@ -2204,6 +2208,7 @@ function renderMonthHabits(y,mo,habitsData,prevChecks,exBlocks){
   }
   html+=`<div class="mh-ex"><span><b>${ex.length}</b>회 운동</span><span><b>${Math.floor(exMin/60)}</b>시간 ${exMin%60}분</span>${kindTxt?`<span>${kindTxt}</span>`:''}<span class="mh-wks"><small class="mh-wk-lbl">주 ${EX_WEEK_GOAL}회</small>${weeksHtml}</span></div>`;
   el.innerHTML=html;
+  _ttSyncScroll(el);
 }
 
 // ── 이번 달 감상 — 모아보기(정사각 포스터 가로 스크롤 + 누르면 그 작품의 감상 로그) ↔ 타임라인(콘텐츠 타임라인 그대로) ──
