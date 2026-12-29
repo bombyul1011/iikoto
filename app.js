@@ -8860,7 +8860,7 @@ function submitScrap(){
   inp.value='';inp.style.height='';
   const m=v.match(/https?:\/\/[^\s<>"']+/),cid=genCid(),cat=SCRAP_CATS[_scrCat]?_scrCat:null,p={created:Date.now(),cat};
   if(m){
-    const url=m[0].replace(/[),.\]]+$/,'');let site='';try{site=new URL(url).hostname.replace(/^(www|m)\./,'');}catch(e){}
+    const url=m[0].replace(m[0].includes('(')?/[,.\]]+$/:/[),.\]]+$/,'');let site='';try{site=new URL(url).hostname.replace(/^(www|m)\./,'');}catch(e){}
     Object.assign(p,{kind:'link',url,site,note:v.replace(m[0],' ').replace(/\s+/g,' ').trim()||null});
   }else Object.assign(p,{kind:'text',body:v});
   rowPut('scrap',cid,p);
@@ -8884,12 +8884,21 @@ async function _scrFillTitles(){
 }
 function renderScrapSheet(){
   const r=rowFind('scrap',_scrSheetCid),el=document.getElementById('scrap-sheet-body');if(!r)return closeSheet('scrap-sheet');
-  el.innerHTML=`<div class="h">${escapeHtml(_scrTitle(r))}</div><div class="s">${escapeHtml((r.kind==='text'?'글':r.site||'링크')+' · '+_scrDay(r.created))}</div>
+  el.innerHTML=`${r.kind==='text'?`<div class="h">${escapeHtml(_scrTitle(r))}</div>`:`<textarea class="h ed" id="scrap-title-inp" rows="1" aria-label="제목" placeholder="제목" autocomplete="off" oninput="_scrFit(this)" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();this.blur();}" onchange="scrapSheetTitle(this.value)">${escapeHtml(_scrTitle(r))}</textarea>`}<div class="s">${escapeHtml((r.kind==='text'?'글':r.site||'링크')+' · '+_scrDay(r.created))}</div>
     <div class="scr-cats">${Object.entries(SCRAP_CATS).map(([k,c])=>`<button type="button" class="${r.cat===k?'on':''}" style="${_scrVar(c.pal)}" onclick="scrapSheetCat('${k}')"><i class="ti ${c.icon}" aria-hidden="true"></i>${c.label}</button>`).join('')}</div>
     <input class="scr-note" id="scrap-note-inp" aria-label="내 메모" placeholder="왜 저장했는지 한 줄 (선택)" autocomplete="off" value="${escapeAttr(r.note||'')}" onchange="scrapSheetNote(this.value)">
     <div class="sheet-item" onclick="scrapSheetStar()"><i class="ti ti-star${r.star?'-filled':''}" style="font-size:18px;color:rgb(215,165,15);" aria-hidden="true"></i>${r.star?'계속 둘 것으로 표시됨':'계속 둘 것으로 표시'}</div>
     <div class="sheet-item" onclick="scrapSheetTodo()"><i class="ti ti-checklist" style="font-size:18px;color:var(--ts);" aria-hidden="true"></i>할 일로 보내기</div>
     <div class="sheet-item del" onclick="scrapSheetDelete()"><i class="ti ti-trash" style="font-size:18px;color:var(--pal-rose-text);" aria-hidden="true"></i>삭제</div>`;
+  const t=document.getElementById('scrap-title-inp');if(t)requestAnimationFrame(()=>_scrFit(t));
+}
+// 제목은 눌러서 바로 고침 — 줄 수에 맞춰 높이가 늘어남. 비우면 원래대로
+function _scrFit(t){t.style.height='auto';t.style.height=t.scrollHeight+'px';}
+function scrapSheetTitle(v){
+  const r=rowFind('scrap',_scrSheetCid);if(!r)return;
+  v=v.replace(/\s+/g,' ').trim();
+  if(v&&v!==_scrTitle(r))_scrPatch({title:v});
+  const t=document.getElementById('scrap-title-inp');if(t){t.value=_scrTitle(rowFind('scrap',_scrSheetCid));_scrFit(t);}
 }
 function _scrPatch(p){rowPut('scrap',_scrSheetCid,p);renderScraps();}
 function scrapSheetCat(k){const r=rowFind('scrap',_scrSheetCid);if(!r)return;_scrPatch({cat:r.cat===k?null:k});if(_scrFresh===r.cid){_scrFresh=null;renderScraps();}renderScrapSheet();}
