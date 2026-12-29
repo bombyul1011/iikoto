@@ -417,7 +417,6 @@ const CAT_ICON_META={
 // ── 상태 ──
 let _selectedDate=logicalTodayDate();
 let _currentTab='today';
-let _wcalDate=new Date();
 
 // ══════════════════════════════════════════════════════════
 // 사이드바 접기/펼치기 (아이패드 미니처럼 화면이 좁을 때 메인 영역을 넓혀줌)
@@ -430,10 +429,8 @@ function toggleSidebar(){
   const collapsed=side.classList.toggle('collapsed');
   btn.classList.toggle('collapsed',collapsed);
   try{localStorage.setItem(SIDEBAR_COLLAPSE_KEY,collapsed?'1':'0');}catch(e){}
-  // 오늘탭(타임라인)은 사이드바 펼침 여부에 따라 좌우반반/세로스택 레이아웃이 바뀌므로(CSS) 트랙도 재계산.
-  // CSS 트랜지션(.32s)이 끝난 뒤 실제 폭이 안정된 시점에 측정해야 정확함.
-  // (탭 이름이 'timeline'→'today'로 바뀐 뒤 이 조건이 옛 이름으로 남아 재계산이 안 되던 것 수정)
-  if(_currentTab==='today')setTimeout(loadTimelineTab,340);
+  // 오늘탭 — 폭이 바뀌면 메모 줄바꿈이 달라지므로 오른쪽 기록 배치만 다시 계산(CSS 트랜지션 .32s 뒤)
+  if(_currentTab==='today')setTimeout(_tlPlaceLog,340);
 }
 
 
@@ -955,52 +952,7 @@ function openPhotoViewerArchive(src,text,dk,time){
 function closePhotoViewerArchive(){
   document.getElementById('pv-ov').classList.remove('on');
 }
-// 2026-09-13: 일반 메모(memos 테이블)와 콘텐츠 감상메모(contents.notes[])를 합쳐 시간순으로 함께 보여줌 —
-// "오늘의 감상" 카드가 이미 진행률·감상시간을 보여주므로, 여기서는 코멘트 텍스트만 작품 이름표와 함께 노출.
-// contents는 loadTimelineTab에서 이미 조회한 배열을 그대로 받아 재사용(별도 쿼리 없음).
-async function renderTodayMemos(dk,contents,finalReviews){
-  const el=document.getElementById('today-memos');
-  const memosRaw=await supaFetch(`memos?date_key=eq.${dk}&order=memo_time.asc`);
-  const contentNotes=[];
-  (contents||[]).forEach(c=>{
-    (c.notes||[]).forEach(n=>{
-      if(n.dk!==dk||!n.text)return;
-      contentNotes.push({memo_time:n.time||'',text:n.text,isContentNote:true,contentTitle:c.title||n.title||'',contentCat:c.content_cat,contentPoster:c.poster||null});
-    });
-  });
-  // 완결 총평(review) — 본앱 getContentMemoItemsForDate와 동일하게 감상메모와 함께 통합 표시(음악 제외는 조회 시점에 이미 필터링됨).
-  (finalReviews||[]).forEach(c=>{
-    if(!c.review)return;
-    contentNotes.push({memo_time:c.review_saved_time||'',text:c.review,isContentNote:true,contentTitle:c.title||'',contentCat:c.content_cat,contentPoster:c.poster||null});
-  });
-  if((!memosRaw||!memosRaw.length)&&!contentNotes.length){el.innerHTML='<div class="empty-msg">오늘 남긴 메모가 없어요</div>';return;}
-  // DB order는 단순 문자열순이라 00:00~03:59 기록이 맨 앞으로 와버림 — 새벽 4시 컷 기준으로 재정렬(본앱과 동일 규칙).
-  // 콘텐츠 메모도 같은 정렬 기준(toSortKey)으로 섞어서 전체를 하나의 시간순 목록으로 만듦.
-  const memos=[...(memosRaw||[]),...contentNotes].sort((a,b)=>toSortKey(a.memo_time)-toSortKey(b.memo_time));
-  el.innerHTML=memos.map(m=>{
-    let todClass='';
-    if(m.memo_time){
-      const h=parseInt(m.memo_time.split(':')[0],10);
-      todClass=h>=5&&h<12?' tod-morning':h>=12&&h<18?' tod-afternoon':' tod-night';
-    }
-    const timeHtml=m.memo_time||'';
-    if(m.isContentNote){
-      const meta=WCAL_CAT_META[m.contentCat]||{icon:'ti-stack-2',color:'rgba(150,150,150,1)'};
-      const posterStyle=m.contentPoster?`background-image:url('${m.contentPoster}');`:`background:${meta.color};display:flex;align-items:center;justify-content:center;`;
-      const posterIcon=m.contentPoster?'':`<i class="ti ${meta.icon}" style="color:#fff;font-size:15px;" aria-hidden="true"></i>`;
-      return `<div class="memo-item${todClass}"><div class="memo-time-col"><div class="memo-time">${timeHtml}</div><div class="memo-content-poster" style="${posterStyle}">${posterIcon}</div></div><div class="memo-txt memo-txt-content"><div class="memo-content-title">${escapeHtml(m.contentTitle)}</div><div class="memo-content-txt">${escapeHtml(m.text)}</div></div></div>`;
-    }
-    // 사진메모 — 본앱 renderMemos와 동일 조건(photo_url 존재)·마크업(52px 썸네일+텍스트, placeholder→로드 시 페이드인, 텍스트 없으면 "사진")
-    if(m.photo_url){
-      const txt=escapeHtml(m.text||'');
-      return `<div class="memo-item${todClass}"><div class="memo-time">${timeHtml}</div><div class="memo-txt memo-txt-photo"><div class="memo-photo-wrap"><div class="memo-photo-placeholder"><i class="ti ti-photo" aria-hidden="true"></i></div><img class="memo-photo-thumb memo-photo-thumb-static" src="${m.photo_url}" alt="" loading="lazy" onload="this.classList.add('loaded');this.previousElementSibling.classList.add('hide');" onerror="this.previousElementSibling.classList.add('hide');"></div><span class="memo-photo-text">${txt}</span></div></div>`;
-    }
-    return `<div class="memo-item${todClass}"><div class="memo-time">${timeHtml}</div><div class="memo-txt">${escapeHtml(m.text)}</div></div>`;
-  }).join('');
-  // 정렬 순서는 그대로(시간순) 두고, 첫 화면 노출은 최신(마지막) 메모가 보이도록 스크롤을 맨 아래로
-  el.scrollTop=el.scrollHeight;
-}
-// ── 오늘의 메모 카드 — 검색 ──
+// ── 메모 검색(오늘탭 타임라인 카드 오른쪽 위) ──
 function toggleMemoSearch(){
   const box=document.getElementById('memo-search-box');
   const toggle=document.getElementById('memo-search-toggle');
@@ -1095,14 +1047,9 @@ function _contentsByCidMap(contents){
   (contents||[]).forEach(c=>{if(c.client_id)m[c.client_id]=c;});
   return m;
 }
-// rhythm_blocks(cat='enjoy')에서 "dk+cid" 기준 감상 세션(시작~끝 시각, 총분)을 뽑는 공용 헬퍼.
-// 본앱 renderWatchCalDetail의 sessionRanges/totalMin 로직과 동일 규칙 — 콘텐츠 모아보기 상세(_cgridDetailHtml)와
-// 로그 모아보기(_chCollectNoteSource) 양쪽에서 공용으로 사용(중복 제거 통합).
+// rhythm_blocks(cat='enjoy')에서 "dk+cid" 기준 감상 세션(시작~끝 시각, 총분)을 뽑음 — 월간탭 감상 로그 패널이 사용.
 // 반환: {byKey:{'{dk}|{cid}':{ranges:[{start,end}],totalMin}}, noCid:[{dk,cat,title,ranges,totalMin}]}
-// noCid는 content_cid 없이 텍스트로만 남은 구버전 리듬블록(수동추가분 등) — cid 매칭 실패해도 시간은 표시되어야 함.
-// 2026-09-13: 한때 content_cid 없는 블록을 제목으로 역매칭하는 폴백을 넣었었으나, 본앱 등록 구조 수정으로
-// 신규 블록은 항상 cid가 채워지고, 과거 null 데이터도 서버 확인 결과 텍스트조차 없는 완전 유실 2건뿐이라
-// (역매칭으로도 복구 불가능) 폴백을 제거하고 원래의 단순 형태로 되돌림.
+// noCid는 content_cid 없이 텍스트로만 남은 구버전 리듬블록.
 function _enjoySessionsByDkCid(rblocks,contentsByCid){
   const byKey={};
   const noCidMap={}; // "{dk}|{cat}|{title}" → 세션 누적(구버전 폴백용)
@@ -1126,59 +1073,22 @@ function _enjoySessionsByDkCid(rblocks,contentsByCid){
   });
   return {byKey,noCid:Object.values(noCidMap)};
 }
-// 세션 배열(ranges)+총분을 본앱과 동일한 "HH:MM-HH:MM, ... (총 N분)" 텍스트로 조립.
-function _sessionRangesText(sess){
-  if(!sess||!sess.ranges||!sess.ranges.length)return '';
-  const rangesText=sess.ranges.map(r=>`${r.start}-${r.end}`).join(', ');
-  return `${rangesText} (총 ${sess.totalMin}분)`;
-}
-// ── 콘텐츠 통합 로그(진행률+감상시간) 공용 조회 헬퍼 (2026-09-12 구조 개편) ──
-// "콘텐츠 모아보기 상세"와 "로그 모아보기" 양쪽이 각자 content_daily_log/rhythm_blocks를 따로 조회하고
-// 날짜범위도 각자 계산하던 것을 하나로 통합. 범위 계산 실수(예: watching 콘텐츠의 end_date=null로 인한
-// 조회범위 누락, 2026-09-12 골드 선셋 버그)가 재발해도 이 함수 한 곳만 고치면 되도록 함.
-//
-// 호출부는 두 종류의 범위 요구가 있어 rangeMode로 구분:
-//  - 'cid'  : 날짜 범위 없이 cid 목록 전체 이력을 가져옴(콘텐츠 상세뷰용). 내부적으로 실제 데이터가
-//             존재하는 날짜(로그/메모/오늘)까지 자동으로 rhythm_blocks 범위를 넓혀 절대 놓치지 않음.
-//  - 'range': 호출부가 지정한 startDk~endDk 범위로 양쪽 다 조회(달력 월 등 고정 기간 뷰용).
-//
-// cidContents: 조회 대상 cid를 뽑아낼 콘텐츠 배열(화면 필터링된 목록이어도 됨 — 이 목록의 client_id들만 조회).
-// matchContents: cid→콘텐츠 매칭(카테고리 판정 등)에 쓸 원본 배열. 화면 필터링 이전의 전체 목록을 넘길 것 —
-//   필터링된 목록만 넘기면 지난달 등록돼 이번달까지 진행중인 콘텐츠가 매칭 실패하는 문제가 재발함
-//   (골드 선셋 사례). 생략 시 cidContents로 폴백.
-// 반환: {logsByCid:{cid:[content_daily_log row,...]}, sessByDkCid:{'{dk}|{cid}':{ranges,totalMin}}, sessNoCid:[...]}
-async function _loadContentLogsAndSessions(cidContents,rangeMode,startDk,endDk,matchContents){
+// ── 콘텐츠 감상 로그 조회 — 기간(startDk~endDk) 안의 진행 기록(content_daily_log)과 감상 리듬(rhythm_blocks cat=enjoy) ──
+// cidContents: 조회할 콘텐츠 목록. matchContents: 리듬 블록의 content_cid를 콘텐츠와 맞출 원본 목록(화면에서 거르기 전 전체 —
+//   지난달 등록돼 이번 달까지 보는 중인 콘텐츠도 매칭되도록). 생략 시 cidContents.
+// 반환: {logsByCid:{cid:[log row,...]}, sessByDkCid:{'{dk}|{cid}':{ranges,totalMin}}, sessNoCid:[...]}
+async function _loadContentLogsAndSessions(cidContents,startDk,endDk,matchContents){
   const cids=[...new Set((cidContents||[]).map(c=>c.client_id).filter(Boolean))];
   const empty={logsByCid:{},sessByDkCid:{},sessNoCid:[]};
   if(!cids.length)return empty;
   const cidFilter=cids.map(c=>`"${c}"`).join(',');
-  const logQuery=rangeMode==='range'
-    ?`content_daily_log?content_cid=in.(${cidFilter})&date_key=gte.${startDk}&date_key=lte.${endDk}&order=date_key.asc`
-    :`content_daily_log?content_cid=in.(${cidFilter})&order=date_key.asc`;
-  const rows=(await supaFetch(logQuery))||[];
+  const [rows,rblocks]=await Promise.all([
+    supaFetch(`content_daily_log?content_cid=in.(${cidFilter})&date_key=gte.${startDk}&date_key=lte.${endDk}&order=date_key.asc`),
+    supaFetch(`rhythm_blocks?date_key=gte.${startDk}&date_key=lte.${endDk}&cat=eq.enjoy`)
+  ]);
   const logsByCid={};
-  rows.forEach(r=>{
-    if(!logsByCid[r.content_cid])logsByCid[r.content_cid]=[];
-    logsByCid[r.content_cid].push(r);
-  });
-  let rbStartDk=startDk,rbEndDk=endDk;
-  if(rangeMode!=='range'){
-    // 'cid' 모드 — 콘텐츠의 start_date/end_date만으로 범위를 잡으면 status='watching'(진행중, end_date=null)
-    // 콘텐츠는 등록일 하루로 범위가 고정돼 그 이후 여러 날~수개월치 감상시간이 통째로 누락됨. 실제 데이터가
-    // 존재하는 날짜(로그/메모/오늘)를 모두 반영해 범위를 넓혀야 진행 기간에 관계없이 항상 정확함.
-    const todayDk=dateKey(new Date());
-    const dks=[...new Set([
-      ...(cidContents||[]).flatMap(c=>[c.start_date,c.end_date]).filter(Boolean),
-      ...(cidContents||[]).filter(c=>c.status==='watching').map(()=>todayDk),
-      ...rows.map(r=>r.date_key).filter(Boolean),
-      ...(cidContents||[]).flatMap(c=>(c.notes||[]).map(n=>n.dk)).filter(Boolean)
-    ])].sort();
-    rbStartDk=dks.length?dks[0]:null;
-    rbEndDk=dks.length?dks[dks.length-1]:null;
-  }
-  const rblocks=rbStartDk?((await supaFetch(`rhythm_blocks?date_key=gte.${rbStartDk}&date_key=lte.${rbEndDk}&cat=eq.enjoy`))||[]):[];
-  const contentsByCid=_contentsByCidMap(matchContents||cidContents);
-  const {byKey,noCid}=_enjoySessionsByDkCid(rblocks,contentsByCid);
+  (rows||[]).forEach(r=>{(logsByCid[r.content_cid]=logsByCid[r.content_cid]||[]).push(r);});
+  const {byKey,noCid}=_enjoySessionsByDkCid(rblocks||[],_contentsByCidMap(matchContents||cidContents));
   return {logsByCid,sessByDkCid:byKey,sessNoCid:noCid};
 }
 // rhythm_blocks에서 start_time/end_time을 분 단위로 파싱해 카테고리별로 합산(자정 넘김 자동 보정) — 공통 헬퍼.
@@ -1268,105 +1178,6 @@ function computeRhythmBlocksRawTablet(sleep,meals,manual,contentsByCid){
 function toHHMMFromMin(min){
   const m=((min%1440)+1440)%1440;
   return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
-}
-
-// 오늘의 감상 — "오늘 진행중 상태"가 아니라 감상달력과 동일한 기준(오늘 날짜에 실제로 감상 기록이 찍힌 항목:
-// 드라마/영화/책은 rhythm_blocks, 음악은 contents.start_date)으로 수집. (본앱에서 입력 UI가 없어진 수동 추가분 wcal_manual은 서버에 기록이 없어 읽지 않음)
-// 최근 것부터 최대 2개까지 절반씩 나눠 보여주고, 3개 이상이면 존재감 낮은 작은 배지(+N)로만 표시.
-function _todayReadingItemHtml(item){
-  const meta=WCAL_CAT_META[item.cat]||{icon:'ti-stack-2',color:'rgba(150,150,150,1)',label:''};
-  const coverStyle=item.poster?`background-image:url('${item.poster}');`:`background:${meta.color};`;
-  const coverIcon=item.poster?'':`<i class="ti ${meta.icon}" style="color:#fff;font-size:16px;" aria-hidden="true"></i>`;
-  // 드라마/독서/영화 모두 "오늘 이만큼 봤어요"를 시간으로 통일 표기 — 퍼센트 진행률은
-  // 감상달력·콘텐츠 모아보기 등 다른 곳에서 이미 볼 수 있어 여기서는 시간이 더 직관적이라는 판단.
-  // durationMin이 없는 경우(리듬 기록도 없고 완결 러닝타임도 없는 영화, 음악 등)는 기존처럼 카테고리 라벨만.
-  const subLine=item.durationMin?_fmtDur(item.durationMin):(meta.label||'');
-  return `<div class="rd-cur-book-sm">
-    <div class="rd-cur-cover-sm" style="${coverStyle}display:flex;align-items:center;justify-content:center;">${coverIcon}</div>
-    <div class="rd-cur-info-sm"><div class="rd-cur-title-sm">${escapeHtml(item.title||'')}</div><div class="rd-cur-pct-sm">${subLine}</div></div>
-  </div>`;
-}
-function renderTodayReading(dk,rblocks,contents){
-  const el=document.getElementById('today-reading');
-  const items=[];
-  const seen=new Set();
-  const push=(cat,title,poster)=>{
-    const key=cat+'|'+title;
-    if(seen.has(key)||!title)return;
-    seen.add(key);
-    items.push({cat,title,poster:poster||null});
-  };
-  const contentsByCid=_contentsByCidMap(contents);
-  // 드라마/독서/영화는 오늘 기록된 리듬 블록(시작~종료 시각)을 같은 작품끼리 합산해 "오늘 실제로 쓴 시간"을 구함.
-  // 하루에 나눠서 여러 번 기록해도(오전에 좀 보고 저녁에 이어보고) 전부 더해서 하나의 총 시간으로 보여줌.
-  // content_cid가 있으면 정확히 매칭, 없는 구버전 블록은 텍스트 파싱으로 폴백(_parseEnjoyBlock 참고).
-  const durMinByKey={};
-  (rblocks||[]).forEach(b=>{
-    if(!b.start_time||!b.end_time)return;
-    const parsed=_parseEnjoyBlock(b,contentsByCid);
-    if(!parsed)return;
-    const {cat,title}=parsed;
-    const mins=_blockDurMin(b);
-    const key=cat+'|'+title;
-    durMinByKey[key]=(durMinByKey[key]||0)+mins;
-    if(cat==='drama'||cat==='book'||cat==='movie')push(cat,title);
-  });
-  (contents||[]).filter(c=>c.content_cat==='music'&&c.start_date===dk).forEach(c=>push('music',c.title,c.poster));
-  // 영화 — 오늘 실제 감상 기록(리듬 블록)이 있으면 위 루프에서 이미 push됐으므로, 여기서는 리듬 기록이 없는 경우만 추가:
-  // 하루짜리(당일 시작~종료) 또는 완결일이 오늘인 경우. status==='watching'만으로는 추가하지 않음 —
-  // 시청을 시작해두고 며칠간 이어보지 않아도 status가 계속 watching으로 남아있어, 실제로 오늘 안 본 영화까지
-  // 매일 "오늘의 감상"에 잡혀 콘텐츠가 1개뿐인데도 점 인디케이터가 뜨는 버그가 있었음.
-  (contents||[]).filter(c=>c.content_cat==='movie').forEach(c=>{
-    const key='movie|'+(c.title||'');
-    if(durMinByKey[key])return; // 이미 오늘 리듬 기록으로 push됨
-    const isToday=c.start_date===dk||c.end_date===dk;
-    if(isToday)push('movie',c.title,c.poster);
-  });
-  // 포스터/상태 매칭 — 오늘 넘어온 contents 목록에서 같은 제목의 poster·status·total_unit(영화 완결 러닝타임)을 찾아 붙임
-  const posterByTitle={},statusByTitle={},totalUnitByTitle={};
-  (contents||[]).forEach(c=>{
-    if(c.content_cat==='music'||!c.title)return;
-    posterByTitle[c.title]=c.poster||null;
-    statusByTitle[c.title]=c.status||null;
-    if(c.total_unit)totalUnitByTitle[c.title]=c.total_unit;
-  });
-  items.forEach(it=>{
-    if(it.cat==='music')return;
-    if(!it.poster)it.poster=posterByTitle[it.title]||null;
-    const key=it.cat+'|'+it.title;
-    if(durMinByKey[key]){
-      it.durationMin=durMinByKey[key]; // 드라마/독서/(리듬기록 있는)영화 — 오늘 실제로 쓴 시간
-    }else if(it.cat==='movie'&&statusByTitle[it.title]==='done'&&totalUnitByTitle[it.title]){
-      it.durationMin=totalUnitByTitle[it.title]; // 완결 영화 — 리듬 기록이 없으면 러닝타임(total_unit=분)을 그대로 감상시간으로
-    }
-  });
-
-  if(!items.length){el.innerHTML='<div class="empty-msg">오늘 감상한 콘텐츠가 없어요</div>';return;}
-  const lblEl=el.previousElementSibling; // .card-lbl — "오늘의 감상" 제목, 점 인디케이터를 그 옆에 붙임
-  if(items.length===1){
-    el.innerHTML=`<div class="rd-cur-row">${_todayReadingItemHtml(items[0])}</div>`;
-    if(lblEl)lblEl.querySelectorAll('.tl-reading-dots').forEach(d=>d.remove());
-    return;
-  }
-  // 2개 이상 — 카드를 클릭하면 다음 항목으로 전환(가로스크롤은 다른 카드의 flex 제약과 계속 충돌해 포기),
-  // 점 인디케이터는 카드 하단이 아니라 "오늘의 감상" 제목 옆 오른쪽 끝에 표시(하단은 카드 경계에 잘려 잘 안 보였음).
-  const slidesHtml=items.map((it,i)=>`<div class="tl-reading-slide${i===0?' on':''}">${_todayReadingItemHtml(it)}</div>`).join('');
-  const dotsHtml=items.map((_,i)=>`<span class="tl-reading-dot${i===0?' on':''}"></span>`).join('');
-  el.innerHTML=`<div class="tl-reading-slider" onclick="advanceTodayReadingSlide(this)" data-idx="0" data-count="${items.length}">${slidesHtml}</div>`;
-  if(lblEl){
-    lblEl.querySelectorAll('.tl-reading-dots').forEach(d=>d.remove());
-    lblEl.insertAdjacentHTML('beforeend',`<span class="tl-reading-dots">${dotsHtml}</span>`);
-  }
-}
-function advanceTodayReadingSlide(sliderEl){
-  const count=parseInt(sliderEl.dataset.count,10);
-  let idx=parseInt(sliderEl.dataset.idx,10);
-  idx=(idx+1)%count;
-  sliderEl.dataset.idx=idx;
-  sliderEl.querySelectorAll('.tl-reading-slide').forEach((el,i)=>el.classList.toggle('on',i===idx));
-  const lblEl=sliderEl.parentElement&&sliderEl.parentElement.previousElementSibling;
-  const dotsEl=lblEl&&lblEl.querySelector('.tl-reading-dots');
-  if(dotsEl)dotsEl.querySelectorAll('.tl-reading-dot').forEach((el,i)=>el.classList.toggle('on',i===idx));
 }
 
 function closeReportPanel(){
@@ -2037,7 +1848,6 @@ function renderMonthWellnessCard(cur,prev,body,bodyPrev,lastBody){
   el.innerHTML=`<div class="wsleep2-grid">
     ${item('ti-tools-kitchen-2','rgba(var(--pal-orange-rgb),0.3)','var(--pal-orange-text)','외식',cur.out,'끼',`지난달 ${prev.out}`)}
     ${item('ti-glass-full','rgba(var(--pal-rose-rgb),0.25)','var(--pal-rose-text)','음주',cur.al,'일',`지난달 ${prev.al}`)}
-    ${item('ti-run','rgba(255,175,200,0.3)','rgba(178,60,105,0.85)','운동',cur.ex,'회',`지난달 ${prev.ex}`)}
     ${bodyItem}
   </div>`;
 }
@@ -2053,50 +1863,124 @@ function _bodyInRange(recs,fromDk,toDk){
 // 월간탭
 // ══════════════════════════════════════════════════════════
 let _monthCalDate=new Date();
+const EX_WEEK_GOAL=3; // 운동 주간 목표(주 3회) — 습관·운동 카드의 주별 동그라미 수
+let _mcalHidden=new Set(); // 달력 보기 필터에서 끈 항목(ev 일정 · tx 하루한줄 · sl 수면 · dots 습관) — 달을 옮겨도 유지
 async function loadMonthTab(){
   _monthCalDate=new Date(_selectedDate);
   const y=_monthCalDate.getFullYear(),mo=_monthCalDate.getMonth();
   document.getElementById('month-title').textContent=`${y}년 ${mo+1}월`;
   const mk=monthKeyOf(_monthCalDate);
   const prevMk=monthKeyOf(new Date(y,mo-1,1));
-  _wcalDate=new Date(_monthCalDate);
+  const dim=new Date(y,mo+1,0).getDate();
+  const startDk=`${mk}-01`,endDk=`${mk}-${pad(dim)}`;
 
-  // 감상달력/콘텐츠모아보기/콘텐츠타임라인 세 배너가 공통으로 쓰는 당월·전월 contents,
-  // 습관모아보기/월통계바가 공통으로 쓰는 습관목록+체크기록을 각각 한 번만 조회해서 공유
-  // — 예전엔 각 함수가 자기 몫만큼 동일한 쿼리를 따로 날려 중복 요청했음.
-  const [goalRows,curContents,prevContents,habitsList,habitChecksMonth,mMealRows,mExRows,bodyRecs]=await Promise.all([
+  // 달력·습관·감상·몸식사가 함께 쓰는 조회를 한 번에. 일정은 지난달에 시작해 이번 달로 이어지는 연속일정까지 잡으려고 전월부터.
+  const [goalRows,curContents,prevContents,habitsList,habitChecksMonth,habitChecksPrev,mMealRows,mExRows,exMonth,bodyRecs,onelineRows,sleepRows,eventRows]=await Promise.all([
     supaFetch(`goal_notes?note_key=eq.${encodeURIComponent('mgoal:'+mk)}`),
     supaFetch(`contents?month_key=eq.${mk}`),
     supaFetch(`contents?month_key=eq.${prevMk}`),
     supaFetch(`habits?order=sort_order.asc`),
-    supaFetch(`habit_checks?date_key=gte.${mk}-01&date_key=lte.${mk}-31`),
-    supaFetch(`meal_entries?date_key=gte.${prevMk}-01&date_key=lte.${mk}-31&select=date_key,menu,eating_out,alcohol`),
-    supaFetch(`${WL_EXERCISE_SELECT}&date_key=gte.${prevMk}-01&date_key=lte.${mk}-31`),
-    supaFetch(`body_records?order=date_key.asc&select=date_key,fat_pct,muscle`)
+    supaFetch(`habit_checks?date_key=gte.${startDk}&date_key=lte.${endDk}`),
+    supaFetch(`habit_checks?date_key=gte.${prevMk}-01&date_key=lte.${prevMk}-31`),
+    supaFetch(`meal_entries?date_key=gte.${prevMk}-01&date_key=lte.${endDk}&select=date_key,menu,eating_out,alcohol`),
+    supaFetch(`${WL_EXERCISE_SELECT}&date_key=gte.${prevMk}-01&date_key=lte.${endDk}`),
+    supaFetch(`rhythm_blocks?cat=eq.exercise&date_key=gte.${startDk}&date_key=lte.${endDk}&select=date_key,start_time,end_time,text`),
+    supaFetch(`body_records?order=date_key.asc&select=date_key,fat_pct,muscle`),
+    supaFetch(`goal_notes?note_key=gte.oneline:${startDk}&note_key=lte.oneline:${endDk}&select=note_key,lines`),
+    supaFetch(`sleep?date_key=gte.${startDk}&date_key=lte.${endDk}&select=date_key,sleep_time,wake_time`),
+    supaFetch(`todos?is_event=eq.true&date_key=gte.${prevMk}-01&date_key=lte.${endDk}&select=date_key,text,event_time,event_cat,event_end_date`)
   ]);
-  const mb=_bodyInRange(bodyRecs,mk+'-01',mk+'-31');
-  renderMonthWellnessCard(_wellnessFlowOf(mMealRows,mExRows,mk+'-01',mk+'-31'),_wellnessFlowOf(mMealRows,mExRows,prevMk+'-01',prevMk+'-31'),mb.body,mb.bodyPrev,mb.lastBody);
+  const mb=_bodyInRange(bodyRecs,startDk,endDk);
+  renderMonthWellnessCard(_wellnessFlowOf(mMealRows,mExRows,startDk,endDk),_wellnessFlowOf(mMealRows,mExRows,prevMk+'-01',prevMk+'-31'),mb.body,mb.bodyPrev,mb.lastBody);
   const contentsData={cur:curContents||[],prev:prevContents||[]};
   const habitsData={habits:habitsList||[],checks:habitChecksMonth||[]};
   renderMonthGoals(goalRows&&goalRows[0]);
+  renderMonthCal(y,mo,{onelines:onelineRows||[],sleep:sleepRows||[],events:eventRows||[],habits:habitsList||[],checks:habitChecksMonth||[]});
+  renderMonthHabits(y,mo,habitsData,habitChecksPrev||[],exMonth||[]);
 
   // 서로 의존관계 없는 배너 렌더는 병렬로 처리
   await Promise.all([
     renderMonthTimetable(y,mo,contentsData),
-    renderMonthHabits(y,mo,habitsData),
     renderMonthStatBar(y,mo,habitsData),
     renderMonthQuotes(y,mo),
-    renderMonthContentGrid(y,mo,contentsData),
-    renderWatchCal(contentsData),
-    _cgridMode==='timeline'?renderContentNoteTimeline(contentsData):Promise.resolve()
+    renderMonthGallery(y,mo,contentsData)
   ]);
 }
 
+// 이번 달 목표 — 머리말 한 줄(깃발 아이콘 + 목표를 ' · '로 이어서)
 function renderMonthGoals(row){
   const el=document.getElementById('month-goals');
   const lines=(row&&Array.isArray(row.lines))?row.lines.filter(l=>l&&l.trim()):[];
-  if(!lines.length){el.innerHTML='<div class="empty-msg">등록된 목표가 없어요</div>';return;}
-  el.innerHTML=lines.map(l=>`<div class="mgoal-row"><span>${escapeHtml(l)}</span></div>`).join('');
+  el.innerHTML=lines.length?`<i class="ti ti-flag-3" aria-hidden="true"></i>${lines.map(l=>escapeHtml(l)).join(' · ')}`:'';
+}
+
+// ── 일정 · 하루한줄 달력 — 날짜 칸마다 일정(카테고리 색·시각·이름) → 하루한줄 → 체크한 습관 점, 오른쪽 위 잔 시간 ──
+const MCAL_FILTERS=[
+  {k:'ev',label:'일정',icon:'ti-calendar-event',pal:'lavender'},
+  {k:'tx',label:'하루한줄',icon:'ti-pencil',pal:'yellow'},
+  {k:'sl',label:'수면',icon:'ti-moon',pal:'sky'},
+  {k:'dots',label:'습관',icon:'ti-chart-donut',pal:'mint'}
+];
+function _renderMcalFilter(){
+  const el=document.getElementById('mcal-filter');if(!el)return;
+  // 본앱 스크랩 필터와 같은 모양 — 평소엔 아이콘만, 켜진 것만 자기 색으로 이름과 함께
+  el.innerHTML=MCAL_FILTERS.map(f=>{
+    const on=!_mcalHidden.has(f.k);
+    return `<button type="button" class="${on?'on':''}" style="--k:var(--pal-${f.pal}-text)" aria-label="${f.label}" aria-pressed="${on}" title="${f.label}" onclick="toggleMcalFilter('${f.k}')"><i class="ti ${f.icon}" aria-hidden="true"></i>${on?f.label:''}</button>`;
+  }).join('');
+  const cal=document.getElementById('month-cal');
+  if(cal)MCAL_FILTERS.forEach(f=>cal.classList.toggle('no-'+f.k,_mcalHidden.has(f.k)));
+}
+function toggleMcalFilter(k){
+  if(_mcalHidden.has(k))_mcalHidden.delete(k);else _mcalHidden.add(k);
+  _renderMcalFilter();
+}
+function renderMonthCal(y,mo,d){
+  const el=document.getElementById('month-cal');
+  const mk=`${y}-${pad(mo+1)}`;
+  const dim=new Date(y,mo+1,0).getDate();
+  const todayDk=dateKey(logicalTodayDate());
+  const lead=(new Date(y,mo,1).getDay()+6)%7; // 월요일 시작
+  const one={};
+  d.onelines.forEach(r=>{const t=Array.isArray(r.lines)?r.lines.join(' '):(r.lines||'');if(t.trim())one[r.note_key.slice(8)]=t.trim();});
+  const sleepBy={};
+  d.sleep.forEach(r=>{const m=_sleepDurMinOf(r);if(m!=null)sleepBy[r.date_key]=m;});
+  // 일정 — 연속일정은 걸친 날마다(이번 달 범위만), 시각은 시작일에만
+  const evBy={};
+  d.events.forEach(e=>{
+    const end=e.event_end_date&&e.event_end_date>e.date_key?e.event_end_date:e.date_key;
+    for(let t=new Date(e.date_key+'T00:00:00');dateKey(t)<=end;t.setDate(t.getDate()+1)){
+      const dk=dateKey(t);if(!dk.startsWith(mk))continue;
+      (evBy[dk]=evBy[dk]||[]).push({text:e.text,time:dk===e.date_key?(e.event_time||''):'',cat:e.event_cat||'etc'});
+    }
+  });
+  Object.values(evBy).forEach(list=>list.sort((a,b)=>(a.time||'99').localeCompare(b.time||'99')));
+  const habits=_getHabitsActiveInRange(d.habits,`${mk}-01`,`${mk}-${pad(dim)}`);
+  const checkedBy={};
+  d.checks.forEach(c=>{(checkedBy[c.date_key]=checkedBy[c.date_key]||new Set()).add(c.habit_name);});
+  let html=['월','화','수','목','금','토','일'].map((w,i)=>`<div class="mcal-dow${i>=5?' we':''}">${w}</div>`).join('');
+  html+='<div class="mcal-cell pad"></div>'.repeat(lead);
+  for(let day=1;day<=dim;day++){
+    const dk=`${mk}-${pad(day)}`,wd=(lead+day-1)%7;
+    const fut=dk>todayDk;
+    const evHtml=(evBy[dk]||[]).map(e=>`<div class="mcal-ev" style="--t:var(--ev-${e.cat}-text,var(--ev-etc-text));--b:var(--ev-${e.cat}-bg,var(--ev-etc-bg));">${e.time?`<span>${e.time}</span>`:''}${escapeHtml(e.text||'')}</div>`).join('');
+    const sl=!fut&&sleepBy[dk]!=null?`<span class="mcal-sl">${Math.floor(sleepBy[dk]/60)}:${pad(sleepBy[dk]%60)}</span>`:'';
+    const tx=!fut&&one[dk]?`<div class="mcal-tx">${escapeHtml(one[dk])}</div>`:'';
+    const set=checkedBy[dk];
+    const dots=!fut&&set?habits.filter(h=>set.has(_habitCheckKeyOf(h))).map(h=>`<i style="background:${HABIT_COLOR_BORDER_MAP[h.color]?`rgba(var(--pal-${h.color}-rgb),0.95)`:'var(--tm)'}"></i>`).join(''):'';
+    html+=`<div class="mcal-cell${wd>=5?' we':''}${dk===todayDk?' today':''}${fut?' fut':''}" onclick="mcalOpenDay('${dk}')"><div class="mcal-top"><span class="mcal-n">${day}</span>${sl}</div>${evHtml}${tx}<div class="mcal-dots">${dots}</div></div>`;
+  }
+  el.innerHTML=html;
+  _renderMcalFilter();
+  _ensureBareonbatangLoaded();
+}
+// 날짜 칸을 누르면 그날 오늘탭으로
+function mcalOpenDay(dk){
+  switchTab('today'); // 오늘탭 진입은 날짜를 오늘로 되돌리므로, 진입 뒤에 고른 날짜로 다시 그림(앞선 로드는 세대 토큰으로 무시됨)
+  _selectedDate=new Date(dk+'T00:00:00');
+  _sideCalDate=new Date(_selectedDate);
+  renderMiniCal();
+  loadTimelineTab();
 }
 
 // ── 콘텐츠 타임라인 — 전체 폭 한줄(%기반), 스와이프 불필요하게 31일치를 카드 폭에 맞춰 표시 ──
@@ -2113,255 +1997,10 @@ function isContentEndedInMonthTablet(c,targetMk){
   return (c.end_date||c.start_date||'').slice(0,7)===targetMk;
 }
 // 본앱 computeContentMonthlyList와 동일 규칙: 완결은 종료월에 한 번, 진행중은 오늘이 속한 달에서만 노출
-// ── 콘텐츠 아카이브(그리드형) ──
-let _cgridFilter='all';
-let _cgridStatusFilter='all'; // 'all'|'watching'|'done' — 카테고리 필터와 별개 축, AND로 함께 적용
-let _cgridContents=[]; // 현재 달(또는 연간) 콘텐츠 원본 캐시(필터 전환 시 재조회 없이 재사용)
-let _cgridYearMode=false;
-// 카테고리 필터 칩도 상태필터와 동일한 순환 배지 방식 — 탭할 때마다 전체→도서→드라마→영화→음악→전체 순환.
-const CGRID_CAT_CYCLE=['all','book','drama','movie','music'];
-const CGRID_CAT_META={
-  all:{label:'전체',icon:'ti-stack-2'},
-  book:{label:'도서',icon:'ti-book'},
-  drama:{label:'드라마',icon:'ti-device-tv'},
-  movie:{label:'영화',icon:'ti-movie'},
-  music:{label:'음악',icon:'ti-music'}
-};
-function cycleCgridFilter(){
-  const idx=CGRID_CAT_CYCLE.indexOf(_cgridFilter);
-  _cgridFilter=CGRID_CAT_CYCLE[(idx+1)%CGRID_CAT_CYCLE.length];
-  _updateCgridFilterChipUI();
-  _renderCgridFromCache();
-}
-function _updateCgridFilterChipUI(){
-  const el=document.getElementById('cgrid-cat-chip');if(!el)return;
-  const meta=CGRID_CAT_META[_cgridFilter];
-  el.className=`cgrid-status-chip cat-${_cgridFilter}`;
-  el.innerHTML=`<i class="ti ${meta.icon}" aria-hidden="true"></i>${_cgridFilter==='all'?'':meta.label}`;
-}
-// 상태필터 칩 하나를 탭할 때마다 전체→진행중→완결→전체 순환. 칩 자체가 현재 상태를 표시(라벨+색)하는 토글 배지.
-const CGRID_STATUS_CYCLE=['all','watching','done'];
-const CGRID_STATUS_META={all:{label:'전체',icon:'ti-apps'},watching:{label:'진행중',icon:'ti-player-play'},done:{label:'완결',icon:'ti-check'}};
-function cycleCgridStatusFilter(){
-  const idx=CGRID_STATUS_CYCLE.indexOf(_cgridStatusFilter);
-  _cgridStatusFilter=CGRID_STATUS_CYCLE[(idx+1)%CGRID_STATUS_CYCLE.length];
-  _updateCgridStatusChipUI();
-  _renderCgridFromCache();
-}
-function _updateCgridStatusChipUI(){
-  const el=document.getElementById('cgrid-status-chip');if(!el)return;
-  const meta=CGRID_STATUS_META[_cgridStatusFilter];
-  el.className=`cgrid-status-chip status-${_cgridStatusFilter}`;
-  el.innerHTML=`<i class="ti ${meta.icon}" aria-hidden="true"></i>${_cgridStatusFilter==='all'?'':meta.label}`;
-}
-// 제목 옆 "연간모아보기" 토글 — 켜면 그 순간 보고 있던 연도 전체를, 끄면 다시 이번 월로 복귀
-async function toggleCgridYearMode(){
-  _cgridYearMode=!_cgridYearMode;
-  document.getElementById('cgrid-year-toggle').classList.toggle('on',_cgridYearMode);
-  if(_cgridYearMode){
-    await _loadCgridYearly(_monthCalDate.getFullYear());
-  }else{
-    await renderMonthContentGrid(_monthCalDate.getFullYear(),_monthCalDate.getMonth());
-  }
-}
-async function _loadCgridYearly(y){
-  const rows=await supaFetch(`contents?month_key=like.${y}-*`);
-  const belongsHere=c=>{
-    if(_isContentFinished(c))return true;
-    return c.status==='watching'&&y===new Date().getFullYear();
-  };
-  // 정렬 기준: last_activity_at(스톱워치 최근 활동, 2026-09-11 본앱과 동일 기준 통일) 우선, 없으면 created로 폴백.
-  _cgridContents=(rows||[]).filter(belongsHere).sort((a,b)=>(b.last_activity_at||b.created||0)-(a.last_activity_at||a.created||0));
-  await _loadCgridLogsFor(_cgridContents,rows||[]);
-  _cgridFilter='all';
-  _cgridStatusFilter='all';
-  _updateCgridFilterChipUI();
-  _updateCgridStatusChipUI();
-  _renderCgridFromCache();
-}
-async function renderMonthContentGrid(y,mo,contentsData){
-  const mk=`${y}-${pad(mo+1)}`;
-  const prevMk=monthKeyOf(new Date(y,mo-1,1));
-  const isSameMonth=mk===monthKeyOf(new Date());
-  _cgridFilter='all';
-  _cgridStatusFilter='all';
-  _cgridYearMode=false;
-  const yearToggleEl=document.getElementById('cgrid-year-toggle');
-  if(yearToggleEl)yearToggleEl.classList.remove('on');
-  _updateCgridFilterChipUI();
-  _updateCgridStatusChipUI();
-  const curRows=contentsData?contentsData.cur:await supaFetch(`contents?month_key=eq.${mk}`);
-  const prevRows=contentsData?contentsData.prev:await supaFetch(`contents?month_key=eq.${prevMk}`);
-  const belongsHere=c=>{
-    if(_isContentFinished(c))return isContentEndedInMonthTablet(c,mk);
-    return c.status==='watching'&&isSameMonth;
-  };
-  _cgridContents=[...(curRows||[]).filter(belongsHere),...(prevRows||[]).filter(belongsHere)]
-    .sort((a,b)=>(b.last_activity_at||b.created||0)-(a.last_activity_at||a.created||0));
-  // 2026-09-12: 리듬블록 cid 매칭용 contentsByCid는 화면 카드 필터링(belongsHere) 이전의 원본 전체를 써야 함 —
-  // belongsHere로 걸러진 목록만 넘기면, 지난달 등록돼 아직 진행중인 콘텐츠가 이번 달 카드 목록엔 없어서
-  // 그 콘텐츠의 리듬블록 content_cid가 매칭 실패하고 시간이 아예 안 뜨는 버그가 있었음(골드 선셋 사례).
-  await _loadCgridLogsFor(_cgridContents,[...(curRows||[]),...(prevRows||[])]);
-  _renderCgridFromCache();
-}
-// 콘텐츠 모아보기 상세(Timeline)에 감상로그(그날 진행률·시간)를 코멘트와 함께 병합해 보여주기 위한 캐시.
-// 실제 조회/병합은 공용 헬퍼 _loadContentLogsAndSessions('cid' 모드)가 담당.
-let _cgridLogsByCid={};
-// 감상 세션(시작~끝 시각) 캐시 — "{cid}|{dk}" 키. 진행률 로그와 별개 소스(rhythm_blocks)라 별도 캐시로 관리.
-let _cgridSessionsByCidDk={};
-async function _loadCgridLogsFor(contents,cidSource){
-  // cid 매칭은 화면 필터링 이전의 원본(cidSource, 없으면 contents로 폴백)을 사용 — belongsHere로 걸러진
-  // contents만 쓰면 지난달 등록돼 진행중인 콘텐츠가 매칭 실패하는 문제가 있었음.
-  const {logsByCid,sessByDkCid}=await _loadContentLogsAndSessions(contents,'cid',null,null,cidSource||contents);
-  _cgridLogsByCid=logsByCid;
-  _cgridSessionsByCidDk={};
-  Object.keys(sessByDkCid).forEach(key=>{
-    const [dk,cid]=key.split('|');
-    _cgridSessionsByCidDk[cid+'|'+dk]=sessByDkCid[key];
-  });
-}
-// 카테고리+상태 필터를 함께 적용 — _renderCgridFromCache/toggleCgridDetail에서 공용
-function _cgridFilteredList(){
-  let list=_cgridFilter==='all'?_cgridContents:_cgridContents.filter(c=>c.content_cat===_cgridFilter);
-  if(_cgridStatusFilter==='watching')list=list.filter(c=>c.status==='watching');
-  else if(_cgridStatusFilter==='done')list=list.filter(c=>_isContentFinished(c));
-  return list;
-}
-function _renderCgridFromCache(){
-  const el=document.getElementById('month-content-grid');
-  if(!el)return;
-  const list=_cgridFilteredList();
-  _cgridActiveId=null;
-  if(!list.length){el.innerHTML='<div class="empty-msg">이 달엔 해당하는 콘텐츠가 없어요</div>';return;}
-  el.innerHTML=`<div class="cgrid-grid" id="cgrid-grid-inner">${_cgridRowsHtml(list)}</div>`;
-}
-// 3개씩 행 단위로 렌더 — 펼침 영역을 그 행 바로 뒤에 3칸 전체폭으로 삽입하기 위해 행 경계를 알아야 함
-function _cgridRowsHtml(list){
-  let html='';
-  for(let i=0;i<list.length;i+=3){
-    const row=list.slice(i,i+3);
-    html+=row.map(c=>_cgridItemHtml(c)).join('');
-    const activeInRow=row.find(c=>c.id===_cgridActiveId);
-    html+=`<div class="cgrid-detail-row-wrap${activeInRow?' on':''}" id="cgrid-detail-wrap-${i}">${activeInRow?_cgridDetailHtml(activeInRow):''}</div>`;
-  }
-  return html;
-}
-let _cgridActiveId=null;
 function _cgridPeriodLabel(c){
   const s=c.start_date,e=c.end_date;
   if(s&&e&&s!==e)return `${s.slice(5).replace('-','.')}~${e.slice(5).replace('-','.')}`;
   return (e||s||'').slice(5).replace('-','.');
-}
-// 본앱 _cmrDetailBodyHtml과 동일한 구조 — 진행률 바, 완결 총평(Comment), 감상 메모(Timeline)를 함께 표시.
-// (본앱의 "시청 시작" 스톱워치 버튼은 태블릿 상세뷰 성격상 제외.)
-// 감상 요약 한 줄 포맷 — 본앱 formatWatchSummary와 동일 규칙(snake_case 필드만 다름, 서버 원본 그대로 사용).
-function formatWatchSummaryTablet(c){
-  if(!c||!c.watched_days_count)return null; // 데이터 없으면 표시 안 함(리듬 기록 없이 등록/완결된 경우 등)
-  const h=Math.floor((c.watched_seconds||0)/3600),m=Math.floor(((c.watched_seconds||0)%3600)/60);
-  const timeStr=h>0?`${h}시간 ${m}분`:`${m}분`;
-  return `${c.watch_span_days||c.watched_days_count}일 중 ${c.watched_days_count}일 감상 · 총 ${timeStr}`;
-}
-function _cgridDetailHtml(c){
-  const period=_cgridPeriodLabel(c);
-  const stars=c.stars>0?`<span class="cgrid-detail-stars">${renderStarDisplayHtml(c.stars)}</span>`:'';
-  const isMusic=c.content_cat==='music';
-  // 재생 — 음악만, music_url이 등록돼 있을 때만. 본앱 _cmrDetailBodyHtml의 musicPlayBtnHtml과 동일 로직/스타일.
-  const musicPlayBtnHtml=isMusic&&c.music_url?`<span class="pl-item-play music-play-btn" style="background:rgba(160,105,180,.18);border:1px solid rgba(160,105,180,.45);" onclick="event.stopPropagation();window.location.href='${c.music_url.replace(/'/g,"\\'")}'"><i class="ti ti-player-play-filled" style="color:rgba(160,105,180,1);" aria-hidden="true"></i></span>`:'';
-  // 음악 상세 헤더는 좌측 가수명 / 우측 날짜+재생버튼 구조(요청 반영). 그 외 카테고리는 기존 날짜+별점 구조 유지.
-  const artistDetailHtml=isMusic&&c.author?`<span class="cgrid-detail-artist">${escapeHtml(c.author)}</span>`:'';
-  const dateWithPlayHtml=`<span class="cgrid-detail-date-play">${period?`<span class="cgrid-detail-row-date"><i class="ti ti-calendar" style="font-size:12px;" aria-hidden="true"></i>${period}</span>`:''}${musicPlayBtnHtml}</span>`;
-  const topRow=isMusic
-    ?((artistDetailHtml||period||musicPlayBtnHtml)?`<div class="cgrid-detail-row">${artistDetailHtml||'<span></span>'}${dateWithPlayHtml}</div>`:'')
-    :((period||stars)?`<div class="cgrid-detail-row"><span class="cgrid-detail-row-date">${period?`<i class="ti ti-calendar" style="font-size:12px;" aria-hidden="true"></i>${period}`:''}</span>${stars}</div>`:'');
-  // 음악 — 앨범명/발매연도, 가수명 아래 별도 줄로 표시.
-  const musicMetaHtml=isMusic&&(c.album||c.release_year)?`<div class="cgrid-detail-music-meta">${escapeHtml(c.album||'')}${c.album&&c.release_year?' · ':''}${c.release_year||''}</div>`:'';
-  // 진행률 바 — 드라마/영화 모두 진행중(watching)일 때만 표시. 완결 시엔 회차/러닝타임을 끝까지
-  // 갱신했다는 보장이 없어(특히 영화는 애초에 회차 개념이 없어 current_unit이 항상 0으로 남음) 완결
-  // 콘텐츠에 0%로 잘못 노출되는 문제가 있었음 — 독서와 동일 기준으로 통일.
-  let progressHtml='';
-  if((c.content_cat==='drama'||c.content_cat==='movie')&&c.status==='watching'&&c.total_unit){
-    const cur=Math.min(c.current_unit||0,c.total_unit);
-    const pct=Math.round((cur/c.total_unit)*100);
-    const unitLabel=c.content_cat==='drama'?'화':'분';
-    progressHtml=`<div class="cgrid-progress-bar">
-      <div class="cgrid-progress-track"><div class="cgrid-progress-fill" style="width:${pct}%;"></div></div>
-      <div class="cgrid-progress-label">${cur}/${c.total_unit}${unitLabel}</div>
-    </div>`;
-  }else if(c.content_cat==='book'&&c.status==='watching'){
-    // 2026-08-29 통합: 책 진행률도 이제 c 자체(total_unit/current_unit/unit_label)에 있음 — drama/movie와 동일 패턴.
-    if(c.unit_label==='percent'&&c.current_unit!=null){
-      const pct=Math.round(Math.min(c.current_unit||0,100));
-      progressHtml=`<div class="cgrid-progress-bar">
-        <div class="cgrid-progress-track"><div class="cgrid-progress-fill" style="width:${pct}%;"></div></div>
-        <div class="cgrid-progress-label">${pct}%</div>
-      </div>`;
-    }else if(c.unit_label==='pages'&&c.total_unit){
-      const cur=Math.min(c.current_unit||0,c.total_unit);
-      const pct=Math.round((cur/c.total_unit)*100);
-      progressHtml=`<div class="cgrid-progress-bar">
-        <div class="cgrid-progress-track"><div class="cgrid-progress-fill" style="width:${pct}%;"></div></div>
-        <div class="cgrid-progress-label">${cur}/${c.total_unit}쪽</div>
-      </div>`;
-    }
-  }
-  // 감상 요약(본앱에서 완결 확정 시점에 계산해 저장한 스냅샷) — 값 없으면 표시 안 함(본앱과 동일).
-  const watchSummary=formatWatchSummaryTablet(c);
-  const watchSummaryHtml=watchSummary?`<div class="cgrid-watch-summary"><i class="ti ti-clock" aria-hidden="true"></i> ${escapeHtml(watchSummary)}</div>`:'';
-  const finalHtml=c.review?`<div class="cgrid-detail-final"><span class="cgrid-detail-final-lbl">Comment :</span> ${escapeHtml(c.review)}</div>`:'';
-  // 2026-09-12: 진행률(content_daily_log)과 감상세션 시각(rhythm_blocks)을 같은 날짜(dk) 기준으로 병합해 표시.
-  // 시간 표시는 본앱 renderWatchCalDetail과 동일 규칙(HH:MM-HH:MM, ... (총 N분)) — 드라마/영화/책 공통.
-  // 같은 날 로그와 코멘트가 모두 있으면 로그(진행률) 줄이 위, 코멘트가 아래로 오도록 한 항목에 합쳐서 표시.
-  const notesByDk={};
-  (c.notes||[]).forEach(n=>{if(n.dk)notesByDk[n.dk]=n;});
-  const logsByDk={};
-  (_cgridLogsByCid[c.client_id]||[]).forEach(r=>{logsByDk[r.date_key]=r;});
-  const sessDks=Object.keys(_cgridSessionsByCidDk).filter(k=>k.startsWith(c.client_id+'|')).map(k=>k.split('|')[1]);
-  const allDks=[...new Set([...Object.keys(notesByDk),...Object.keys(logsByDk),...sessDks])].sort((a,b)=>b.localeCompare(a));
-  const tlUnitLabel=c.content_cat==='drama'?'화':(c.content_cat==='movie'?'분':'p');
-  const notesHtml=allDks.length?`<div class="cgrid-detail-notes${c.review?' with-final':''}">
-    <div class="cgrid-detail-notes-lbl">Timeline</div>
-    <div class="cgrid-detail-notes-tl">
-      ${allDks.map(dk=>{
-        const dispDate=parseInt(dk.slice(5,7),10)+'/'+parseInt(dk.slice(8,10),10);
-        const r=logsByDk[dk];
-        const n=notesByDk[dk];
-        const sess=_cgridSessionsByCidDk[c.client_id+'|'+dk];
-        let logLine='';
-        if(r&&c.content_cat!=='drama'){ // 드라마는 회차 진행률 표기 생략(시간만 표시) — 요청 반영, 2026-09-12
-          const progText=r.unit==='percent'?`${r.percent_after!=null?r.percent_after:0}%`:(r.unit_after!=null?`${r.unit_after}${tlUnitLabel}`:'');
-          const amountText=r.amount_read>0?(r.unit==='percent'?`+${r.amount_read}%`:`+${r.amount_read}${tlUnitLabel}`):'';
-          logLine=[progText,amountText].filter(Boolean).join(' · ');
-        }
-        const timeText=_sessionRangesText(sess);
-        logLine=[logLine,timeText].filter(Boolean).join(' · ');
-        const logHtml=logLine?`<div class="cgrid-detail-note-log">${logLine}</div>`:'';
-        const noteHtml=n?`<span>${escapeHtml(n.text||'')}</span>`:'';
-        return `<div class="cgrid-detail-note-item"><span class="cgrid-detail-note-date">${dispDate}</span><div>${logHtml}${noteHtml}</div></div>`;
-      }).join('')}
-    </div>
-  </div>`:'';
-  return `<div class="cgrid-detail">${topRow}${musicMetaHtml}${progressHtml}${watchSummaryHtml}${finalHtml}${notesHtml}</div>`;
-}
-function _cgridItemHtml(c){
-  const meta=CAT_ICON_META[c.content_cat]||{icon:'ti-stack-2',bg:'rgba(150,150,150,1)'};
-  const thumb=c.poster
-    ?`<img class="cgrid-thumb" src="${c.poster}" />`
-    :`<div class="cgrid-thumb-fallback" style="background:${meta.bg};"><i class="ti ${meta.icon}" aria-hidden="true"></i></div>`;
-  const statusDot=c.status==='watching'?'<span class="status-badge dot">진행중</span>':'';
-  const icons=[];
-  if(c.stars>0)icons.push('<i class="ti ti-star" aria-hidden="true"></i>');
-  if(c.review||(c.notes&&c.notes.length))icons.push('<i class="ti ti-message-circle" aria-hidden="true"></i>');
-  const thumbIcons=icons.length?`<div class="cgrid-thumb-icons">${icons.join('')}</div>`:'';
-  const active=c.id===_cgridActiveId;
-  return `<div class="cgrid-item${active?' active':''}" data-cid="${c.id}" onclick="toggleCgridDetail('${c.id}')">
-    <div class="cgrid-thumb-wrap">${thumb}${statusDot}${thumbIcons}</div>
-    <div class="cgrid-title">${escapeHtml(c.title||'')}</div>
-  </div>`;
-}
-function toggleCgridDetail(id){
-  _cgridActiveId=(_cgridActiveId===id)?null:id;
-  const el=document.getElementById('cgrid-grid-inner');
-  if(el)el.innerHTML=_cgridRowsHtml(_cgridFilteredList());
 }
 async function renderMonthTimetable(y,mo,contentsData){
   const el=document.getElementById('month-tt');
@@ -2513,41 +2152,158 @@ function getHabitIcon(name){
   return rule?rule.icon:null;
 }
 const HABIT_COLOR_BORDER_MAP={mint:'var(--pal-mint-border)',pink:'var(--pal-pink-border)',sky:'var(--pal-sky-border)',yellow:'var(--pal-yellow-border)',lavender:'var(--pal-lavender-border)',orange:'var(--pal-orange-border)',warmgray:'var(--pal-warmgray-border)',lime:'var(--pal-lime-border)'};
-function getHabitIconColor(name,habitColor){
-  if(habitColor&&HABIT_COLOR_BORDER_MAP[habitColor])return HABIT_COLOR_BORDER_MAP[habitColor];
-  const rule=HABIT_ICON_RULES.find(r=>name&&r.keywords.some(k=>name.includes(k)));
-  return rule?rule.color:'var(--tm)';
-}
-async function renderMonthHabits(y,mo,habitsData){
+// ── 습관 · 운동 — 콘텐츠 타임라인과 같은 칸(22px 점선 빈칸·색 칸) 스타일. 운동 칸엔 그날 한 운동의 첫 글자(두 가지 이상이면 숫자),
+// 오른쪽에 이번 달 횟수와 지난달 대비, 아래 한 줄에 운동 요약과 주 3회 목표 동그라미. ──
+function renderMonthHabits(y,mo,habitsData,prevChecks,exBlocks){
   const el=document.getElementById('month-habits');
   const mk=`${y}-${pad(mo+1)}`;
-  const daysInMonth=new Date(y,mo+1,0).getDate();
-  const monthStartDk=`${mk}-01`,monthEndDk=`${mk}-${pad(daysInMonth)}`;
-  const habitsRaw=habitsData?habitsData.habits:(await supaFetch(`habits?order=sort_order.asc`))||[];
-  // renderWeekHabitMatrix와 동일 원칙 — 현재 시점 기준 활성 필터 대신
-  // "이 달(monthStartDk~monthEndDk) 범위 안에 하루라도 활성이었는지"로 판정. 과거/미래 달로 이동해도
-  // 그 달 기준 정확한 습관 카드만 표시됨(이번 달 새 습관이 지난 달에 뜨거나, 이번 달 archive한 습관이
-  // 지난 달에서 사라지는 문제 방지).
-  const habits=_getHabitsActiveInRange(habitsRaw,monthStartDk,monthEndDk);
-  const checks=habitsData?habitsData.checks:(await supaFetch(`habit_checks?date_key=gte.${mk}-01&date_key=lte.${mk}-${pad(daysInMonth)}`))||[];
-  if(!habits||!habits.length){el.innerHTML='<div class="empty-msg">등록된 습관 없음</div>';return;}
-  // 세로 높이가 좁아(.month-top-grid 270px 고정) 4개(1줄) 넘는 습관은 가려지고
-  // 스크롤도 부모의 overflow:hidden에 막혀 있었음 — 가로 스크롤로 전환하고, 지금 시점 기준
-  // 활성 습관을 앞에, archive된(지금은 안 하는) 습관을 뒤로 보내 처음 열었을 때 화면(4개분)엔
-  // 활성 습관만 보이고 나머지는 옆으로 스크롤해서 확인하도록 함.
-  const sortedHabits=[...habits].sort((a,b)=>{
-    const aOn=_isHabitCurrentlyOn(a)?0:1,bOn=_isHabitCurrentlyOn(b)?0:1;
-    return aOn-bOn;
+  const dim=new Date(y,mo+1,0).getDate();
+  const habits=_getHabitsActiveInRange(habitsData.habits,`${mk}-01`,`${mk}-${pad(dim)}`);
+  const checks=habitsData.checks||[];
+  if(!habits.length){el.innerHTML='<div class="empty-msg">등록된 습관 없음</div>';return;}
+  const todayDk=dateKey(logicalTodayDate());
+  const todayDay=todayDk.startsWith(mk)?+todayDk.slice(8):null;
+  const isFutureMonth=mk>todayDk.slice(0,7);
+  const exBy={};
+  (exBlocks||[]).forEach(b=>{(exBy[+b.date_key.slice(8)]=exBy[+b.date_key.slice(8)]||[]).push(b);});
+  const sorted=[...habits].sort((a,b)=>(_isHabitCurrentlyOn(a)?0:1)-(_isHabitCurrentlyOn(b)?0:1));
+  let html=`<div class="tt-head-row"><div class="tt-cat-fixed-sp"></div><div class="tt-head-scroll" data-tt="1"><div class="tt-head-dates">${Array.from({length:dim},(_,i)=>{const d=i+1;return `<span class="${d===todayDay?'mh-today':''}">${d%5===0||d===todayDay?d:''}</span>`;}).join('')}</div></div><div class="mh-n-sp"></div></div>`;
+  sorted.forEach(h=>{
+    const key=_habitCheckKeyOf(h);
+    const days=new Set(checks.filter(c=>c.habit_name===key).map(c=>+c.date_key.slice(8)));
+    const cnt=_habitCheckCountOf(h,checks),prevCnt=_habitCheckCountOf(h,prevChecks||[]);
+    const diff=cnt-prevCnt;
+    const pal=HABIT_COLOR_BORDER_MAP[h.color]?h.color:null;
+    const fill=pal?`rgba(var(--pal-${pal}-rgb),0.75)`:'rgba(var(--pal-warmgray-rgb),0.55)';
+    const badge=pal?`rgba(var(--pal-${pal}-rgb),1)`:'rgba(var(--pal-warmgray-rgb),1)';
+    const isEx=key==='exercise';
+    let cells='';
+    for(let d=1;d<=dim;d++){
+      const td=d===todayDay?' mh-td':'';
+      if(days.has(d)){
+        let t='';
+        if(isEx&&exBy[d]){t=exBy[d].length>1?String(exBy[d].length):escapeHtml((exBy[d][0].text||'').trim().charAt(0));}
+        cells+=`<div class="tt-block mh-on${td}" style="width:22px;min-width:22px;background:${fill};">${t}</div>`;
+      }else{
+        const fut=isFutureMonth||(todayDay!=null&&d>todayDay);
+        cells+=`<div class="tt-cell${fut?' mh-fut':''}${td}"></div>`;
+      }
+    }
+    const icon=getHabitIcon(h.name);
+    html+=`<div class="tt-row"><div class="tt-cat-fixed"><span class="tt-cat-badge" style="background:${badge};">${icon?`<i class="ti ${icon}" style="color:#fff;" aria-hidden="true"></i>`:''}</span><span class="tt-cat-label-txt">${escapeHtml(h.name)}</span></div><div class="tt-date-scroll" data-tt="1"><div class="tt-date-inner">${cells}</div></div><div class="mh-n"><b>${cnt}</b><small>${diff>0?'+'+diff:diff<0?diff:'±0'}</small></div></div>`;
   });
-  el.innerHTML=`<div class="habit-numbox-grid habit-numbox-hscroll">${sortedHabits.map(h=>{
-    const count=_habitCheckCountOf(h,checks);
-    const hIcon=getHabitIcon(h.name);
-    const iconColor=getHabitIconColor(h.name,h.color);
-    const inner=hIcon
-      ?`<i class="ti ${hIcon} habit-numbox-icon" style="color:${iconColor};" aria-hidden="true"></i>`
-      :`<div class="habit-numbox-name">${escapeHtml(h.name)}</div>`;
-    return `<div class="habit-numbox-card">${inner}<div class="habit-numbox-num">${count}</div></div>`;
-  }).join('')}</div>`;
+  // 운동 요약 — 리듬의 운동 기록 기준(횟수·시간·종류별), 주별 목표는 월요일 시작 주를 이번 달 안으로 잘라서
+  const ex=exBlocks||[];
+  let exMin=0;const kinds={};
+  ex.forEach(b=>{exMin+=_blockDurMin(b)||0;const k=(b.text||'운동').trim()||'운동';kinds[k]=(kinds[k]||0)+1;});
+  const kindTxt=Object.entries(kinds).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${escapeHtml(k)} ${n}`).join(' · ');
+  const lead=(new Date(y,mo,1).getDay()+6)%7;
+  let weeksHtml='';
+  for(let ws=1-lead,wi=1;ws<=dim;ws+=7,wi++){
+    const a=Math.max(ws,1),b=Math.min(ws+6,dim);
+    const n=Object.keys(exBy).filter(d=>+d>=a&&+d<=b).length;
+    const cur=todayDay!=null&&todayDay>=a&&todayDay<=b;
+    const past=!isFutureMonth&&(todayDay==null||b<todayDay);
+    weeksHtml+=`<span class="mh-wk${cur?' cur':''}${past&&n<EX_WEEK_GOAL?' miss':''}"><small>${wi}주</small>${Array.from({length:EX_WEEK_GOAL},(_,k)=>`<i class="${k<n?'on':''}"></i>`).join('')}</span>`;
+  }
+  html+=`<div class="mh-ex"><span><b>${ex.length}</b>회 운동</span><span><b>${Math.floor(exMin/60)}</b>시간 ${exMin%60}분</span>${kindTxt?`<span>${kindTxt}</span>`:''}<span class="mh-wks"><small class="mh-wk-lbl">주 ${EX_WEEK_GOAL}회</small>${weeksHtml}</span></div>`;
+  el.innerHTML=html;
+}
+
+// ── 이번 달 감상 — 모아보기(정사각 포스터 가로 스크롤 + 누르면 그 작품의 감상 로그) ↔ 타임라인(콘텐츠 타임라인 그대로) ──
+// 목록 기준은 예전 콘텐츠 모아보기와 같음: 이번 달에 완결한 것 + (이번 달이면) 보는 중인 것. 보는 중 → 완결 → 음악 순.
+let _mgalList=[],_mgalLogs={},_mgalSess={},_mgalSel=null,_mgalMonth=null,_mgalView='gal';
+function switchMonthContentView(v){
+  _mgalView=v;
+  document.querySelectorAll('#mgal-tabs span').forEach(t=>t.classList.toggle('on',t.dataset.v===v));
+  document.getElementById('month-gallery').style.display=v==='gal'?'':'none';
+  document.getElementById('month-tt').style.display=v==='tl'?'':'none';
+}
+async function renderMonthGallery(y,mo,contentsData){
+  const el=document.getElementById('month-gallery');
+  const mk=`${y}-${pad(mo+1)}`;
+  const dim=new Date(y,mo+1,0).getDate();
+  const isSameMonth=mk===monthKeyOf(logicalTodayDate());
+  const all=[...(contentsData.cur||[]),...(contentsData.prev||[])];
+  const belongs=c=>_isContentFinished(c)?isContentEndedInMonthTablet(c,mk):(c.status==='watching'&&isSameMonth);
+  const seen=new Set();
+  const list=all.filter(c=>belongs(c)&&!seen.has(c.client_id)&&seen.add(c.client_id));
+  const rank=c=>c.content_cat==='music'?2:(c.status==='watching'?0:1);
+  list.sort((a,b)=>rank(a)-rank(b)||(a.start_date||'').localeCompare(b.start_date||''));
+  _mgalList=list;_mgalMonth={y,mo,mk,dim};
+  switchMonthContentView(_mgalView);
+  if(!list.length){el.innerHTML='<div class="empty-msg">이 달엔 감상한 콘텐츠가 없어요</div>';return;}
+  const {logsByCid,sessByDkCid}=await _loadContentLogsAndSessions(list.filter(c=>c.content_cat!=='music'),`${mk}-01`,`${mk}-${pad(dim)}`,all);
+  _mgalLogs=logsByCid;_mgalSess={};
+  Object.keys(sessByDkCid).forEach(k=>{const [dk,cid]=k.split('|');(_mgalSess[cid]=_mgalSess[cid]||{})[dk]=sessByDkCid[k];});
+  // 처음엔 감상 로그가 있는 첫 작품을 펼쳐 둠(없으면 닫힌 상태)
+  if(!_mgalSel||!list.some(c=>c.client_id===_mgalSel))_mgalSel=(list.find(c=>_mgalDays(c).length)||{}).client_id||null;
+  _renderMgal();
+}
+// 그 작품을 본 날 — 감상 로그(content_daily_log)와 감상 리듬(rhythm_blocks)을 합친 날짜들
+function _mgalDays(c){
+  const cid=c.client_id;
+  return [...new Set([...(_mgalLogs[cid]||[]).map(l=>l.date_key),...Object.keys(_mgalSess[cid]||{})])].sort();
+}
+function _mgalDaySec(cid,dk){
+  const l=(_mgalLogs[cid]||[]).find(r=>r.date_key===dk);
+  const sec=l&&l.seconds?l.seconds:0;
+  const sess=(_mgalSess[cid]||{})[dk];
+  return sec||(sess?sess.totalMin*60:0);
+}
+function _mgalHm(sec){const m=Math.round(sec/60);return m>=60?`${Math.floor(m/60)}시간 ${m%60}분`:`${m}분`;}
+function selectMgal(cid){_mgalSel=_mgalSel===cid?null:cid;_renderMgal();}
+function _renderMgal(){
+  const el=document.getElementById('month-gallery');
+  const tiles=_mgalList.map(c=>{
+    const meta=CAT_ICON_META[c.content_cat]||{icon:'ti-stack-2',bg:'rgba(150,150,150,1)'};
+    const img=c.poster?`<img src="${c.poster}" alt="" loading="lazy">`:`<span class="mgal-fb" style="background:${meta.bg};"><i class="ti ${meta.icon}" aria-hidden="true"></i></span>`;
+    const st=c.content_cat==='music'?'':(c.status==='watching'?(c.content_cat==='book'?'읽는 중':'보는 중'):'완결');
+    const n=c.content_cat==='music'?0:_mgalDays(c).length;
+    return `<div class="mgal-tile${c.client_id===_mgalSel?' sel':''}" onclick="selectMgal('${c.client_id}')"><div class="mgal-sq">${img}${st?`<span class="mgal-st${c.status==='watching'?' w':''}">${st}</span>`:''}${n?`<span class="mgal-n">${n}일</span>`:''}</div><div class="mgal-tt">${escapeHtml(c.title||'')}</div><div class="mgal-ts">${(WCAL_CAT_META[c.content_cat]||{}).label||''}</div></div>`;
+  }).join('');
+  const sel=_mgalList.find(c=>c.client_id===_mgalSel);
+  el.innerHTML=`<div class="mgal-row">${tiles}</div>${sel?_mgalPanelHtml(sel):''}`;
+}
+// 감상 로그 패널 — 1~말일 막대(높이 = 그날 본 시간, 위 숫자 = 그날 본 화수/쪽수)
+function _mgalPanelHtml(c){
+  const {mk,dim}=_mgalMonth;
+  const period=_cgridPeriodLabel(c);
+  const stars=c.stars>0?`<span class="mgal-stars">${renderStarDisplayHtml(c.stars)}</span>`:'';
+  if(c.content_cat==='music'){
+    const meta=[c.author,c.album].filter(Boolean).map(escapeHtml).join(' · ');
+    return `<div class="mgal-panel"><div class="mgal-ph"><b>${escapeHtml(c.title||'')}</b><span>${[meta,period].filter(Boolean).join(' · ')}</span></div></div>`;
+  }
+  const days=_mgalDays(c);
+  const secs={};days.forEach(dk=>secs[dk]=_mgalDaySec(c.client_id,dk));
+  const mx=Math.max(1,...Object.values(secs));
+  const tot=Object.values(secs).reduce((a,b)=>a+b,0);
+  const logBy={};(_mgalLogs[c.client_id]||[]).forEach(l=>logBy[l.date_key]=l);
+  const todayDk=dateKey(logicalTodayDate());
+  const unit=c.content_cat==='drama'?'화':(c.content_cat==='book'?(c.unit_label==='percent'?'%':'쪽'):'');
+  const prog=c.total_unit?`${c.current_unit||0}/${c.total_unit}${unit==='%'?'':unit}`:'';
+  // 이 달에 남긴 감상메모(contents.notes) — 날짜별로 모아 막대엔 점, 아래엔 목록
+  const notesBy={};
+  (c.notes||[]).forEach(n=>{if(n&&n.dk&&n.text&&n.dk.startsWith(mk))(notesBy[n.dk]=notesBy[n.dk]||[]).push(n);});
+  let cols='';
+  for(let d=1;d<=dim;d++){
+    const dk=`${mk}-${pad(d)}`;const l=logBy[dk];
+    const amt=l&&l.amount_read>0?`+${l.amount_read}${unit==='%'?'%':''}`:'';
+    const k=d===1||d%5===0?' k':'';
+    const nd=notesBy[dk]?'<b class="nd"></b>':'';
+    if(secs[dk]!=null)cols+=`<div class="mgal-pc"><span class="pe">${amt}</span><div class="pb">${nd}<i style="height:${Math.max(secs[dk]/mx,0.08)*100}%"></i></div><span class="pd${k}">${d}</span></div>`;
+    else if(nd)cols+=`<div class="mgal-pc"><span class="pe"></span><div class="pb">${nd}</div><span class="pd${k}">${d}</span></div>`;
+    else cols+=`<div class="mgal-pc${dk>todayDk?' fut':''}"><span class="pe"></span><div class="pb"></div><span class="pd${k}">${d}</span></div>`;
+  }
+  const sub=[`${days.length}일`,tot?_mgalHm(tot):'',period,prog].filter(Boolean).join(' · ');
+  const reviewHtml=c.review?`<div class="mgal-review"><span>총평</span>${escapeHtml(c.review)}</div>`:'';
+  const noteDks=Object.keys(notesBy).sort();
+  const notesHtml=noteDks.length?`<div class="mgal-notes">${noteDks.map(dk=>{
+    const sec=secs[dk];
+    const meta=[`${+dk.slice(5,7)}/${+dk.slice(8)}`,sec?_mgalHm(sec):''].filter(Boolean).join(' · ');
+    return notesBy[dk].map(n=>`<div class="mgal-note"><span class="d">${meta}</span><span class="t">${escapeHtml(n.text)}</span></div>`).join('');
+  }).join('')}</div>`:'';
+  return `<div class="mgal-panel"><div class="mgal-ph"><b>${escapeHtml(c.title||'')}</b><span>${sub}</span>${stars}<span class="mgal-pn">막대 = 그날 본 시간 · 위 숫자 = 본 ${unit==='화'?'화수':'분량'}${noteDks.length?' · 점 = 메모':''}</span></div>${reviewHtml}<div class="mgal-pcs" style="grid-template-columns:repeat(${dim},minmax(0,1fr));">${cols}</div>${notesHtml}</div>`;
 }
 
 // 이번 달 미니 통계바 — 주간탭과 같은 renderStatBar: 전월 대비 증감을 "오늘과 같은 날짜까지"만 잘라서 비교.
@@ -2655,6 +2411,8 @@ async function renderMonthQuotes(y,mo){
     supaFetch(`reading_quotes?created=gte.${startMs}&created=lte.${endMs}&order=created.desc&select=text,created,book_cid,comment`),
     _ensureBareonbatangLoaded()
   ]);
+  const card=el.closest('.month-quotes-card');
+  if(card)card.classList.toggle('empty',!rows||!rows.length); // 문장이 없는 달은 카드를 한 줄로 접음
   if(!rows||!rows.length){el.innerHTML='<div class="empty-msg">이번 달 수집한 문장이 없어요</div>';return;}
   const bookCids=[...new Set(rows.map(r=>r.book_cid).filter(Boolean))];
   let bookMap={};
@@ -2684,139 +2442,13 @@ async function renderMonthQuotes(y,mo){
   }).join('');
 }
 
-// ── 감상 달력 (본앱 wcal 구조 이식, 조회 전용 — 월 이동만 가능, 등록/코멘트작성 없음) ──
+// ── 콘텐츠 종류별 표시(이름·아이콘·색) ──
 const WCAL_CAT_META={
   drama:{label:'드라마',icon:'ti-device-tv',color:'rgba(var(--pal-pink-rgb),1)'},
   movie:{label:'영화',icon:'ti-movie',color:'rgba(var(--pal-sky-rgb),1)'},
   book:{label:'책',icon:'ti-book',color:'rgba(var(--pal-yellow-rgb),1)'},
   music:{label:'음악',icon:'ti-music',color:'rgba(var(--pal-lime-rgb),1)'}
 };
-let _wcalFilter='all';
-let _wcalByDate={};
-async function wcalMonthShift(delta){
-  _wcalDate=shiftMonthStart(_wcalDate,delta);
-  await renderWatchCal();
-}
-function wcalSetFilter(cat){
-  _wcalFilter=cat;
-  renderWatchCalGrid();
-  renderWcalFilterChips();
-}
-// 드라마/영화/책은 rhythm_blocks(cat='enjoy')의 date_key가 감상일 — content_cid가 있으면 그 작품을 바로 매칭하고,
-// 없는 구버전 블록은 텍스트 접두어("드라마 - 제목" 등) 파싱으로 폴백함(_parseEnjoyBlock 참고).
-// 음악은 리듬 기록이 없어 contents(content_cat='music')의 start_date(=등록일)를 그 날의 기록으로 사용.
-async function renderWatchCal(contentsData){
-  const y=_wcalDate.getFullYear(),m=_wcalDate.getMonth();
-  const mk=`${y}-${pad(m+1)}`;
-  const prevMk=monthKeyOf(new Date(y,m-1,1));
-  document.getElementById('wcal-month-label').textContent=`${y}년 ${pad(m+1)}월`;
-  _wcalByDate={};
-  const push=(dk,item)=>{if(!_wcalByDate[dk])_wcalByDate[dk]=[];_wcalByDate[dk].push(item);};
-
-  // loadMonthTab에서 이미 조회한 당월/전월 contents가 있으면 재사용, 없으면(월 이동 등 단독 호출) 직접 조회
-  const [rblocks,curContents,prevContents]=await Promise.all([
-    supaFetch(`rhythm_blocks?date_key=gte.${mk}-01&date_key=lte.${mk}-31`),
-    contentsData?Promise.resolve(contentsData.cur):supaFetch(`contents?month_key=eq.${mk}`),
-    contentsData?Promise.resolve(contentsData.prev):supaFetch(`contents?month_key=eq.${prevMk}`)
-  ]);
-
-  const contents=curContents||[];
-  // content_cid 매칭은 당월+전월 합쳐서 조회 — 월 경계에 걸쳐 시작된 작품의 리듬 블록도 놓치지 않기 위함.
-  const contentsByCid=_contentsByCidMap([...contents,...(prevContents||[])]);
-  (rblocks||[]).forEach(b=>{
-    const parsed=_parseEnjoyBlock(b,contentsByCid);
-    if(!parsed||(parsed.cat!=='drama'&&parsed.cat!=='book'))return;
-    push(b.date_key,{cat:parsed.cat,title:parsed.title});
-  });
-  contents.filter(c=>c.content_cat==='music'&&c.start_date).forEach(c=>{
-    push(c.start_date,{cat:'music',title:c.title,poster:c.poster,cid:c.client_id||null});
-  });
-  // 영화는 리듬 기록 유무와 무관하게 contents 하나만 기준으로 판단(2026-08-25 단순화, 오늘의 감상과 동일 규칙).
-  // 달력엔 시작일 하루에만 찍음 — 하루짜리든 기간형이든 "언제부터 봤는지"가 감상 시작 지점으로 가장 명확한 기준.
-  contents.filter(c=>c.content_cat==='movie'&&c.start_date).forEach(c=>{
-    push(c.start_date,{cat:'movie',title:c.title,poster:c.poster,cid:c.client_id||null});
-  });
-
-  // 제목 역매칭은 어디까지나 폴백 — cid/poster가 이미 붙어있는 항목(음악·영화·content_cid 매칭된 드라마/독서)은 건너뜀.
-  // 남는 건 구버전 텍스트 파싱으로 들어온 항목(cid 없음)뿐이라, 동명이작 위험이 있는 지점이 이 폴백으로 국한됨.
-  const posterByTitle={},cidByTitle={};
-  [...contents,...(prevContents||[])].forEach(c=>{
-    if(c.content_cat!=='music'&&c.title){posterByTitle[c.title]=c.poster||null;cidByTitle[c.title]=c.client_id||null;}
-  });
-  Object.values(_wcalByDate).forEach(list=>list.forEach(it=>{
-    if(it.cat!=='music'&&!it.cid){it.poster=posterByTitle[it.title]||null;it.cid=cidByTitle[it.title]||null;}
-  }));
-
-  Object.keys(_wcalByDate).forEach(dk=>{
-    const seen=new Set();
-    _wcalByDate[dk]=_wcalByDate[dk].filter(it=>{
-      const key=it.cat+'|'+it.title;
-      if(seen.has(key))return false;
-      seen.add(key);return true;
-    });
-  });
-
-  renderWcalFilterChips();
-  document.getElementById('wcal-weekday-row').innerHTML=DOW_MON_START.map(d=>`<span>${d}</span>`).join('');
-  renderWatchCalGrid();
-  renderWcalMonthSummary(contents,prevContents||[],mk);
-}
-// 감상달력 하단 — 이 달의 카테고리별 완결 누계(작품 단위, 중복 없음). countContentsCompletedInRange와 동일 기준(완결/종료월 only, 진행중 미포함).
-// 음악은 완결 개념이 없어 등록 건수를 그대로 완결로 집계.
-function renderWcalMonthSummary(curContents,prevContents,mk){
-  const el=document.getElementById('wcal-month-summary');if(!el)return;
-  const belongsHere=c=>{
-    if(c.content_cat==='music')return c.start_date&&c.start_date.slice(0,7)===mk; // 등록월(mk)과 일치할 때만 카운트
-    return _isContentFinished(c)&&isContentEndedInMonthTablet(c,mk);
-  };
-  const list=[...curContents,...prevContents].filter(belongsHere);
-  const counts={drama:0,movie:0,book:0,music:0};
-  list.forEach(c=>{if(counts[c.content_cat]!==undefined)counts[c.content_cat]++;});
-  const parts=Object.keys(WCAL_CAT_META)
-    .filter(k=>counts[k]>0)
-    .map(k=>`<span class="wcal-summary-item"><i class="ti ${WCAL_CAT_META[k].icon}" aria-hidden="true"></i>${counts[k]}</span>`);
-  el.innerHTML=parts.length?parts.join(''):'<div class="wcal-summary-empty">이 달엔 기록된 감상이 없어요</div>';
-}
-function renderWcalFilterChips(){
-  const el=document.getElementById('wcal-filter-chips');if(!el)return;
-  const cats=[{key:'all',label:'전체',icon:'ti-apps'},...Object.keys(WCAL_CAT_META).map(k=>({key:k,label:WCAL_CAT_META[k].label,icon:WCAL_CAT_META[k].icon}))];
-  el.innerHTML=cats.map(c=>`<div class="wcal-filter-chip${c.key===_wcalFilter?' on':''}" data-cat="${c.key}" onclick="wcalSetFilter('${c.key}')"><i class="ti ${c.icon}" aria-hidden="true" style="font-size:12px;margin-right:3px;"></i>${c.label}</div>`).join('');
-}
-function _wcalFilteredItems(dk){
-  const items=_wcalByDate[dk]||[];
-  return _wcalFilter==='all'?items:items.filter(it=>it.cat===_wcalFilter);
-}
-function _wcalSwatch(it){
-  const m=WCAL_CAT_META[it.cat];
-  if(it.poster)return `<img src="${it.poster}" alt="">`;
-  return `<div class="wcal-cat-fallback" style="background:${m.color};"><i class="ti ${m.icon}" aria-hidden="true"></i></div>`;
-}
-function _wcalBuildThumb(items){
-  const n=items.length;
-  if(n===1)return _wcalSwatch(items[0]);
-  if(n===2)return `<div class="wcal-split2">${items.slice(0,2).map(_wcalSwatch).join('')}</div>`;
-  if(n===3)return `<div class="wcal-split3">${_wcalSwatch(items[0])}<div class="wcal-split3-bottom">${items.slice(1,3).map(_wcalSwatch).join('')}</div></div>`;
-  return `<div class="wcal-split4">${items.slice(0,4).map(_wcalSwatch).join('')}</div>${n>4?`<div class="wcal-more">+${n-4}</div>`:''}`;
-}
-function renderWatchCalGrid(){
-  const el=document.getElementById('wcal-grid');if(!el)return;
-  const y=_wcalDate.getFullYear(),m=_wcalDate.getMonth();
-  const first=new Date(y,m,1);
-  const startWeekday=(first.getDay()+6)%7;
-  const daysInMonth=new Date(y,m+1,0).getDate();
-  let html='';
-  for(let i=0;i<startWeekday;i++)html+='<div class="wcal-cell"></div>';
-  for(let d=1;d<=daysInMonth;d++){
-    const dk=`${y}-${pad(m+1)}-${pad(d)}`;
-    const items=_wcalFilteredItems(dk);
-    if(!items.length){html+=`<div class="wcal-cell"><div class="wcal-date-plain">${d}</div></div>`;continue;}
-    html+=`<div class="wcal-cell"><div class="wcal-thumb">${_wcalBuildThumb(items)}</div></div>`;
-  }
-  el.innerHTML=html;
-}
-
-
-
 // ══════════════════════════════════════════════════════════
 // 설정탭 — 글자 크기 조절(작게/기본/크게 3단계, 본앱과 동일한 textScale 저장 키/step 체계)
 // ══════════════════════════════════════════════════════════
@@ -4129,284 +3761,6 @@ function toggleMrpContentsView(){
     switchYrView(nextChip,nextChip.dataset.view);
   },{passive:true});
 })();
-
-// ══════════════════════════════════════════════════════════
-// 코멘트 모아보기(타임라인, 읽기 전용) — 본앱 로직 이식, supaFetch 기반으로 재작성
-// 완결 코멘트(contents.review+stars)와 감상 메모(contents.notes[])를 함께 모아 보여줌.
-// ══════════════════════════════════════════════════════════
-let _chNoteTimelineView='date';
-let _cgridMode='grid'; // 'grid'(콘텐츠 모아보기) | 'timeline'(로그 모아보기) — 제목을 눌러 전환
-function toggleCgridMode(){
-  _cgridMode=_cgridMode==='grid'?'timeline':'grid';
-  const isTl=_cgridMode==='timeline';
-  document.getElementById('cgrid-title-text').textContent=isTl?'로그 모아보기':'콘텐츠 모아보기';
-  document.getElementById('cgrid-title-icon').className=`ti ${isTl?'ti-timeline':'ti-stack-2'}`;
-  document.getElementById('cgrid-hdr-actions').style.display=isTl?'none':'';
-  document.getElementById('note-tl-subtabs').style.display=isTl?'':'none';
-  document.getElementById('ch-tl-type-chips').style.display=isTl?'':'none';
-  document.getElementById('month-content-grid').style.display=isTl?'none':'';
-  document.getElementById('content-note-timeline-list').style.display=isTl?'':'none';
-  if(isTl)renderContentNoteTimeline();
-}
-function switchNoteTimelineView(btn,view){
-  _chNoteTimelineView=view;
-  document.querySelectorAll('#note-tl-subtabs .rd-tab').forEach(t=>t.classList.remove('on'));
-  btn.classList.add('on');
-  renderContentNoteTimeline();
-}
-// 로그 모아보기 타입 필터 — 코멘트(감상메모)/완결(완독·완결 코멘트)/감상로그(진행률·시간), 각각 독립 토글(다중 선택).
-// 최소 1개는 항상 켜져 있어야 함(전부 꺼지면 아무것도 안 보이는 혼란 방지).
-// 로그 모아보기 타입 필터 — 코멘트(감상메모)/완결(완독·완결 코멘트)/감상로그(진행률·시간), 각각 독립 토글(다중 선택).
-// 기본은 전부 off(꺼짐=필터 없음, 전체 표시) — 칩을 누르면 그 타입만 켜져서(강조) 그것만 필터링되어 보임.
-// 콘텐츠 모아보기 상태칩(전체→진행중→완결 순환)과 달리, "아무것도 안 누르면 전체"가 기본 화면이라는 게 핵심.
-let _chTlTypeFilter={note:false,final:false,log:false};
-function toggleChTlTypeFilter(type){
-  _chTlTypeFilter[type]=!_chTlTypeFilter[type];
-  document.querySelector(`.ch-tl-type-chip[data-type="${type}"]`).classList.toggle('on',_chTlTypeFilter[type]);
-  renderContentNoteTimeline();
-}
-// 이번 달(_monthCalDate)에 속한 콘텐츠의 완결 코멘트/감상 메모/감상로그(그날 진행률·시간)를 함께 수집.
-// 2026-09-12: 콘텐츠 모아보기와 동일하게 월단위로 전환(기존엔 최근 6개월을 한번에 로드) — 월간탭 상단 네비게이션과
-// 함께 이동하도록 loadMonthTab이 넘겨주는 contentsData(당월+전월 contents)를 그대로 재사용, 없으면 자체 조회.
-async function _chCollectNoteSource(contentsData){
-  const mk=monthKeyOf(_monthCalDate);
-  const startDk=mk+'-01';
-  const endDk=mk+'-31';
-  const prevMk=monthKeyOf(new Date(_monthCalDate.getFullYear(),_monthCalDate.getMonth()-1,1));
-  let contents,prevContents;
-  if(contentsData){
-    contents=contentsData.cur||[];
-    prevContents=contentsData.prev||[];
-  }else{
-    [contents,prevContents]=await Promise.all([
-      supaFetch(`contents?month_key=eq.${mk}`),
-      supaFetch(`contents?month_key=eq.${prevMk}`)
-    ]);
-    contents=contents||[];prevContents=prevContents||[];
-  }
-  const finals=[]; // {cid,cat,title,poster,stars,review,dk}
-  const notes=[]; // {cid,cat,title,dk,text,time,updatedAt}
-  // 2026-08-29 통합: 감상 메모는 이제 contents.notes[]에 직접 있음 — 별도 goal_notes 조회/cid 매칭(_resolveBookNoteCids) 불필요.
-  contents.forEach(c=>{
-    if(c.review&&c.review.trim()){
-      finals.push({cid:c.client_id,cat:c.content_cat,title:c.title,poster:c.poster||null,stars:c.stars||0,review:c.review||'',dk:c.end_date||c.start_date||''});
-    }
-    (c.notes||[]).forEach(n=>{if(n.dk&&n.dk>=startDk&&n.dk<=endDk)notes.push({...n,cid:c.client_id,cat:c.content_cat,poster:c.poster||null});});
-  });
-  // 감상로그 — 감상시간(rhythm_blocks)과 진행률(content_daily_log)을 날짜+cid 기준으로 병합.
-  // 공용 헬퍼(_loadContentLogsAndSessions, 'range' 모드)로 조회 — 콘텐츠 모아보기 상세와 동일 로직 재사용
-  // (중복 쿼리/범위계산 제거). cid 매칭용 원본은 이번 달+전월 콘텐츠를 함께 사용(전월 등록·
-  // 이번달까지 진행중인 콘텐츠의 리듬블록 매칭 실패를 막기 위함) — 단, 실제로 타임라인에 표시되는 대상
-  // (finals/notes/logs)은 위에서 이미 이번 달 contents만으로 만들어졌으므로 전월 콘텐츠가 화면에 새로 뜨는 일은 없음.
-  const cids=[...new Set(contents.map(c=>c.client_id).filter(Boolean))];
-  const {logsByCid,sessByDkCid,sessNoCid}=await _loadContentLogsAndSessions(contents,'range',startDk,endDk,[...contents,...prevContents]);
-  const progressByDkCid={};
-  Object.values(logsByCid).forEach(rows=>rows.forEach(r=>{progressByDkCid[r.date_key+'|'+r.content_cid]=r;}));
-  const contentsByCid=_contentsByCidMap([...contents,...prevContents]);
-  const catPrefix={drama:1,movie:1,book:1};
-  const logs=[]; // {cid,cat,title,poster,dk,progText,amountText,timeText}
-  const buildProgText=(log,cat)=>{
-    if(!log||cat==='drama')return{progText:'',amountText:''}; // 드라마는 회차 진행률 표기 생략(시간만 표시) — 요청 반영, 2026-09-12
-    const unitLabel=cat==='movie'?'분':'p';
-    const progText=log.unit==='percent'?`${log.percent_after!=null?log.percent_after:0}%`:(log.unit_after!=null?`${log.unit_after}${unitLabel}`:'');
-    const amountText=log.amount_read>0?(log.unit==='percent'?`+${log.amount_read}%`:`+${log.amount_read}${unitLabel}`):'';
-    return{progText,amountText};
-  };
-  // cid로 확정된 항목 — dk+cid 기준으로 세션 시각(sessByDkCid)과 진행률(progressByDkCid)을 한 번에 합침.
-  // 음악 등 리듬 기록 기반이 아닌 카테고리는 catPrefix 체크로 제외(진행률만 있고 시간 세션이 없는 경우 방지).
-  // contentsByCid는 전월 콘텐츠까지 포함하지만, 여기서는 cids(=이번달 contents)에 있는 cid만 순회하므로
-  // 전월에만 있고 이번달엔 없는 콘텐츠가 로그에 새로 섞여 들어가는 일은 없음.
-  const cidSet=new Set(cids);
-  const allDkCidKeys=new Set([...Object.keys(sessByDkCid),...Object.keys(progressByDkCid)]);
-  allDkCidKeys.forEach(key=>{
-    const [dk,cid]=key.split('|');
-    if(!cidSet.has(cid))return;
-    const c=contentsByCid[cid];
-    if(!c||!catPrefix[c.content_cat])return;
-    const timeText=_sessionRangesText(sessByDkCid[key]);
-    const{progText,amountText}=buildProgText(progressByDkCid[key],c.content_cat);
-    if(!timeText&&!progText&&!amountText)return;
-    logs.push({cid,cat:c.content_cat,title:c.title,poster:c.poster||null,dk,progText,amountText,timeText});
-  });
-  // cid 매칭 실패한 리듬 기록(수동추가분 등, 진행률 로그는 애초에 cid 있어야만 저장되므로 시간만 표시)
-  sessNoCid.forEach(sess=>{
-    if(!catPrefix[sess.cat])return;
-    const timeText=_sessionRangesText(sess);
-    if(!timeText)return;
-    logs.push({cid:null,cat:sess.cat,title:sess.title,poster:null,dk:sess.dk,progText:'',amountText:'',timeText});
-  });
-  return {finals,notes,logs};
-}
-async function renderContentNoteTimeline(contentsData){
-  const el=document.getElementById('content-note-timeline-list');if(!el)return;
-  el.innerHTML='<div class="loading-msg">불러오는 중...</div>';
-  const {finals,notes,logs}=await _chCollectNoteSource(contentsData);
-  if(!finals.length&&!notes.length&&!logs.length){el.innerHTML='<div class="ch-note-tl-empty">아직 남긴 기록이 없어요</div>';return;}
-  // 전부 off(아무 칩도 안 눌린 기본 상태)면 전체 표시, 하나라도 on이면 켜진 타입만 필터링.
-  const anyOn=_chTlTypeFilter.note||_chTlTypeFilter.final||_chTlTypeFilter.log;
-  const f2=(!anyOn||_chTlTypeFilter.final)?finals:[];
-  const n2=(!anyOn||_chTlTypeFilter.note)?notes:[];
-  const l2=(!anyOn||_chTlTypeFilter.log)?logs:[];
-  if(!f2.length&&!n2.length&&!l2.length){el.innerHTML='<div class="ch-note-tl-empty">선택한 항목이 없어요</div>';return;}
-  el.innerHTML=_chNoteTimelineView==='work'?_chRenderNoteTimelineByWork(f2,n2,l2):_chRenderNoteTimelineByDate(f2,n2,l2);
-}
-// 날짜순 뷰 — 날짜별로 묶어 최신순 정렬, 완결 카드 먼저 + 감상로그·메모는 곁가지로
-// 날짜순 뷰 — 날짜별로 묶어 최신순 정렬. 같은 날짜 안에서도 동일 작품(cid)의 로그·메모·완결은
-// 하나의 카드로 병합해 보여줌(구조 개편) — "동일 콘텐츠의 감상기록과 감상평이 따로 노는" 문제 해결.
-// cid 없는 항목(구버전 리듬블록 텍스트 폴백 등)은 병합 대상이 없으므로 기존처럼 개별 행 유지.
-function _chRenderNoteTimelineByDate(finals,notes,logs){
-  const byDate={};
-  const push=(dk,item)=>{if(!dk)return;if(!byDate[dk])byDate[dk]=[];byDate[dk].push(item);};
-  finals.forEach(f=>push(f.dk,{...f,__type:'final'}));
-  notes.forEach(n=>push(n.dk,{...n,__type:'note'}));
-  (logs||[]).forEach(l=>push(l.dk,{...l,__type:'log'}));
-  const dks=Object.keys(byDate).sort((a,b)=>b.localeCompare(a));
-  return dks.map(dk=>{
-    const dispDate=parseInt(dk.slice(5,7),10)+'월 '+parseInt(dk.slice(8,10),10)+'일';
-    const items=byDate[dk].slice().sort((a,b)=>(a.time||'').localeCompare(b.time||''));
-    // cid 있는 항목은 작품 단위로 그룹핑, cid 없는 항목은 그대로 개별 유지 — 원래 순서(시간순) 보존.
-    const groups=[]; // [{cid,items:[...]} | {solo:item}]
-    const groupByCid={};
-    items.forEach(it=>{
-      if(it.cid){
-        if(!groupByCid[it.cid]){
-          const g={cid:it.cid,items:[]};
-          groupByCid[it.cid]=g;
-          groups.push(g);
-        }
-        groupByCid[it.cid].items.push(it);
-      }else{
-        groups.push({solo:it});
-      }
-    });
-    const showTime=items.length>1;
-    const rowsHtml=groups.map(g=>g.solo?_chSoloRowHtml(g.solo,showTime):_chMergedCidRowHtml(g.items)).join('');
-    return `<div class="ch-tlA-day">
-      <div class="ch-tlA-day-date">${dispDate}</div>
-      ${rowsHtml}
-    </div>`;
-  }).join('');
-}
-function _chSoloRowHtml(it,showTime){
-  return it.__type==='final'?_chFinalRowHtml(it):(it.__type==='log'?_chLogRowHtml(it):_chNoteRowHtml(it,showTime));
-}
-// 같은 날짜+같은 cid로 묶인 항목들(로그/메모/완결)을 한 행에 합쳐 렌더 — 완결이 있으면 제목줄에 완결뱃지+별점,
-// 로그(시간·진행률) 줄이 위, 메모/완결평 텍스트가 아래로 오는 순서(작품별 뷰와 동일한 순서 규칙).
-function _chMergedCidRowHtml(items){
-  const final=items.find(it=>it.__type==='final');
-  const log=items.find(it=>it.__type==='log');
-  const note=items.find(it=>it.__type==='note');
-  const base=final||log||note;
-  const catColor=(WCAL_CAT_META[base.cat]||{}).color||'rgba(140,175,150,0.85)';
-  const badgeHtml=final?`<span class="ch-tlA-badge-final">완</span>`:'';
-  const starsHtml=(final&&final.stars>0)?`<span class="ch-tlA-stars">${renderStarDisplayHtml(final.stars)}</span>`:'';
-  const catTagHtml=!final?`<span class="ch-tlA-cat-tag">${(WCAL_CAT_META[base.cat]||{}).label||''}</span>`:'';
-  const titleRowHtml=`${badgeHtml}<span class="ch-tlA-title">${escapeHtml(base.title||'')}</span>${starsHtml}${catTagHtml}`;
-  const logLine=log?[log.progText,log.amountText,log.timeText].filter(Boolean).join(' · '):'';
-  const logHtml=logLine?`<div class="ch-tlA-text ch-tlA-log-text">${logLine}</div>`:'';
-  const textSource=final?final.review:(note?note.text:'');
-  const textHtml=textSource?`<div class="ch-tlA-text">${escapeHtml(textSource)}</div>`:'';
-  return _chTlRowHtml(catColor,base.poster,titleRowHtml,logHtml+textHtml);
-}
-// 작품별 뷰 — cid 기준으로 묶음
-function _chRenderNoteTimelineByWork(finals,notes,logs){
-  const groups={};
-  finals.forEach(f=>{
-    if(!f.cid)return;
-    groups[f.cid]=groups[f.cid]||{cat:f.cat,title:f.title,poster:f.poster,final:null,notes:[],logs:[]};
-    groups[f.cid].final=f;
-  });
-  notes.forEach(n=>{
-    if(!n.cid)return;
-    groups[n.cid]=groups[n.cid]||{cat:n.cat,title:n.title,poster:n.poster||null,final:null,notes:[],logs:[]};
-    if(!groups[n.cid].poster)groups[n.cid].poster=n.poster||null;
-    groups[n.cid].notes.push(n);
-  });
-  (logs||[]).forEach(l=>{
-    if(!l.cid)return;
-    groups[l.cid]=groups[l.cid]||{cat:l.cat,title:l.title,poster:l.poster||null,final:null,notes:[],logs:[]};
-    if(!groups[l.cid].poster)groups[l.cid].poster=l.poster||null;
-    groups[l.cid].logs.push(l);
-  });
-  const cids=Object.keys(groups).sort((a,b)=>{
-    const la=groups[a].notes.concat(groups[a].logs).concat(groups[a].final?[groups[a].final]:[]).map(x=>x.dk||x.updatedAt||0).sort().pop()||'';
-    const lb=groups[b].notes.concat(groups[b].logs).concat(groups[b].final?[groups[b].final]:[]).map(x=>x.dk||x.updatedAt||0).sort().pop()||'';
-    return String(lb).localeCompare(String(la));
-  });
-  return cids.map(cid=>{
-    const g=groups[cid];
-    const m=WCAL_CAT_META[g.cat]||{label:''};
-    const posterHtml=_wcalPosterThumbHtml(g.cat,g.poster);
-    const finalHtml=g.final?
-      `<div class="ch-tlB-final-row">${g.final.stars>0?`<div class="ch-tlB-stars">${renderStarDisplayHtml(g.final.stars)}</div>`:''}</div>
-       ${g.final.review?`<div class="ch-tlB-final-text">${escapeHtml(g.final.review)}</div>`:''}`
-      :'';
-    const progressBadgeHtml=g.final?'':'<span class="status-badge">진행중</span>';
-    // 같은 날짜에 로그와 메모가 모두 있으면 한 항목에 합쳐서 표시 — 로그(진행률·시간) 줄이 위, 코멘트가 아래.
-    const logsByDk={};g.logs.forEach(l=>{logsByDk[l.dk]=l;});
-    const notesByDk={};g.notes.forEach(n=>{notesByDk[n.dk]=n;});
-    const allDks=[...new Set([...Object.keys(logsByDk),...Object.keys(notesByDk)])].sort((a,b)=>b.localeCompare(a));
-    const notesHtml=allDks.length?`<div class="ch-tlB-notes">${allDks.map(dk=>{
-      const dispDate=parseInt(dk.slice(5,7),10)+'/'+parseInt(dk.slice(8,10),10);
-      const l=logsByDk[dk],n=notesByDk[dk];
-      const logLine=l?[l.progText,l.amountText,l.timeText].filter(Boolean).join(' · '):'';
-      const logHtml=logLine?`<div class="ch-tlB-note-log">${logLine}</div>`:'';
-      const noteHtml=n?`<div class="ch-tlB-note-text">${escapeHtml(n.text||'')}</div>`:'';
-      return `<div class="ch-tlB-note-item"><div class="ch-tlB-note-date">${dispDate}</div><div>${logHtml}${noteHtml}</div></div>`;
-    }).join('')}</div>`:'';
-    return `<div class="ch-tlB-card">
-      <div class="ch-tlB-top">
-        ${posterHtml}
-        <div class="ch-tlB-body">
-          <div class="ch-tlB-title-row"><div class="ch-tlB-title">${escapeHtml(g.title||'')}</div><div class="ch-tlB-cat">${m.label}</div>${progressBadgeHtml}</div>
-          ${finalHtml}
-        </div>
-      </div>
-      ${notesHtml}
-    </div>`;
-  }).join('');
-}
-function _wcalPosterThumbHtml(cat,poster){
-  const m=WCAL_CAT_META[cat]||{icon:'ti-stack-2'};
-  if(poster)return `<img src="${poster}" style="width:32px;height:44px;border-radius:5px;object-fit:cover;flex-shrink:0;" />`;
-  return `<div style="width:32px;height:44px;border-radius:5px;background:var(--card);flex-shrink:0;display:flex;align-items:center;justify-content:center;"><i class="ti ${m.icon}" style="color:var(--tm);font-size:13px;" aria-hidden="true"></i></div>`;
-}
-// 코멘트/완결/감상로그 3종 행이 공유하는 공통 wrapper(도트+포스터+본문 구조).
-// titleRowHtml/bodyHtml만 타입별로 다르게 넣어 조립 — 2026-09-11 중복 제거 통합.
-function _chTlRowHtml(catColor,poster,titleRowHtml,bodyHtml){
-  const posterHtml=`<img class="ch-tlA-poster" src="${poster||''}" style="${poster?'':'background:var(--card);'}" alt="">`;
-  return `<div class="ch-tlA-row">
-    <div class="ch-tlA-dot" style="background:${catColor};"></div>
-    <div class="ch-tlA-content">
-      ${posterHtml}
-      <div class="ch-tlA-main">
-        <div class="ch-tlA-title-row">${titleRowHtml}</div>
-        ${bodyHtml}
-      </div>
-    </div>
-  </div>`;
-}
-function _chFinalRowHtml(f){
-  const catColor=(WCAL_CAT_META[f.cat]||{}).color||'rgba(140,175,150,0.85)';
-  const titleRowHtml=`<span class="ch-tlA-badge-final">완</span><span class="ch-tlA-title">${escapeHtml(f.title||'')}</span>${f.stars>0?`<span class="ch-tlA-stars">${renderStarDisplayHtml(f.stars)}</span>`:''}`;
-  const bodyHtml=f.review?`<div class="ch-tlA-text">${escapeHtml(f.review)}</div>`:'';
-  return _chTlRowHtml(catColor,f.poster,titleRowHtml,bodyHtml);
-}
-function _chNoteRowHtml(n,showTime){
-  const m=WCAL_CAT_META[n.cat]||{label:'',color:'rgba(140,175,150,0.85)'};
-  const timeHtml=(showTime&&n.time)?`<span class="ch-tlA-time">${n.time}</span>`:'';
-  const titleRowHtml=`${timeHtml}<span class="ch-tlA-title">${escapeHtml(n.title||'')}</span><span class="ch-tlA-cat-tag">${m.label}</span>`;
-  const bodyHtml=`<div class="ch-tlA-text">${escapeHtml(n.text||'')}</div>`;
-  return _chTlRowHtml(m.color,n.poster,titleRowHtml,bodyHtml);
-}
-// 감상로그 행 — 코멘트/메모가 없는 순수 진행률·감상시간 기록. 도트는 다른 타입과 동일하게 카테고리색 사용.
-function _chLogRowHtml(l){
-  const m=WCAL_CAT_META[l.cat]||{label:'',color:'rgba(140,175,150,0.85)'};
-  const titleRowHtml=`<span class="ch-tlA-title">${escapeHtml(l.title||'')}</span><span class="ch-tlA-cat-tag">${m.label}</span>`;
-  const metaLine=[l.progText,l.amountText,l.timeText].filter(Boolean).join(' · ');
-  const bodyHtml=`<div class="ch-tlA-text ch-tlA-log-text">${metaLine}</div>`;
-  return _chTlRowHtml(m.color,l.poster,titleRowHtml,bodyHtml);
-}
 
 // ══════════════════════════════════════════════════════════════════════════
 // 연간탭 — 한눈에 · 습관 · 리듬 · 수면 · 콘텐츠 · 기록 · 몸·식사 (2026-12 재개편)
@@ -6043,8 +5397,8 @@ function renderYrNoteKeywords(ctx){
 }
 
 // ══════════════════════════════════════════════════════════
-// 오늘탭 — 좌: 상단 수면/습관 배너(1:1)+하루한줄+리듬세로바(일정 도트 포함, 07시부터)+시간표/완료투두(같은 시간축 정렬)
-// 우: 오늘일정+타임테이블(나란히) → 메모 → 오늘 할 일 → 감상+비교
+// 오늘탭 — 수면/습관 배너 → 타임라인 카드(왼쪽 리듬 막대, 오른쪽 하루 기록: 일정·완료 할 일·습관·메모·감상을 시간순)
+// → 오늘 일정+타임테이블 → 오늘 할 일+오늘 하루
 // 날짜 상태는 사이드바/주간/월간탭과 동일하게 전역 _selectedDate를 공유(shiftTimelineDate로 이동).
 // ══════════════════════════════════════════════════════════
 
@@ -6054,14 +5408,11 @@ function shiftTimelineDate(delta){
 }
 
 // 날짜 이동 시 경쟁상태(race condition) 방지용 세대 토큰. loadTimelineTab이 매 호출마다 값을 올리고
-// 자신의 세대를 캡처해둔 뒤, 비동기 조회가 끝난 시점과 지연 재동기화(syncTimelineTrackHeight의
-// requestAnimationFrame/setTimeout/ResizeObserver 콜백) 시점 모두에서 여전히 최신 세대인지 검사한다.
-// 2026-09-12 버그수정: 화살표를 빠르게 눌러 날짜를 연속 이동하면, 먼저 시작된 이전 날짜의 조회/지연
-// 렌더가 최신 날짜 렌더보다 늦게 끝나 화면을 다시 덮어쓰는 문제가 있었음(특히 타임라인 트랙만 유독
-// 심했던 이유는 syncTimelineTrackHeight의 2차 renderTimelineTrack 호출이 rAF로 한 박자 늦게 실행되기
-// 때문 — 그 사이 다음 날짜 이동이 끼어들면 이전 dk로 지연 실행된 렌더가 마지막에 승리해버림).
+// 비동기 조회가 끝난 시점에 여전히 최신 세대인지 검사한다 — 화살표를 빠르게 눌러 날짜를 연속 이동해도
+// 먼저 시작된 이전 날짜의 조회 결과가 최신 화면을 덮어쓰지 않음.
 let _tlLoadGen=0;
-let _tlDoSync=null; // 가장 최근 로드의 높이 동기화 함수 — 우측 영역 ResizeObserver가 이걸 부름
+// 타임라인 시간당 높이(px) — 하루 전체(07시~다음날 01시)를 스크롤 없이 한 화면에. 좁게 느껴지면 이 값만 키우면 됨.
+const TL_PX_PER_HOUR=38;
 
 async function loadTimelineTab(){
   const myGen=++_tlLoadGen;
@@ -6074,7 +5425,8 @@ async function loadTimelineTab(){
   // 범위 쿼리 한 번으로 가져온 뒤 JS에서 "오늘을 포함하는 것"만 걸러 dayIndex/totalDays를 계산한다.
   const lookbackStartDk=dateKey(new Date(new Date(dk+'T00:00:00').getTime()-(MULTIDAY_LOOKBACK_DAYS-1)*86400000));
 
-  const [todos,sleepRows,habits,habitChecks,meals,contents,rblocks,onelineRows,multidayRows,finalReviewRows]=await Promise.all([
+  const nextDk=dateKey(new Date(new Date(dk+'T00:00:00').getTime()+86400000));
+  const [todos,sleepRows,habits,habitChecks,meals,contents,rblocks,onelineRows,multidayRows,finalReviewRows,memosRaw,nextSleepRows]=await Promise.all([
     supaFetch(`todos?date_key=eq.${dk}&order=created.asc`),
     supaFetch(`sleep?date_key=eq.${dk}`),
     supaFetch(`habits?order=sort_order.asc`),
@@ -6087,7 +5439,10 @@ async function loadTimelineTab(){
     // 완결 총평(review) — 저장 시각(review_saved_dk)이 완결일(end_date)과 다를 수 있어(예: 완결 며칠 뒤 총평 작성)
     // 위 contents 조회(watching/오늘완결/오늘시작 좁은 조건)로는 놓칠 수 있음. 본앱 getContentMemoItemsForDate와
     // 동일하게 review_saved_dk를 직접 서버 필터링(음악 제외)해서 정확히 가져온다.
-    supaFetch(`contents?content_cat=neq.music&review_saved_dk=eq.${dk}&select=client_id,content_cat,title,poster,review,review_saved_time`)
+    supaFetch(`contents?content_cat=neq.music&review_saved_dk=eq.${dk}&select=client_id,content_cat,title,poster,review,review_saved_time`),
+    supaFetch(`memos?date_key=eq.${dk}&order=memo_time.asc`),
+    // 그날 밤 잠(취침) — 다음 날 date_key의 sleep 행이 '그날 밤 취침 ~ 다음 날 아침 기상'을 담고 있음
+    supaFetch(`sleep?date_key=eq.${nextDk}`)
   ]);
   // 오늘(dk)이 [시작일, 종료일] 범위 안에 있는 연속일정만 남기고, 표시에 필요한 dayIndex/totalDays를 계산.
   // 시작=종료(=오늘)면 실질적으로 하루짜리이므로 제외(본앱 getActiveMultiDayEvents와 동일 방어).
@@ -6103,120 +5458,30 @@ async function loadTimelineTab(){
   const sleep=sleepRows&&sleepRows[0];
   const mealsRow=mealEntriesToRow(meals); // 끼니당 1행(meal_entries) → 예전 하루 1객체 모양(breakfast/breakfast_time…)
 
-  // 할일/메모/감상/하루한줄 렌더 — 일정과 타임테이블은 토글 없이 나란히 동시 노출.
-  // renderTodayOnelineHl/renderTodayMemos는 async(내부에서 supaFetch로 추가 조회)라 await 없이 그냥 호출하면
-  // 완료 시점이 들쭉날쭉해져, 그 결과로 오른쪽 영역 높이가 나중에 바뀌어도 이미 지나간 동기화 타이밍(아래
-  // syncTimelineTrackHeight의 rAF×2/폰트로드/400ms 타이밍)이 그 변화를 놓칠 수 있었음 — 특히 메모가 길어
-  // memo-txt-photo 등으로 줄바꿈이 늘어나는 경우 우측이 나중에 커지면서 좌측 트랙과 안 맞는 원인이었음
-  //. 이제 Promise.all로 실제 완료를 기다린 뒤에만 아래 높이 동기화를 시작한다.
-  const rightRenderDone=Promise.all([
-    renderTodayOnelineHl(onelineRows&&onelineRows[0]),
-    renderTodayMemos(dk,contents,finalReviewRows)
-  ]);
+  renderTodayOnelineHl(onelineRows&&onelineRows[0]);
   renderTimelineTodos(todos||[]);
   renderTimelineEventsAndSchedule(todos||[],multidayEvents);
-  renderTodayReading(dk,rblocks||[],contents||[]);
-
-
-  // 좌측 상단 — 수면배너 + 습관배너(아이콘만)
   renderTimelineSleepBanner(sleep);
   renderTimelineHabitBanner(dk,habits||[],habitChecks||[]);
-  renderTimelineTrack(dk,todos||[],sleep,mealsRow,rblocks||[],undefined,contents||[],habits||[],habitChecks||[]);
-  const compareCardDone=renderTimelineCompareCard(dk,todos||[],sleep,rblocks||[],habits||[],habitChecks||[]);
-
-  // 좌우 높이 동기화 — 오른쪽 영역(도넛~감상/습관까지) 실제 렌더 높이를 측정해, 그 값을 트랙 전체 높이(TOTAL_H)로
-  // 다시 사용해 트랙을 재렌더링. 이렇게 하면 0~24시 전체가 스크롤 없이 오른쪽 높이 안에 정확히 들어맞는다.
-  // (기존에는 트랙을 고정 900px로 그린 뒤 컨테이너만 잘라서 스크롤을 만들었는데, 그러면 24시가 항상 스크롤 밖으로
-  // 밀려나 있었음 — 트랙 콘텐츠 자체를 오른쪽 실측 높이 기준으로 다시 그리는 방식으로 수정.)
-  // 우측 비동기 렌더(메모·하루한줄·비교카드)가 실제로 끝난 뒤에 동기화를 시작 — 그 전에는 오른쪽 높이가
-  // 아직 최종값이 아니므로 이르게 측정하면 어긋난다.
-  Promise.all([rightRenderDone,compareCardDone]).then(()=>{
-    if(myGen!==_tlLoadGen)return; // 대기하는 동안 더 최신 날짜 이동이 있었으면 동기화 자체를 시작하지 않음
-    syncTimelineTrackHeight(dk,todos,sleep,mealsRow,rblocks,contents||[],habits||[],habitChecks||[],myGen);
-  });
+  const memoItems=_tlMemoItems(dk,memosRaw||[],contents||[],finalReviewRows||[]);
+  const nightSleep=nextSleepRows&&nextSleepRows[0];
+  renderTimelineTrack(dk,todos||[],sleep,mealsRow,rblocks||[],contents||[],habits||[],habitChecks||[],memoItems,nightSleep);
+  renderTimelineCompareCard(dk,todos||[],sleep,rblocks||[],habits||[],habitChecks||[]);
+  const trackCardEl=document.querySelector('.tl-track-card');
+  if(trackCardEl)trackCardEl.classList.add('tl-ready');
+  // 웹폰트가 늦게 들어오면 메모 줄바꿈이 바뀌어 기록 높이가 달라지므로, 폰트 로드 뒤 한 번 더 배치
+  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{if(myGen===_tlLoadGen)_tlPlaceLog();});
 }
+// 화면 폭이 바뀌면(사이드바 접기·회전) 메모 줄바꿈이 달라지므로 오른쪽 기록 배치만 다시 계산
+window.addEventListener('resize',()=>{clearTimeout(window._tlResizeT);window._tlResizeT=setTimeout(()=>{if(_currentTab==='today')_tlPlaceLog();},150);});
 
-// 좌우 높이 동기화를 별도 함수로 분리 — 첫 탭 진입 시 폰트/레이아웃이 아직 자리잡기 전에 offsetHeight를 측정해
-// 실제보다 낮게 나오는 문제(재방문 시에만 정확해지던 현상)를 보정하기 위해, 두 프레임 뒤에 측정하고
-// 웹폰트 로딩 완료 후에도 한 번 더 재동기화한다.
-let _isFirstTimelineLoad=true; // 앱 최초 로딩 시에는 사이드바 캘린더/인사배너 등 다른 초기화가 동시에 돌면서
-// 레이아웃이 계속 바뀌는 중이라 rAF 두 번만으로는 최종 높이가 잡히기 전에 측정되는 경우가 있어, 이 경우에만
-// 넉넉한 지연을 둔 추가 재동기화를 한 번 더 건다(재방문 시에는 이미 안정적이라 불필요).
-function syncTimelineTrackHeight(dk,todos,sleep,mealsRow,rblocks,contents,habits,habitChecks,gen){
-  const doSync=()=>{
-    if(gen!==_tlLoadGen)return; // 이 동기화가 예약된 뒤 더 최신 날짜 이동이 있었으면 건너뜀(경쟁상태 방지)
-    const sideEl=document.getElementById('side');
-    const sidebarOpen=sideEl&&!sideEl.classList.contains('collapsed');
-    const trackCardEl=document.querySelector('.tl-track-card');
-    // 세로모드(760px 이하) 또는 사이드바 펼침으로 좌측 폭이 좁아지는 경우: 우측 실측 동기화 대신
-    // .tl-track-card의 고정 max-height(CSS 지정)+내부 스크롤에 맡기고, 대신 스크롤 위치를 현재시각이
-    // 카드 중앙에 오도록 맞춰준다(트랙 자체 높이는 기본 TOTAL_H=900 그대로 렌더됨).
-    const isNarrow=window.innerWidth<=760;
-    if(sidebarOpen||isNarrow){
-      if(trackCardEl){
-        trackCardEl.classList.add('tl-ready'); // 이 분기는 재렌더가 없으므로(TOTAL_H 그대로) 바로 노출
-        requestAnimationFrame(()=>{
-          const nowDot=trackCardEl.querySelector('.tl-now-dot');
-          if(nowDot){
-            const targetTop=nowDot.offsetTop-(trackCardEl.clientHeight/2);
-            trackCardEl.scrollTop=Math.max(targetTop,0);
-          }
-        });
-      }
-      return;
-    }
-    const rightEl=document.querySelector('.tl-half-right');
-    if(!rightEl||!trackCardEl){if(trackCardEl)trackCardEl.classList.add('tl-ready');return;}
-    const cardPadding=46; // .tl-track-card의 상하 padding(20px+26px) 근사값
-    // 우측 전체 높이(일정/타임테이블+메모+할일+감상)에 맞춰 트랙 높이 결정 — 좌측 상단 배너(수면+습관)는 트랙 밖에
-    // 별도로 있으므로 그 높이만큼 빼서 트랙 카드 자체의 목표 높이를 우측과 맞춤.
-    const bannersEl=document.querySelector('.tl-top-banners');
-    const bannersH=(bannersEl?bannersEl.offsetHeight:0)+12; // 배너와 트랙카드 사이 margin-bottom(12px) 포함
-    const targetH=Math.max(rightEl.offsetHeight-cardPadding-bannersH,400);
-    renderTimelineTrack(dk,todos||[],sleep,mealsRow,rblocks||[],targetH,contents||[],habits||[],habitChecks||[]);
-    // 카드 외곽 높이(max-height)는 컨텐츠 높이(targetH)에 패딩을 더한 값이어야 우측과 정확히 맞음 —
-    // 이전에는 패딩을 빼지 않고 rightEl 전체 높이를 그대로 넣어 트랙 카드가 우측보다 패딩만큼 더 커 보였음.
-    trackCardEl.style.maxHeight=(targetH+cardPadding)+'px';
-    trackCardEl.style.overflowY='auto';
-    trackCardEl.classList.add('tl-ready'); // 실측 기준 재렌더(정확한 텍스트 위치)가 끝난 뒤에만 노출
-  };
-  if(gen!==_tlLoadGen)return; // 진입 시점에 이미 낡은 세대면 예약조차 하지 않음
-  // 탭/날짜 전환 시 이전 트랙이 잠깐 남아있다 깜빡이지 않도록, 재렌더 시작 전 매번 숨김 처리.
-  const existingCard=document.querySelector('.tl-track-card');
-  if(existingCard)existingCard.classList.remove('tl-ready');
-  // 1차: 두 프레임 뒤(레이아웃이 한 번 더 안정된 시점)에 측정 — 모든 로드에 항상 필요.
-  requestAnimationFrame(()=>requestAnimationFrame(doSync));
-  // 2차/3차 재동기화(웹폰트 로딩 대기, 400ms 지연 재확인)는 앱 최초 로딩 때만 필요한 보정 —
-  // 이후 날짜 이동이나 탭 재방문 시에는 폰트도 이미 로드돼 있고 레이아웃도 안정적이라 1차만으로 충분한데,
-  // 이전엔 매번 걸려서 renderTimelineTrack(및 그 안의 computeRhythmBlocksRawTablet)이 불필요하게 추가 실행됐음.
-  if(_isFirstTimelineLoad){
-    _isFirstTimelineLoad=false;
-    // 웹폰트 로딩이 늦게 끝나 카드 높이가 뒤늦게 바뀌는 경우를 대비한 재동기화
-    if(document.fonts&&document.fonts.ready){
-      document.fonts.ready.then(()=>requestAnimationFrame(doSync));
-    }
-    // 다른 초기화(사이드바 캘린더 렌더 등)까지 다 끝난 뒤 최종적으로 한 번 더 재확인
-    setTimeout(doSync,400);
-  }
-  // 안전망: 위 고정 타이밍들 이후에도 오른쪽 영역 높이가 바뀌는 경우(사진메모 썸네일·콘텐츠 포스터 등
-  // <img>가 뒤늦게 로드돼 늘어나는 경우, 메모가 길어 줄바꿈이 늘어나는 경우 등)를 모두 커버하기 위해
-  // ResizeObserver로 우측 영역을 계속 감시하다가 높이가 바뀌면 자동 재동기화한다. doSync 자신이
-  // trackCardEl의 max-height를 바꾸므로, 좌측 트랙 카드 자체는 감시 대상에서 제외해 무한루프를 막는다.
-  // ResizeObserver는 탭 최초 진입 때 한 번만 등록되므로, 콜백은 늘 '가장 최근 로드의 doSync'(_tlDoSync)를 부름 —
-  // 예전엔 처음 등록할 때의 doSync를 붙잡고 있어서, 날짜를 한 번 옮긴 뒤부터는 세대 검사에 걸려 재동기화가 안 됐음.
-  _tlDoSync=doSync;
-  const rightElForObserve=document.querySelector('.tl-half-right');
-  if(rightElForObserve&&!rightElForObserve._tlResizeObserverAttached&&window.ResizeObserver){
-    rightElForObserve._tlResizeObserverAttached=true;
-    let lastH=null;
-    const ro=new ResizeObserver(()=>{
-      const h=rightElForObserve.offsetHeight;
-      if(h===lastH)return;
-      lastH=h;
-      requestAnimationFrame(()=>{if(_tlDoSync)_tlDoSync();});
-    });
-    ro.observe(rightElForObserve);
-  }
+// 하루 기록에 넣을 메모 — 일반 메모 + 콘텐츠 감상메모(contents.notes) + 그날 저장한 완결 총평.
+// 시각이 없는 메모는 타임라인에 위치를 잡을 수 없어 맨 끝(밤)에 붙임.
+function _tlMemoItems(dk,memosRaw,contents,finalReviews){
+  const out=memosRaw.map(m=>({time:m.memo_time||'',text:m.text||'',photo:m.photo_url||null}));
+  contents.forEach(c=>{(c.notes||[]).forEach(n=>{if(n.dk===dk&&n.text)out.push({time:n.time||'',text:n.text,tag:c.title||n.title||''});});});
+  finalReviews.forEach(c=>{if(c.review)out.push({time:c.review_saved_time||'',text:c.review,tag:(c.title||'')+' · 총평'});});
+  return out;
 }
 
 // ── 좌측 상단 수면배너 — 본앱 sleep-card.collapsed 상태(sleep-collapsed-row)를 그대로 이식.
@@ -6536,10 +5801,11 @@ function _tlTimeToY(min,TOTAL_H){
 
 // 좌측 리듬트랙 — 리듬 막대(rt-fill 스타일) + 일정(도트+점선) + 시간표/완료투두를 같은 세로축에 정렬해 함께 렌더.
 // 스크롤 없이 전체 24시간을 다 보여주는 고정 높이(TOTAL_H) — 우측 카드 분량과 균형은 추후 조정 예정.
-function renderTimelineTrack(dk,todos,sleep,meals,rblocks,totalHOverride,contents,habits,habitChecks){
+function renderTimelineTrack(dk,todos,sleep,meals,rblocks,contents,habits,habitChecks,memoItems,nightSleep){
   const MEAL_PILL_H=24; // 식사 알약(.tl-meal-pill) 실제 렌더 높이 — 밀어내기(labelTopFix) 계산에 동일하게 사용
   const gridEl=document.getElementById('tl-track-grid');
-  const TOTAL_H=totalHOverride||900;
+  // _tlTimeToY는 07~24시 구간을 TOTAL_H×0.93에 담으므로, 시간당 정확히 TL_PX_PER_HOUR가 되도록 역산
+  const TOTAL_H=TL_PX_PER_HOUR*17/0.93;
   const isToday=dk===dateKey(logicalTodayDate());
   const contentsByCid=_contentsByCidMap(contents||[]);
 
@@ -6571,15 +5837,24 @@ function renderTimelineTrack(dk,todos,sleep,meals,rblocks,totalHOverride,content
     axisHtml+=`<div class="tl-gridline" style="top:${y}px;"></div><div class="tl-hourlabel" style="top:${y}px;">${label}</div>`;
   }
 
-  // 기상이 07시 이후일 경우, 07시~기상시각 구간을 텍스트/시간 표기 없이 웜그레이 배경만 연하게 채워
-  // "아직 자고 있었다"는 느낌만 은은하게 남김(수면배너가 이미 취침~기상 정보를 보여주므로 여기선 색상만).
+  // 잠 칸 — 기상이 07시 이후면 07시~기상, 그날 밤 취침 기록이 있으면 취침~트랙 끝을 연한 라벤더 칸으로.
+  // (빗금은 '진행 중' 표시라 잠에는 쓰지 않음)
   let sleepFillHtml='';
   const wakeMin=sleep&&sleep.wake_time?_dawnTimeToMin(sleep.wake_time):null;
   if(wakeMin!=null&&wakeMin>420){
     const fillTop=_tlTimeToY(420,TOTAL_H);
     const fillBottom=_tlTimeToY(Math.min(wakeMin,1440),TOTAL_H);
     if(fillBottom>fillTop){
-      sleepFillHtml=`<div class="tl-sleep-fill" style="top:${fillTop}px;height:${fillBottom-fillTop}px;"></div>`;
+      sleepFillHtml=`<div class="tl-sleep-fill" style="top:${fillTop}px;height:${fillBottom-fillTop}px;"><span><i class="ti ti-moon" aria-hidden="true"></i>${escapeHtml(sleep.wake_time)} 기상</span></div>`;
+    }
+  }
+  let nightStartY=null;
+  if(nightSleep&&nightSleep.sleep_time){
+    const m=nightSleep.sleep_time.match(/^(\d{1,2}):(\d{2})/);
+    if(m){
+      let sm=parseInt(m[1],10)*60+parseInt(m[2],10);
+      if(sm<12*60)sm+=1440; // 자정 넘겨 잔 경우(예: 01:35) — 트랙의 확장 좌표계(+1440)로
+      nightStartY=_tlTimeToY(sm,TOTAL_H);
     }
   }
 
@@ -6711,48 +5986,88 @@ function renderTimelineTrack(dk,todos,sleep,meals,rblocks,totalHOverride,content
       todoEntries.push({min,label:`${parsed.scope} > ${partText}`,kind:'done',timeText:toHHMMFromMin(min)});
     });
   });
+  // 메모 — 쓴 시각에. 내용이 길면 4줄까지만 보이고 칸 안에서 스크롤(.tl-memo-txt)
+  (memoItems||[]).forEach(mi=>{
+    const m=(mi.time||'').match(/^(\d{1,2}):(\d{2})/);
+    const min=m?parseInt(m[1],10)*60+parseInt(m[2],10):1439;
+    todoEntries.push({min,label:mi.text,kind:'memo',timeText:mi.time||'',tag:mi.tag||'',photo:mi.photo||null});
+  });
+  // 감상 — 감상 리듬을 시작한 시각에 포스터+제목(같은 작품을 하루에 여러 번 봤으면 첫 시작만)
+  const enjoySeen=new Set();
+  (rblocks||[]).filter(b=>b.cat==='enjoy'&&b.content_cid&&b.start_time).sort((x,y)=>toSortKey(x.start_time)-toSortKey(y.start_time)).forEach(b=>{
+    if(enjoySeen.has(b.content_cid))return;
+    enjoySeen.add(b.content_cid);
+    const c=contentsByCid[b.content_cid];
+    const m=b.start_time.match(/^(\d{1,2}):(\d{2})/);if(!m)return;
+    todoEntries.push({min:parseInt(m[1],10)*60+parseInt(m[2],10),kind:'enjoy',timeText:b.start_time,
+      label:c?c.title:(b.text||'감상'),poster:c&&c.poster||null,cat:c?c.content_cat:null});
+  });
+  // 새벽(DAWN_CUTOFF_MIN 이전) 기록은 논리적 하루상 그날 밤의 연장 — 트랙 좌표계(+1440)로 옮겨 맨 아래에 놓음
+  todoEntries.forEach(it=>{if(it.min<DAWN_CUTOFF_MIN)it.min+=1440;});
   todoEntries.sort((a,b)=>a.min-b.min);
 
-  // 겹침 방지 — 각 항목의 최소 높이(ROW_H)를 기준으로, 이전 항목과 겹치면 그만큼 아래로 밀어냄(누적).
-  const ROW_H=34;
-  let prevBottom=-Infinity;
-  const positioned=todoEntries.map(it=>{
-    let y=_tlTimeToY(it.min,TOTAL_H)-8;
-    if(y<prevBottom)y=prevBottom;
-    prevBottom=y+ROW_H;
-    return Object.assign({},it,{y});
-  });
-  positioned.forEach(it=>{if(it.y+ROW_H>maxBottom)maxBottom=it.y+ROW_H;});
-
-  // 채움로그식 연결선 — 각 마커(위에서 8px, 마커 중심 대략 위치)를 시간순으로 세로선 하나씩 이어 그림.
-  // absolute 배치라 flex의 ::before처럼 자동으로 이어지지 않으므로, 이전 항목 마커 중심 → 현재 항목 마커 중심까지의
-  // 선분 높이를 직접 계산해서 각 항목 앞에 별도 라인 div로 추가.
-  const MARKER_CY=8.5; // .tl-todo-marker의 top:1px + 15px/2 = 8.5px, 마커(도트/체크) 실제 세로 중심
   let todoHtml='';
-  positioned.forEach((it,idx)=>{
-    let markerHtml,doneCls='';
-    if(it.kind==='event'){
-      markerHtml='<span class="tl-schedule-dot tl-event-dot-sm"></span>';
-    }else if(it.kind==='done'){
-      markerHtml='<span class="tl-todo-check"><i class="ti ti-check" aria-hidden="true"></i></span>';
-      doneCls=' done';
-    }else if(it.kind==='habit'){
-      markerHtml='<span class="tl-habit-dot"></span>';
+  todoEntries.forEach(it=>{
+    const y=_tlTimeToY(it.min,TOTAL_H)-8;
+    let markerHtml,cls='',bodyHtml;
+    if(it.kind==='memo'){
+      markerHtml='<span class="tl-memo-dot"></span>';cls=' memo';
+      const tagHtml=it.tag?`<span class="tl-memo-tag">${escapeHtml(it.tag)}</span>`:'';
+      const photoHtml=it.photo?`<img class="tl-memo-photo" src="${it.photo}" alt="" loading="lazy" onclick="openPhotoViewerArchive(this.src,${escapeHtml(JSON.stringify(it.label||''))},'${dk}','${it.timeText}')">`:'';
+      bodyHtml=`<span class="tl-todo-time"><i class="ti ti-pencil" aria-hidden="true"></i> ${it.timeText}</span><div class="tl-memo-txt" onscroll="_tlMemoScroll(this)">${tagHtml}${photoHtml}${escapeHtml(it.label||(it.photo?'사진':''))}</div>`;
+    }else if(it.kind==='enjoy'){
+      markerHtml='<span class="tl-enjoy-dot"></span>';cls=' enjoy';
+      const meta=WCAL_CAT_META[it.cat]||{icon:'ti-stack-2',color:'rgba(var(--pal-lavender-rgb),1)'};
+      const posterHtml=it.poster?`<img class="tl-enjoy-poster" src="${it.poster}" alt="" loading="lazy">`:`<span class="tl-enjoy-poster" style="background:${meta.color};"><i class="ti ${meta.icon}" aria-hidden="true"></i></span>`;
+      bodyHtml=`<span class="tl-todo-time">${it.timeText} 감상</span><div class="tl-enjoy-row">${posterHtml}<span class="tl-enjoy-title">${escapeHtml(it.label)}</span></div>`;
     }else{
-      markerHtml='<span class="tl-schedule-dot"></span>';
-      if(it.done)doneCls=' done';
+      if(it.kind==='event')markerHtml='<span class="tl-schedule-dot tl-event-dot-sm"></span>';
+      else if(it.kind==='done'){markerHtml='<span class="tl-todo-check"><i class="ti ti-check" aria-hidden="true"></i></span>';cls=' done';}
+      else if(it.kind==='habit')markerHtml='<span class="tl-habit-dot"></span>';
+      else{markerHtml='<span class="tl-schedule-dot"></span>';if(it.done)cls=' done';}
+      bodyHtml=`<div class="tl-todo-text">${escapeHtml(it.label)}</div><span class="tl-todo-time">${it.timeText}</span>`;
     }
-    let lineHtml='';
-    if(idx>0){
-      const prevCy=positioned[idx-1].y+MARKER_CY;
-      const curCy=it.y+MARKER_CY;
-      const lineH=Math.max(curCy-prevCy,0);
-      if(lineH>0)lineHtml=`<div class="tl-todo-line" style="top:${prevCy}px;height:${lineH}px;"></div>`;
-    }
-    todoHtml+=`${lineHtml}<div class="tl-todo-item${doneCls}" style="top:${it.y}px;"><span class="tl-todo-marker">${markerHtml}</span><div class="tl-todo-body"><div class="tl-todo-text">${escapeHtml(it.label)}</div><span class="tl-todo-time">${it.timeText}</span></div></div>`;
+    todoHtml+=`<div class="tl-todo-item${cls}" data-y="${y}" style="top:${y}px;"><span class="tl-todo-marker">${markerHtml}</span><div class="tl-todo-body">${bodyHtml}</div></div>`;
   });
+  if(nightStartY!=null&&nightStartY+28>maxBottom)maxBottom=nightStartY+28;
 
   const trackHeight=Math.max(TOTAL_H+14+10,maxBottom+10); // +14는 _tlTimeToY의 07시 이전 압축 여백(PRE_COMPRESS_H)
+  const nightHtml=nightStartY!=null?`<div class="tl-sleep-fill night" style="top:${nightStartY}px;height:${Math.max(trackHeight-nightStartY,24)}px;"><span><i class="ti ti-moon" aria-hidden="true"></i>${escapeHtml(nightSleep.sleep_time)} 취침</span></div>`:'';
   gridEl.style.height=trackHeight+'px';
-  gridEl.innerHTML=`<div class="tl-axis-col" style="height:${trackHeight}px;">${sleepFillHtml}${axisHtml}</div><div class="tl-todo-col" style="height:${trackHeight}px;">${todoHtml||'<div class="tl-empty" style="padding:12px 0;font-size:var(--fs-sm);">등록된 시간표가 없어요</div>'}</div>`;
+  gridEl.dataset.baseH=trackHeight;
+  gridEl.innerHTML=`<div class="tl-axis-col" style="height:${trackHeight}px;">${sleepFillHtml}${nightHtml}${axisHtml}</div><div class="tl-todo-col" id="tl-todo-col" style="height:${trackHeight}px;">${todoHtml||'<div class="tl-empty" style="padding:12px 0;font-size:var(--fs-sm);">등록된 기록이 없어요</div>'}</div>`;
+  _tlPlaceLog();
+}
+
+// 오른쪽 하루 기록 배치 — 각 항목을 자기 시각(data-y)에 두되, 앞 항목과 겹치면 실제 높이만큼 아래로 밀고
+// 마커끼리 세로선으로 이음. 메모는 길이가 제각각이라 고정 행 높이 대신 렌더된 높이를 재서 배치.
+function _tlPlaceLog(){
+  const col=document.getElementById('tl-todo-col');if(!col)return;
+  col.querySelectorAll('.tl-todo-line').forEach(l=>l.remove());
+  const MARKER_CY=8.5; // .tl-todo-marker의 top:1px + 15px/2
+  let prevBottom=-Infinity,prevCy=null,lastBottom=0;
+  const lines=[];
+  col.querySelectorAll('.tl-todo-item').forEach(el=>{
+    const memo=el.querySelector('.tl-memo-txt');
+    if(memo){el.classList.toggle('long',memo.scrollHeight>memo.clientHeight+2);_tlMemoScroll(memo);}
+    let y=+el.dataset.y;
+    if(y<prevBottom+6)y=prevBottom+6;
+    el.style.top=y+'px';
+    const h=el.offsetHeight||34;
+    const cy=y+MARKER_CY;
+    if(prevCy!=null&&cy>prevCy)lines.push(`<div class="tl-todo-line" style="top:${prevCy}px;height:${cy-prevCy}px;"></div>`);
+    prevCy=cy;prevBottom=y+Math.max(h,34)-6;lastBottom=y+h;
+  });
+  col.insertAdjacentHTML('afterbegin',lines.join(''));
+  // 기록이 트랙보다 길어지면(밤늦게 긴 메모가 몰린 날) 트랙 전체 높이를 늘려 잘리지 않게
+  const grid=document.getElementById('tl-track-grid');
+  const base=+(grid&&grid.dataset.baseH)||0;
+  const need=Math.max(base,lastBottom+10);
+  if(grid){grid.style.height=need+'px';grid.querySelectorAll('.tl-axis-col,.tl-todo-col').forEach(c=>c.style.height=need+'px');
+}
+}
+// 긴 메모 — 끝까지 스크롤하면 아래쪽 흐림을 걷음
+function _tlMemoScroll(el){
+  const item=el.closest('.tl-todo-item');if(!item)return;
+  item.classList.toggle('end',el.scrollTop+el.clientHeight>=el.scrollHeight-2);
 }
