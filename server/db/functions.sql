@@ -140,7 +140,16 @@ AS $function$
     from todos tt, q
     where length(q.s) >= 2 and position(q.s in lower(coalesce(tt.text, ''))) > 0
   ),
-  u as (select * from m union all select * from t),
+  sc as (
+    select 'scrap'::text as src, 'scrap'::text as sub,
+           to_char(to_timestamp(ss.created / 1000.0) at time zone 'Asia/Seoul', 'YYYY-MM-DD') as date_key,
+           concat_ws(' · ', nullif(ss.title, ''), nullif(ss.body, ''), nullif(ss.note, ''), case when ss.title is null then ss.url end, nullif(ss.site, '')) as txt,
+           null::text as memo_time, null::text as event_time, null::text as event_end_date,
+           null::boolean as done, ss.cid, ss.created
+    from scraps ss
+  ),
+  u as (select * from m union all select * from t
+        union all select sc.* from sc, q where length(q.s) >= 2 and position(q.s in lower(sc.txt)) > 0),
   f as (
     select * from u
     where (p_kinds is null or sub = any(p_kinds))

@@ -4898,7 +4898,8 @@ async function _syncAllOnce(){
     ...weekOnelines,
     ...weekRblockDks.map(rdk=>syncRhythmBlocksDown(rdk)),
     // 웰니스 작은 표 3종(신체·식재료·메뉴 보관함) — 예전엔 앱 시작·웰니스 열 때만 받아서 다른 기기 변경이 늦게 보였음
-    syncRowsDown('body'),syncRowsDown('pantry'),syncRowsDown('menulib')
+    syncRowsDown('body'),syncRowsDown('pantry'),syncRowsDown('menulib'),
+    ...(_memoMode==='scrap'?[syncRowsDown('scrap')]:[]) // 스크랩은 목록을 열어 둔 때만
   ]);
   loadDaily();
   refreshIfTabOpen('v-weekly',loadWeekly);
@@ -6034,6 +6035,7 @@ function newMemoItem(text){
   return {text,time:pad(n.getHours())+':'+pad(n.getMinutes()),created:Date.now(),cid:genCid()};
 }
 function submitMemoInline(){
+  if(_memoMode==='scrap')return submitScrap();
   if(_memoSubmitting)return;
   const inp=document.getElementById('memo-inline-inp');
   const text=inp?inp.value.trim():'';
@@ -8780,6 +8782,128 @@ function renderMemos(){
   setupMemoInlineInput();
   list.scrollTop=list.scrollHeight;
 }
+// ── 스크랩(링크·외부 글) — 메모 카드 제목을 눌러 전환. 날짜와 무관한 전체 목록(최근 순), 표 scraps(공용 저장 ROW_STORES) ──
+// 분류는 이 목록만 고치면 필터·시트·새 항목 선택에 모두 반영. 서버에는 키만 저장하고 비어 있으면 미분류.
+const SCRAP_CATS={
+  idea:{label:'글감',icon:'ti-pencil',pal:'lavender'},shoot:{label:'촬영',icon:'ti-camera',pal:'yellow'},place:{label:'장소',icon:'ti-map-pin',pal:'sky'},
+  recipe:{label:'레시피',icon:'ti-tools-kitchen-2',pal:'lime'},shop:{label:'쇼핑',icon:'ti-shopping-bag',pal:'orange'},move:{label:'운동',icon:'ti-run',pal:'pink'},ref:{label:'참고',icon:'ti-bulb',pal:'mint'}
+};
+const SCRAP_PAGE=20,SCRAP_OLD_MS=30*86400000;
+let _memoMode='memo',_scrCat='all',_scrStar=false,_scrShown=SCRAP_PAGE,_scrFresh=null,_scrOpen=null,_scrSheetCid=null;
+const _scrMeta=k=>SCRAP_CATS[k]||{label:'미분류',icon:'ti-bookmark',pal:'warmgray'};
+const _scrVar=p=>`--r:var(--pal-${p}-rgb);--k:var(--pal-${p}-text)`;
+const _scrIsOld=r=>!r.star&&Date.now()-r.created>SCRAP_OLD_MS;
+const _scrTitle=r=>(r.kind==='text'?r.body:r.title||(r.url||'').replace(/^https?:\/\/(www\.)?/,''))||'';
+function setMemoMode(m){
+  if(_memoMode===m)return;
+  _memoMode=m;
+  const sc=m==='scrap',show=(id,on)=>{document.getElementById(id).style.display=on?'':'none';};
+  document.querySelectorAll('#memo-mode>span').forEach(e=>e.classList.toggle('on',e.dataset.m===m));
+  show('memo-list',!sc);show('scrap-pane',sc);show('memo-photo-btn',!sc);show('memo-archive-btn',!sc);show('scrap-star-btn',sc);
+  if(sc)clearMemoPhotoPreview();
+  document.getElementById('memo-inline-inp').placeholder=sc?'링크나 글을 붙여 넣으세요':'메모를 입력하세요';
+  if(sc){_scrCat='all';_scrStar=false;_scrShown=SCRAP_PAGE;_scrFresh=_scrOpen=null;renderScraps();syncRowsDown('scrap').then(_scrFillTitles);}
+}
+function _scrDay(ms){
+  const dk=dateKey(new Date(ms)),t=new Date(),y=new Date();y.setDate(y.getDate()-1);
+  if(dk===dateKey(t))return '오늘';if(dk===dateKey(y))return '어제';
+  const d=new Date(ms);return `${d.getFullYear()!==t.getFullYear()?d.getFullYear()+'. ':''}${d.getMonth()+1}. ${d.getDate()}.`;
+}
+function renderScraps(){
+  const box=document.getElementById('scrap-list');if(!box||_memoMode!=='scrap')return;
+  const all=[...rowGet('scrap')].sort((a,b)=>b.created-a.created),oldN=all.filter(_scrIsOld).length,old=_scrCat==='old';
+  // 필터는 아이콘 한 줄 — 고른 것만 그 색으로 바뀌고 이름이 나옴. 미분류·오래된 것은 있을 때만 아래 작은 줄에
+  document.getElementById('scrap-filter').innerHTML=[['all',{label:'전체',icon:'ti-list',pal:'pink'}],...Object.entries(SCRAP_CATS)].map(([k,c])=>`<button type="button" class="${_scrCat===k?'on':''}" style="${_scrVar(c.pal)}" aria-label="${c.label}" aria-pressed="${_scrCat===k}" title="${c.label}" onclick="setScrapCat('${k}')"><i class="ti ${c.icon}" aria-hidden="true"></i>${_scrCat===k?c.label:''}</button>`).join('');
+  const noneN=all.filter(r=>!SCRAP_CATS[r.cat]).length,stat=[];
+  if(noneN||_scrCat==='none')stat.push(['none','미분류 '+noneN]);
+  if(oldN||old)stat.push(['old','오래된 것 '+oldN]);
+  const st=document.getElementById('scrap-stat');st.style.display=stat.length?'':'none';
+  st.innerHTML=stat.map(([k,l])=>`<button type="button" class="${_scrCat===k?'on':''}" aria-pressed="${_scrCat===k}" onclick="setScrapCat(_scrCat==='${k}'?'all':'${k}')">${l}</button>`).join('<span aria-hidden="true">·</span>')+(old&&oldN?'<button type="button" class="clr" onclick="clearOldScraps()">모두 지우기</button>':'');
+  const sb=document.getElementById('scrap-star-btn');sb.classList.toggle('on',_scrStar);sb.firstElementChild.className=`ti ti-star${_scrStar?'-filled':''} ico-sz-15`;
+  const list=all.filter(r=>old?_scrIsOld(r):(_scrCat==='all'||(_scrCat==='none'?!SCRAP_CATS[r.cat]:r.cat===_scrCat))&&(!_scrStar||r.star));
+  let h=list.slice(0,_scrShown).map(r=>{
+    const c=_scrMeta(r.cat),id=escapeAttr(r.cid),text=r.kind==='text',href=text?'':safeUrl(r.url);
+    const inner=`<i class="ti ${c.icon}" aria-hidden="true"></i><span class="scr-tx"><span class="scr-t${_scrOpen===r.cid?' open':''}">${escapeHtml(_scrTitle(r))}</span><span class="scr-s">${r.star?'<i class="ti ti-star-filled" aria-label="별 붙임"></i>':''}<span>${escapeHtml((text?'글':r.site||'링크')+' · '+_scrDay(r.created))}</span></span>${r.note?`<span class="scr-n">${escapeHtml(r.note)}</span>`:''}</span>`;
+    const main=href?`<a class="scr-main" href="${href}" target="_blank" rel="noopener">${inner}</a>`:`<div class="scr-main" data-a="open">${inner}</div>`;
+    const btns=old?`<button type="button" class="scr-ib" data-a="keep" aria-label="별 붙여서 계속 두기" style="color:var(--pal-yellow-text);"><i class="ti ti-star" aria-hidden="true"></i></button><button type="button" class="scr-ib" data-a="del" aria-label="삭제" style="color:var(--pal-rose-text);"><i class="ti ti-trash" aria-hidden="true"></i></button>`
+      :`<button type="button" class="scr-ib" data-a="menu" aria-label="메뉴"><i class="ti ti-dots" aria-hidden="true"></i></button>`;
+    const pick=_scrFresh===r.cid?`<div class="scr-pick">${Object.entries(SCRAP_CATS).map(([k,x])=>`<button type="button" data-a="cat" data-k="${k}">${x.label}</button>`).join('')}</div>`:'';
+    return `<div class="scr-row" data-cid="${id}" style="${_scrVar(c.pal)}"><div class="scr-line">${main}${btns}</div>${pick}</div>`;
+  }).join('');
+  if(!list.length)h=`<div class="scr-empty">${old?'정리할 것이 없어요':_scrStar?'별 붙인 것이 없어요':'아직 모은 것이 없어요'}</div>`;
+  if(list.length>_scrShown)h+=`<button type="button" class="scr-more" onclick="moreScraps()">${list.length-_scrShown}개 더 보기</button>`;
+  box.innerHTML=h;
+  box.classList.toggle('tall',!stat.length);box.classList.toggle('few',all.length<5); // 처음 몇 개일 때는 빈칸이 크지 않게
+  if(!box.dataset.wired){box.dataset.wired='1';box.addEventListener('click',_scrClick);}
+}
+function _scrClick(e){
+  const b=e.target.closest('[data-a]'),row=e.target.closest('.scr-row');if(!b||!row)return;
+  const cid=row.dataset.cid,a=b.dataset.a;
+  if(a==='open'){_scrOpen=_scrOpen===cid?null:cid;renderScraps();}
+  else if(a==='menu'){_scrSheetCid=cid;renderScrapSheet();openSheet('scrap-sheet');}
+  else if(a==='keep'){rowPut('scrap',cid,{star:true});renderScraps();showUndoAction('별을 붙여 계속 둬요',()=>{rowPut('scrap',cid,{star:false});renderScraps();});}
+  else if(a==='del')deleteScraps([cid]);
+  else if(a==='cat'){rowPut('scrap',cid,{cat:b.dataset.k});_scrFresh=null;renderScraps();}
+}
+function setScrapCat(k){_scrCat=k;if(k==='old')_scrStar=false;_scrShown=SCRAP_PAGE;_scrFresh=null;renderScraps();document.getElementById('scrap-list').scrollTop=0;}
+function toggleScrapStarOnly(){_scrStar=!_scrStar;if(_scrCat==='old')_scrCat='all';_scrShown=SCRAP_PAGE;renderScraps();}
+function moreScraps(){_scrShown+=SCRAP_PAGE;renderScraps();}
+function clearOldScraps(){deleteScraps(rowGet('scrap').filter(_scrIsOld).map(r=>r.cid));}
+function deleteScraps(cids){
+  const rows=rowGet('scrap').filter(r=>cids.includes(r.cid)).map(r=>({...r}));if(!rows.length)return;
+  rows.forEach(r=>rowDel('scrap',r.cid));renderScraps();
+  showUndoAction(rows.length>1?`${rows.length}개를 지웠어요`:'지웠어요',()=>{rows.forEach(({cid,...r})=>rowPut('scrap',cid,r));renderScraps();});
+}
+// 붙여 넣은 글에 링크가 있으면 링크(나머지 글은 내 메모), 없으면 글로 저장. 분류를 보고 있으면 그 분류로, 아니면 바로 아래에서 고르게 함
+function submitScrap(){
+  const inp=document.getElementById('memo-inline-inp'),v=inp.value.trim();if(!v)return;
+  inp.value='';inp.style.height='';
+  const m=v.match(/https?:\/\/[^\s<>"']+/),cid=genCid(),cat=SCRAP_CATS[_scrCat]?_scrCat:null,p={created:Date.now(),cat};
+  if(m){
+    const url=m[0].replace(/[),.\]]+$/,'');let site='';try{site=new URL(url).hostname.replace(/^(www|m)\./,'');}catch(e){}
+    Object.assign(p,{kind:'link',url,site,note:v.replace(m[0],' ').replace(/\s+/g,' ').trim()||null});
+  }else Object.assign(p,{kind:'text',body:v});
+  rowPut('scrap',cid,p);
+  if(!cat)_scrCat='all';
+  _scrStar=false;_scrFresh=cat?null:cid;renderScraps();document.getElementById('scrap-list').scrollTop=0;
+  _scrFillTitles();
+}
+// 제목이 빈 링크는 서버 함수 scrap-title로 채움 — 앱을 켠 동안 링크마다 한 번만, 저장한 지 3일 안의 것만(막힌 사이트를 계속 두드리지 않게)
+const _scrTried=new Set();
+async function _scrFillTitles(){
+  if(!navigator.onLine)return;
+  const list=rowGet('scrap').filter(r=>r.kind==='link'&&r.url&&!r.title&&!_scrTried.has(r.cid)&&Date.now()-r.created<3*86400000).slice(0,6);
+  for(const r of list){
+    _scrTried.add(r.cid);
+    try{
+      const res=await _fetchWithTimeout(SUPA_URL+'/functions/v1/scrap-title',{method:'POST',headers:supaHeaders({'Content-Type':'application/json'}),body:JSON.stringify({url:r.url})},12000);
+      const d=res.ok?await res.json():null,cur=rowFind('scrap',r.cid);
+      if(d&&d.title&&cur&&!cur.title){rowPut('scrap',r.cid,{title:d.title});renderScraps();}
+    }catch(e){}
+  }
+}
+function renderScrapSheet(){
+  const r=rowFind('scrap',_scrSheetCid),el=document.getElementById('scrap-sheet-body');if(!r)return closeSheet('scrap-sheet');
+  el.innerHTML=`<div class="h">${escapeHtml(_scrTitle(r))}</div><div class="s">${escapeHtml((r.kind==='text'?'글':r.site||'링크')+' · '+_scrDay(r.created))}</div>
+    <div class="scr-cats">${Object.entries(SCRAP_CATS).map(([k,c])=>`<button type="button" class="${r.cat===k?'on':''}" style="${_scrVar(c.pal)}" onclick="scrapSheetCat('${k}')"><i class="ti ${c.icon}" aria-hidden="true"></i>${c.label}</button>`).join('')}</div>
+    <input class="scr-note" id="scrap-note-inp" aria-label="내 메모" placeholder="왜 저장했는지 한 줄 (선택)" autocomplete="off" value="${escapeAttr(r.note||'')}" onchange="scrapSheetNote(this.value)">
+    <div class="sheet-item" onclick="scrapSheetStar()"><i class="ti ti-star${r.star?'-filled':''}" style="font-size:18px;color:rgb(215,165,15);" aria-hidden="true"></i>${r.star?'계속 둘 것으로 표시됨':'계속 둘 것으로 표시'}</div>
+    <div class="sheet-item" onclick="scrapSheetTodo()"><i class="ti ti-checklist" style="font-size:18px;color:var(--ts);" aria-hidden="true"></i>할 일로 보내기</div>
+    <div class="sheet-item del" onclick="scrapSheetDelete()"><i class="ti ti-trash" style="font-size:18px;color:var(--pal-rose-text);" aria-hidden="true"></i>삭제</div>`;
+}
+function _scrPatch(p){rowPut('scrap',_scrSheetCid,p);renderScraps();}
+function scrapSheetCat(k){const r=rowFind('scrap',_scrSheetCid);if(!r)return;_scrPatch({cat:r.cat===k?null:k});if(_scrFresh===r.cid){_scrFresh=null;renderScraps();}renderScrapSheet();}
+function scrapSheetNote(v){if(rowFind('scrap',_scrSheetCid))_scrPatch({note:v.trim()||null});}
+function scrapSheetStar(){const r=rowFind('scrap',_scrSheetCid);if(!r)return;_scrPatch({star:!r.star});renderScrapSheet();}
+// 할 일에는 제목만 — 조각 구분자(/ >)와 줄바꿈은 빼서 조각으로 쪼개지지 않게. 스크랩은 그대로 남음
+function scrapSheetTodo(){
+  const r=rowFind('scrap',_scrSheetCid);closeSheet('scrap-sheet');if(!r)return;
+  const text=(r.title||r.body||r.site||'스크랩 보기').replace(/[\/>\s]+/g,' ').trim().slice(0,60),dk=dateKey(getLogicalDate()),todos=getTodos(dk);
+  todos.push({text,done:false,created:Date.now(),timeSection:'none',cid:genCid(),strikeParts:[],strikeTimes:{}});
+  saveTodos(dk,todos);if(dk===dateKey(currentDate))renderTodos();
+  showToast('오늘 할 일에 넣었어요');
+}
+function scrapSheetDelete(){closeSheet('scrap-sheet');deleteScraps([_scrSheetCid]);}
 function memoEditSwipe(i){
   closeSheet('memo-sheet');
   const dk=dateKey(currentDate),m=getMemos(dk)[i];
@@ -12001,7 +12125,7 @@ function loadMonthly(){
 // ── MODAL / SHEET HELPERS
 function openModal(id){const el=document.getElementById(id);document.body.appendChild(el);el.classList.add('on');}
 function closeModal(id,e){if(!e||e.target===document.getElementById(id)){document.getElementById(id).classList.remove('on');NumPad.close();}}
-// ── 행 단위 작은 표 공용 저장(메뉴 보관함·몸 측정·식재료) ──
+// ── 행 단위 작은 표 공용 저장(메뉴 보관함·몸 측정·식재료·스크랩) ──
 // 로컬 사본(배열) + "바뀐 칸만" 올리는 대기열(<ls>_pending: 키→칸 목록) + 삭제 대기열(<ls>_del).
 // 바뀐 칸만 올려서 다른 기기가 고친 다른 칸을 덮어쓰지 않음. 대기열이 남으면 2분 재시도 타이머가 다시 올림.
 // def: 서버 null을 로컬에 둘 기본값(없으면 null). req: 새 행을 처음 넣을 때 꼭 있어야 하는 칸(서버 NOT NULL). onDown: 내려받은 뒤 화면 갱신.
@@ -12011,7 +12135,8 @@ const ROW_STORES={
     onDown(){const p=document.getElementById('meal-library-panel');if(p&&p.style.display!=='none'&&!(document.activeElement&&p.contains(document.activeElement)))renderMealLibrary();}},
   body:{table:'body_records',key:'date_key',ls:'wl_body',order:'date_key.asc',cols:['weight','fat_pct','fat_kg','muscle','waist','memo'],def:{},onDown(){_wlOnDown('body');}},
   wnote:{table:'workout_notes',key:'block_cid',ls:'wl_wnote',order:'created_at.asc',cols:['intensity','note'],def:{},onDown(){_wlOnDown('workout');}},
-  pantry:{table:'pantry_items',key:'cid',ls:'wl_pantry',order:'created_at.asc',cols:['name','qty','zone','status','last_used','last_bought','prio','sort'],def:{},req:['name','zone','status'],onDown(){_wlOnDown('pantry');}}
+  pantry:{table:'pantry_items',key:'cid',ls:'wl_pantry',order:'created_at.asc',cols:['name','qty','zone','status','last_used','last_bought','prio','sort'],def:{},req:['name','zone','status'],onDown(){_wlOnDown('pantry');}},
+  scrap:{table:'scraps',key:'cid',ls:'scraps',order:'created.desc',cols:['kind','url','title','body','site','note','cat','star','created'],def:{kind:'link',star:false},req:['kind','star','created'],onDown(){renderScraps();}}
 };
 function rowGet(n){return S.get(ROW_STORES[n].ls)||[];}
 function rowFind(n,id){const k=ROW_STORES[n].key;return rowGet(n).find(x=>x[k]===id);}
@@ -12884,7 +13009,7 @@ function closeSettings(){document.getElementById('settings-ov').classList.remove
 // - device에는 서버에 없는 값 중 백업할 것만(자기소개·테마·글자 크기). API 키·이이타비 접근키는 넣지 않음
 // - 업로드 대기 중인(아직 서버에 없는) 수정은 포함되지 않음 → 대기 표시가 있으면 먼저 동기화를 시도
 const BACKUP_TABLES={ // 표 이름: 정렬 기준(페이지 나눠 받을 때 순서 고정용 — 기본키)
-  todos:'id',memos:'id',rhythm_blocks:'id',sleep:'id',meal_entries:'id',menu_library:'id',body_records:'id',pantry_items:'id',contents:'id',content_daily_log:'id',
+  todos:'id',memos:'id',rhythm_blocks:'id',sleep:'id',meal_entries:'id',menu_library:'id',body_records:'id',pantry_items:'id',workout_notes:'block_cid',scraps:'id',contents:'id',content_daily_log:'id',
   habits:'id',habit_checks:'id',goal_notes:'id',reading_quotes:'id',recurring_items:'id',recurring_exceptions:'id',
   user_settings:'id',calendar_links:'apple_key',calendar_sync_rules:'id',ai_cache:'cache_key',trip_items:'id'
 };
@@ -16043,21 +16168,21 @@ setTimeout(checkAndRecoverPushSubscription, 1500);
   _openFromNotificationUrl(); // 알림 탭으로 열린 경우(URL 파라미터)에만 팝업
 })();
 
-// ── 검색(메모·투두) ──
+// ── 검색(메모·투두·스크랩) ──
 // 서버 함수 search_records(글자 포함 검색, 그룹별 limit/offset, 기간 지정 시 날짜 없는 보관함 자동 제외)만 호출 — 기기 데이터는 훑지 않으므로 앱 속도에 영향 없음.
 // 전체 타입 보기는 메모/투두 각 10건씩, 타입 칩을 고르면 30건씩 "더 보기". 칩 건수는 항상 "전체 조회"의 grp_total에서 가져옴.
 // 타입별 이동: 메모·투두·일정·시간표는 해당 날짜 오늘탭(jumpToDailyTab), 보관함은 보관함 시트. 식사 등 새 타입은 서버 함수 SQL과 SR_BADGE/이동 분기만 추가하면 됨.
 var SEARCH_PAGE=30,SEARCH_ALL_LIMIT=10,SEARCH_MIN=2;
 var _srType='all',_srPeriod='all',_srSub='all',_srSeq=0,_srTimer=null,_srState='idle';
-var _srAllRows=[],_srCnt={memo:0,todo:0},_srListRows=[],_srListTotal=0,_srQ='';
+var _srAllRows=[],_srCnt={memo:0,todo:0,scrap:0},_srListRows=[],_srListTotal=0,_srQ='';
 var SR_SUB_KINDS={all:['todo','timetable','event','reserve'],todo:['todo'],event:['event'],timetable:['timetable']};
-var SR_BADGE={memo:'메모',todo:'투두',event:'일정',timetable:'시간표',reserve:'보관함'};
+var SR_BADGE={memo:'메모',todo:'투두',event:'일정',timetable:'시간표',reserve:'보관함',scrap:'스크랩'};
 // 상태를 바꾸고 칩·본문을 함께 다시 그림 / 조회 결과 초기화 / 조건(타입·기간·종류)이 바뀌었을 때 칩을 갱신하고 재조회
 function _srSetState(st){_srState=st;renderSearchChips();renderSearchBody();}
-function _srClearResults(){_srAllRows=[];_srListRows=[];_srListTotal=0;_srCnt={memo:0,todo:0};}
+function _srClearResults(){_srAllRows=[];_srListRows=[];_srListTotal=0;_srCnt={memo:0,todo:0,scrap:0};}
 function _srRerun(){renderSearchChips();if(_srQ.length>=SEARCH_MIN)runSearch();}
 function _srKinds(){
-  if(_srType==='memo')return ['memo'];
+  if(_srType==='memo'||_srType==='scrap')return [_srType];
   if(_srType==='todo')return SR_SUB_KINDS[_srSub]||SR_SUB_KINDS.all;
   return null;
 }
@@ -16138,7 +16263,7 @@ async function searchLoadMore(){
 function cycleSrPeriod(){const o=['all','1m','3m'];setSrPeriod(o[(o.indexOf(_srPeriod)+1)%3]);}
 function renderSearchChips(){
   const ok=_srState==='ok';
-  const tot=_srCnt.memo+_srCnt.todo;
+  const tot=_srCnt.memo+_srCnt.todo+_srCnt.scrap;
   const chip=(on,label,fn)=>`<button type="button" class="sr-chip${on?' on':''}" onclick="${fn}">${label}</button>`;
   const n=v=>ok?` ${v}`:'';
   const perLbl={all:'전체 기간','1m':'1개월','3m':'3개월'}[_srPeriod];
@@ -16146,6 +16271,7 @@ function renderSearchChips(){
     chip(_srType==='all','전체'+n(tot),"setSrType('all')")+
     chip(_srType==='memo','메모'+n(_srCnt.memo),"setSrType('memo')")+
     chip(_srType==='todo','투두'+n(_srCnt.todo),"setSrType('todo')")+
+    chip(_srType==='scrap','스크랩'+n(_srCnt.scrap),"setSrType('scrap')")+
     `<button type="button" class="sr-chip sr-per" onclick="cycleSrPeriod()">${perLbl}<i class="ti ti-chevron-down" style="font-size:12px;" aria-hidden="true"></i></button>`;
   const sub=document.getElementById('sr-chips-sub');
   sub.style.display=_srType==='todo'?'flex':'none';
@@ -16192,7 +16318,7 @@ function _srCardHtml(r,q){
   }
   const badge=(r.sub==='timetable'||r.sub==='event')?`<span class="sr-badge todo">${SR_BADGE[r.sub]}</span>`:'';
   const metaHtml=(meta||badge)?`<div class="sr-meta"><span>${meta}</span>${badge}</div>`:'';
-  return `<div class="sr-card" onclick="openSearchResult('${r.date_key}','${r.sub}')">${metaHtml}
+  return `<div class="sr-card" onclick="openSearchResult('${r.date_key}','${r.sub}','${escapeAttr(r.cid||'')}')">${metaHtml}
     <div class="sr-txt${r.done?' done':''}">${_srHl(_srSnippet(r.txt,q),q,r.src)}</div></div>`;
 }
 function _srSecHead(src,total){
@@ -16222,15 +16348,15 @@ function renderSearchBody(){
       h+=`<div class="sr-recent-hd"><span>최근 검색어</span><span style="cursor:pointer;" onclick="clearSearchRecents()">전체 삭제</span></div><div class="sr-recent-row">`+
         rec.map((r,i)=>`<button type="button" class="sr-chip" onclick="searchRecentPick(${i})">${escapeHtml(r)}</button>`).join('')+`</div>`;
     }
-    h+=q0.length===1?'<div class="sr-empty">2글자 이상 입력해 주세요</div>':'<div class="sr-empty">2글자 이상 입력하면 검색해요<br><span style="font-size:var(--dow-label-size);">메모와 투두 전체 기록에서 찾아요</span></div>';
+    h+=q0.length===1?'<div class="sr-empty">2글자 이상 입력해 주세요</div>':'<div class="sr-empty">2글자 이상 입력하면 검색해요<br><span style="font-size:var(--dow-label-size);">메모·투두·스크랩 전체 기록에서 찾아요</span></div>';
     body.innerHTML=h;return;
   }
   const none=`<div class="sr-empty">일치하는 기록이 없어요${_srPeriod!=='all'?'<br>기간을 늘려 보세요':''}</div>`;
   if(_srType==='all'){
-    const memo=_srAllRows.filter(r=>r.src==='memo'),todo=_srAllRows.filter(r=>r.src==='todo');
-    if(!memo.length&&!todo.length){body.innerHTML=none;return;}
+    const memo=_srAllRows.filter(r=>r.src==='memo'),todo=_srAllRows.filter(r=>r.src==='todo'),scrap=_srAllRows.filter(r=>r.src==='scrap');
+    if(!memo.length&&!todo.length&&!scrap.length){body.innerHTML=none;return;}
     let h='';
-    [['memo','메모',memo],['todo','투두',todo]].forEach(g=>{
+    [['memo','메모',memo],['todo','투두',todo],['scrap','스크랩',scrap]].forEach(g=>{
       if(!g[2].length)return;
       const total=_srCnt[g[0]];
       h+=_srSecHead(g[0],total)+_srGroupHtml(g[2],q);
@@ -16243,10 +16369,15 @@ function renderSearchBody(){
   if(_srListTotal>_srListRows.length)h+=`<div class="sr-more" onclick="searchLoadMore()">${_srListTotal-_srListRows.length}건 더 보기</div>`;
   body.innerHTML=h;
 }
-function openSearchResult(dk,sub){
+function openSearchResult(dk,sub,cid){
   _srCommitRecent(_srQ);
   closeSearch();
   if(sub==='reserve'){openReserveSheet();return;}
+  if(sub==='scrap'){ // 스크랩은 날짜와 무관 — 오늘탭 스크랩 목록에서 그 항목의 메뉴를 바로 엶
+    jumpToDailyTab(dateKey(getLogicalDate()));setMemoMode('scrap');
+    syncRowsDown('scrap').then(()=>{if(rowFind('scrap',cid)){_scrSheetCid=cid;renderScrapSheet();openSheet('scrap-sheet');}});
+    return;
+  }
   jumpToDailyTab(dk);
 }
 function _srRecents(){const r=S.get('search_recent');return Array.isArray(r)?r:[];}

@@ -744,6 +744,48 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .ot-keep{color:rgba(255,255,255,.75);font-weight:400;}
 .ot-bar{height:3px;margin:0 -18px;background:rgba(255,255,255,.14);}
 .ot-bar i{display:block;height:100%;background:rgba(255,200,180,.90);transform-origin:left;transform:scaleX(1);}
+/* 스크랩(메모 카드 안 전환) — 색은 분류마다 --r(연한색)·--k(글자색)로 받음 */
+#memo-mode{display:flex;}
+#memo-mode>span{padding-top:4px;}
+#scrap-star-btn.on{color:var(--pal-yellow-text);opacity:1;}
+.scr-filter{display:flex;justify-content:space-between;align-items:center;margin:0 -7px;}
+.scr-filter button{height:32px;min-width:32px;padding:0;border:0;background:none;display:flex;align-items:center;justify-content:center;gap:4px;font-family:'DM Sans',sans-serif;font-size:var(--dow-label-size);color:var(--ts);white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.scr-filter i{font-size:17px;}
+.scr-filter button.on{color:var(--k);font-weight:600;padding:0 7px;}
+.scr-stat{display:flex;align-items:center;gap:6px;height:30px;font-size:var(--dow-label-size);color:var(--ts);}
+.scr-stat button{border:0;background:none;padding:7px 0;font-family:'DM Sans',sans-serif;font-size:var(--dow-label-size);color:var(--ts);cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.scr-stat button.on{color:var(--tp);font-weight:600;}
+.scr-stat .clr{margin-left:auto;font-weight:600;color:var(--pal-rose-text);}
+#scrap-list{height:354px;margin-right:-9px;padding-right:9px;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:none;}
+#scrap-list.tall{height:384px;}
+#scrap-list.few{height:auto;min-height:90px;}
+#scrap-list::-webkit-scrollbar{display:none;}
+.scr-row{border-bottom:1px solid rgba(214,150,175,0.2);padding:2px 0;}
+.scr-line{display:flex;align-items:flex-start;}
+.scr-main{flex:1;min-width:0;display:flex;gap:10px;padding:9px 0;color:var(--tp);text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.scr-main>i{font-size:18px;line-height:20px;color:var(--k);flex-shrink:0;}
+.scr-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;}
+.scr-t{font-size:var(--main-text-size);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.scr-t.open{white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;}
+.scr-s{display:flex;align-items:center;gap:4px;font-size:var(--dow-label-size);line-height:1.35;color:var(--ts);}
+.scr-s i{font-size:var(--dow-label-size);color:rgb(235,180,20);}
+.scr-n{font-size:var(--main-text-size);line-height:1.45;word-break:keep-all;overflow-wrap:anywhere;}
+.scr-ib{width:36px;height:40px;border:0;background:none;padding:0;display:grid;place-items:center;font-size:17px;color:var(--ts);cursor:pointer;flex-shrink:0;}
+.scr-ib:last-child{margin-right:-9px;}
+.scr-pick{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 10px 28px;}
+.scr-pick button{height:30px;padding:0 10px;border-radius:9px;border:1px solid var(--card-b);background:rgba(255,253,248,0.7);font-family:'DM Sans',sans-serif;font-size:var(--dow-label-size);color:var(--tp);cursor:pointer;}
+.scr-more{display:block;width:100%;border:0;background:none;padding:13px 0 6px;font-family:'DM Sans',sans-serif;font-size:var(--dow-label-size);color:var(--ts);cursor:pointer;}
+.scr-empty{padding:40px 0;text-align:center;font-size:var(--dow-label-size);line-height:1.6;color:var(--ts);}
+.scr-sheet{padding:0 18px;}
+.scr-sheet .h{font-size:var(--main-text-size);font-weight:500;line-height:1.45;color:var(--tp);word-break:keep-all;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+.scr-sheet .s{margin:3px 0 14px;font-size:var(--dow-label-size);color:var(--ts);}
+.scr-cats{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;}
+.scr-cats button{height:56px;padding:0;border-radius:13px;border:1px solid var(--card-b);background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-family:'DM Sans',sans-serif;font-size:var(--dow-label-size);color:var(--ts);cursor:pointer;}
+.scr-cats i{font-size:18px;color:var(--k);}
+.scr-cats button.on{border-color:rgb(var(--r));background:rgba(var(--r),0.34);color:var(--tp);font-weight:600;}
+.scr-note{width:100%;height:40px;box-sizing:border-box;margin:12px 0 6px;border:1px solid var(--card-b);border-radius:12px;padding:0 12px;background:rgba(255,253,248,0.7);font-family:'DM Sans',sans-serif;font-size:var(--main-text-size);color:var(--tp);outline:none;}
+.scr-note::placeholder{color:var(--ts);}
+.scr-sheet .sheet-item{margin:0;padding:14px 2px;}
 .memo-input-row{margin-top:12px;padding-top:11px;display:flex;gap:7px;align-items:center;}
 .stamp-btn{width:38px;height:38px;background:var(--card);border:1px solid var(--card-b);border-radius:11px;padding:0;font-size:var(--dow-label-size);color:var(--ts);display:flex;align-items:center;justify-content:center;cursor:pointer;font-family:'DM Sans',sans-serif;flex-shrink:0;}
 .memo-field{flex:1;height:38px;box-sizing:border-box;background:rgba(255,250,240,.30);border:1.5px dashed color-mix(in srgb, var(--tp) 20%, transparent);border-radius:11px;padding:8px 12px;font-size:16px;color:var(--tp);font-family:'DM Sans',sans-serif;outline:none;resize:none;line-height:1.3;max-height:100px;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;} /* PC(macOS "항상 표시" 스크롤바 설정)에서 텍스트가 거의 없어도 세로 스크롤바가 보이던 문제 — 모바일은 원래 오버레이라 안 보였음. 숨겨도 스크롤 자체는 그대로 동작 */
@@ -1058,6 +1100,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .sr-meta{font-size:var(--dow-label-size);color:var(--ts);margin-bottom:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .sr-badge{padding:0 7px;border-radius:10px;border:1px solid var(--card-b);font-size:11px;color:var(--ts);}
 .sr-badge.memo{background:var(--pal-pink-bg);color:var(--pal-pink-text);border-color:transparent;}
+.sr-badge.scrap{background:var(--pal-sky-bg);color:var(--pal-sky-text);border-color:transparent;}
 .sr-badge.todo{background:var(--pal-yellow-bg);color:var(--pal-yellow-text);border-color:transparent;}
 .sr-txt{font-size:var(--main-text-size);color:var(--tp);line-height:1.5;word-break:break-word;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;}
 .sr-txt.done{opacity:0.6;}
@@ -2201,13 +2244,15 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
         </div>
       </div>
       <div class="slabel-row">
-        <span class="slabel">메모</span>
+        <div class="slabel wl-rng" id="memo-mode"><span class="on" data-m="memo" onclick="setMemoMode('memo')">메모</span><span data-m="scrap" onclick="setMemoMode('scrap')">스크랩</span></div>
         <div style="display:flex;align-items:center;gap:4px;">
-          <button class="slabel-search-btn" onclick="openPhotoArchive()" title="사진메모 모아보기"><i class="ti ti-layout-grid ico-sz-14" aria-hidden="true"></i></button>
+          <button class="slabel-search-btn" id="scrap-star-btn" onclick="toggleScrapStarOnly()" title="별 붙인 것만 보기" style="display:none;"><i class="ti ti-star ico-sz-15" aria-hidden="true"></i></button>
+          <button class="slabel-search-btn" id="memo-archive-btn" onclick="openPhotoArchive()" title="사진메모 모아보기"><i class="ti ti-layout-grid ico-sz-14" aria-hidden="true"></i></button>
                   </div>
       </div>
       <div class="card p" id="memo-card">
         <div id="memo-list" style="max-height:350px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;"></div>
+        <div id="scrap-pane" style="display:none;"><div class="scr-filter" id="scrap-filter"></div><div class="scr-stat" id="scrap-stat"></div><div id="scrap-list"></div></div>
         <div id="memo-photo-preview-row" style="display:none;"></div>
         <div class="memo-input-row">
           <button class="stamp-btn memo-stamp-sm" onclick="triggerMemoPhotoPick()" id="memo-photo-btn" title="사진 첨부"><i class="ti ti-photo" style="font-size:14px;color:var(--ts);" aria-hidden="true"></i></button>
@@ -2444,6 +2489,11 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
     <div class="sheet-item" onclick="memoSheetEdit()"><i class="ti ti-edit" style="font-size:18px;color:var(--ts);" aria-hidden="true"></i>수정</div>
     <div class="sheet-item del" onclick="memoSheetDelete()"><i class="ti ti-trash" style="font-size:18px;color:var(--pal-rose-text);" aria-hidden="true"></i>삭제</div>
   </div>
+</div>
+
+<!-- 스크랩 메뉴 시트 — 내용은 renderScrapSheet가 그림 -->
+<div class="overlay" id="scrap-sheet" onclick="closeSheet('scrap-sheet',event)">
+  <div class="bsheet"><div class="sheet-handle"></div><div class="scr-sheet" id="scrap-sheet-body"></div></div>
 </div>
 
 <!-- 애플 캘린더 연동 규칙 시트 — 월간탭 제목 옆 ⇄ 버튼을 길게 누르면 열림(짧게 누르면 동기화) -->
@@ -2873,7 +2923,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   <div class="sr-hdr">
     <div class="sr-box">
       <i class="ti ti-search" style="font-size:18px;color:var(--ts);" aria-hidden="true"></i>
-      <input id="sr-inp" class="sr-inp" type="search" enterkeyhint="search" placeholder="메모·투두 검색" autocomplete="off" autocorrect="off" spellcheck="false" oninput="onSearchInput()" onkeydown="onSearchKey(event)">
+      <input id="sr-inp" class="sr-inp" type="search" enterkeyhint="search" placeholder="메모·투두·스크랩 검색" autocomplete="off" autocorrect="off" spellcheck="false" oninput="onSearchInput()" onkeydown="onSearchKey(event)">
       <i id="sr-clear" class="ti ti-circle-x" style="font-size:18px;color:var(--tm);cursor:pointer;display:none;" onclick="clearSearchInput()" aria-label="지우기"></i>
     </div>
     <span class="sr-cancel" onclick="closeSearch()">취소</span>
@@ -3223,7 +3273,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261228e"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261229b"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>

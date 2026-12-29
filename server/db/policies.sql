@@ -19,6 +19,7 @@ alter table public.meal_entries enable row level security;
 alter table public.menu_library enable row level security;
 alter table public.body_records enable row level security;
 alter table public.pantry_items enable row level security;
+alter table public.scraps enable row level security;
 alter table public.memos enable row level security;
 alter table public.push_subscriptions enable row level security;
 alter table public.reading_quotes enable row level security;
@@ -52,6 +53,7 @@ create policy "allow_all" on public.meal_entries for all to anon, authenticated 
 create policy "allow_all" on public.menu_library for all to anon, authenticated using (true) with check (true);
 create policy "allow_all" on public.body_records for all to anon, authenticated using (true) with check (true);
 create policy "allow_all" on public.pantry_items for all to anon, authenticated using (true) with check (true);
+create policy "allow_all" on public.scraps for all to anon, authenticated using (true) with check (true);
 create policy "allow_all" on public.memos for all to anon, authenticated using (true) with check (true);
 create policy "allow_all" on public.reading_quotes for all to anon, authenticated using (true) with check (true);
 create policy "allow_all" on public.rhythm_blocks for all to anon, authenticated using (true) with check (true);
