@@ -2152,7 +2152,7 @@ function getHabitIcon(name){
   return rule?rule.icon:null;
 }
 const HABIT_COLOR_BORDER_MAP={mint:'var(--pal-mint-border)',pink:'var(--pal-pink-border)',sky:'var(--pal-sky-border)',yellow:'var(--pal-yellow-border)',lavender:'var(--pal-lavender-border)',orange:'var(--pal-orange-border)',warmgray:'var(--pal-warmgray-border)',lime:'var(--pal-lime-border)'};
-// ── 습관 · 운동 — 콘텐츠 타임라인과 같은 칸(22px 점선 빈칸·색 칸) 스타일. 운동 칸엔 그날 한 운동의 첫 글자(두 가지 이상이면 숫자),
+// ── 습관 · 운동 — 콘텐츠 타임라인과 똑같은 칸 스타일(22px 점선 빈칸·색 칸, 5의 배수 날짜만 표기, 오늘 강조 없음). 운동 칸엔 그날 한 운동의 첫 글자(두 가지 이상이면 숫자),
 // 오른쪽에 이번 달 횟수와 지난달 대비, 아래 한 줄에 운동 요약과 주 3회 목표 동그라미. ──
 function renderMonthHabits(y,mo,habitsData,prevChecks,exBlocks){
   const el=document.getElementById('month-habits');
@@ -2167,7 +2167,7 @@ function renderMonthHabits(y,mo,habitsData,prevChecks,exBlocks){
   const exBy={};
   (exBlocks||[]).forEach(b=>{(exBy[+b.date_key.slice(8)]=exBy[+b.date_key.slice(8)]||[]).push(b);});
   const sorted=[...habits].sort((a,b)=>(_isHabitCurrentlyOn(a)?0:1)-(_isHabitCurrentlyOn(b)?0:1));
-  let html=`<div class="tt-head-row"><div class="tt-cat-fixed-sp"></div><div class="tt-head-scroll" data-tt="1"><div class="tt-head-dates">${Array.from({length:dim},(_,i)=>{const d=i+1;return `<span class="${d===todayDay?'mh-today':''}">${d%5===0||d===todayDay?d:''}</span>`;}).join('')}</div></div><div class="mh-n-sp"></div></div>`;
+  let html=`<div class="tt-head-row"><div class="tt-cat-fixed-sp"></div><div class="tt-head-scroll" data-tt="1"><div class="tt-head-dates">${Array.from({length:dim},(_,i)=>`<span>${(i+1)%5===0?i+1:''}</span>`).join('')}</div></div><div class="mh-n-sp"></div></div>`;
   sorted.forEach(h=>{
     const key=_habitCheckKeyOf(h);
     const days=new Set(checks.filter(c=>c.habit_name===key).map(c=>+c.date_key.slice(8)));
@@ -2179,15 +2179,11 @@ function renderMonthHabits(y,mo,habitsData,prevChecks,exBlocks){
     const isEx=key==='exercise';
     let cells='';
     for(let d=1;d<=dim;d++){
-      const td=d===todayDay?' mh-td':'';
       if(days.has(d)){
         let t='';
         if(isEx&&exBy[d]){t=exBy[d].length>1?String(exBy[d].length):escapeHtml((exBy[d][0].text||'').trim().charAt(0));}
-        cells+=`<div class="tt-block mh-on${td}" style="width:22px;min-width:22px;background:${fill};">${t}</div>`;
-      }else{
-        const fut=isFutureMonth||(todayDay!=null&&d>todayDay);
-        cells+=`<div class="tt-cell${fut?' mh-fut':''}${td}"></div>`;
-      }
+        cells+=`<div class="tt-block mh-on" style="width:22px;min-width:22px;background:${fill};">${t}</div>`;
+      }else cells+='<div class="tt-cell"></div>';
     }
     const icon=getHabitIcon(h.name);
     html+=`<div class="tt-row"><div class="tt-cat-fixed"><span class="tt-cat-badge" style="background:${badge};">${icon?`<i class="ti ${icon}" style="color:#fff;" aria-hidden="true"></i>`:''}</span><span class="tt-cat-label-txt">${escapeHtml(h.name)}</span></div><div class="tt-date-scroll" data-tt="1"><div class="tt-date-inner">${cells}</div></div><div class="mh-n"><b>${cnt}</b><small>${diff>0?'+'+diff:diff<0?diff:'±0'}</small></div></div>`;
