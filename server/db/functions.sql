@@ -622,7 +622,7 @@ end $$;
 revoke all on function public.scrap_title(text), public.scrap_title_parse(text,text) from public;
 grant execute on function public.scrap_title(text), public.scrap_title_parse(text,text) to anon, authenticated;
 
--- 단축어 '이이코토 스크랩'(공유 시트). 순서: 제목 확인·수정(글은 비워도 됨) → 저장 → 분류. 첫 창에서 취소하면 아무것도 저장하지 않음. 분류에서 닫으면 미분류로 남음.
+-- 단축어 '이이코토 스크랩'(공유 시트). 순서: 제목 확인·수정(글은 첫 줄이 기본) → 저장 → 분류. 첫 창에서 취소하면 아무것도 저장하지 않음. 분류에서 닫으면 미분류로 남음.
 -- 단축어는 매번 공유 내용(p_text·p_name)을 함께 보내므로 저장은 두 번째 호출에서 함. state: 'new|t' 새 링크·글 제목 / 'cid|t' 이미 모은 링크 제목 / 'cid' 분류 ('new'는 예전 방식 글 분류).
 -- 응답: {type: list|text|done, title, items, default, state, message}. 분류 이름은 앱 SCRAP_CATS와 같게.
 create or replace function public.quick_scrap(p_state text default '', p_input text default '', p_text text default '', p_name text default '')
@@ -634,7 +634,7 @@ declare
   v_t text := btrim(coalesce(p_text,''), E' \t\r\n'); v_name text := btrim(regexp_replace(coalesce(p_name,''), '\s+', ' ', 'g'));
   v_in text := left(btrim(regexp_replace(coalesce(p_input,''), '\s+', ' ', 'g')), 300);
   v_st text := split_part(coalesce(p_state,''), '|', 1); v_step text := split_part(coalesce(p_state,''), '|', 2);
-  v_url text; v_rest text; v_site text; v_title text; v_cid text; v_cat text; v_lab text; v_old boolean;
+  v_url text; v_rest text; v_site text; v_title text; v_cid text; v_cat text; v_lab text; v_old boolean; v_first text;
 begin
   if v_st in ('', 'new') then
     if v_t = '' then return jsonb_build_object('type','done','message','저장할 링크나 글이 없어요'); end if;
@@ -651,14 +651,18 @@ begin
       select cid into v_cid from public.scraps where url = v_url order by created desc limit 1;
     end if;
     v_old := v_cid is not null;
+    -- 글은 첫 줄이 기본 제목. 고치지 않았으면 제목 칸은 비워 둠(앱이 첫 줄을 제목으로 보여 줌)
+    if v_url is null then
+      v_first := btrim(left(btrim(regexp_replace(split_part(v_t, E'\n', 1), '\s+', ' ', 'g')), 300));
+      if v_step = 't' and v_in = v_first then v_in := ''; end if;
+    end if;
     -- 같은 글이 2분 안에 또 오면(응답이 끊겨 다시 누름) 새로 만들지 않음
     if v_url is null and v_st = 'new' then select cid into v_cid from public.scraps where kind = 'text' and body = v_t and created > v_ms - 120000 order by created desc limit 1; end if;
   else v_cid := v_st; end if;
 
   -- 1) 첫 호출: 아직 저장하지 않고 묻기만 함
   if v_st = '' then
-    if v_url is null then
-      return jsonb_build_object('type','text','state','new|t','default','','title','제목을 적어 주세요 (비워 두면 글만 저장돼요)');
+    if v_url is null then return jsonb_build_object('type','text','state','new|t','default',v_first,'title','이 제목으로 저장할까요?');
     else
       if v_old then select coalesce(nullif(title,''), v_title) into v_title from public.scraps where cid = v_cid; end if;
       if coalesce(v_title,'') = '' then v_title := public.scrap_title(v_url); end if; -- 이름이 안 넘어온 링크(인스타그램 등)는 바로 읽어 채움
