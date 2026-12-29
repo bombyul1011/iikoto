@@ -622,8 +622,8 @@ end $$;
 revoke all on function public.scrap_title(text), public.scrap_title_parse(text,text) from public;
 grant execute on function public.scrap_title(text), public.scrap_title_parse(text,text) to anon, authenticated;
 
--- 단축어 '이이코토 스크랩'(공유 시트). 순서: 제목 확인·수정(링크만) → 저장 → 분류. 첫 창에서 취소하면 아무것도 저장하지 않음. 분류에서 닫으면 미분류로 남음.
--- 단축어는 매번 공유 내용(p_text·p_name)을 함께 보내므로 저장은 두 번째 호출에서 함. state: 'new|t' 새 링크 제목 / 'cid|t' 이미 모은 링크 제목 / 'new' 글의 분류 / 'cid' 분류.
+-- 단축어 '이이코토 스크랩'(공유 시트). 순서: 제목 확인·수정(글은 비워도 됨) → 저장 → 분류. 첫 창에서 취소하면 아무것도 저장하지 않음. 분류에서 닫으면 미분류로 남음.
+-- 단축어는 매번 공유 내용(p_text·p_name)을 함께 보내므로 저장은 두 번째 호출에서 함. state: 'new|t' 새 링크·글 제목 / 'cid|t' 이미 모은 링크 제목 / 'cid' 분류 ('new'는 예전 방식 글 분류).
 -- 응답: {type: list|text|done, title, items, default, state, message}. 분류 이름은 앱 SCRAP_CATS와 같게.
 create or replace function public.quick_scrap(p_state text default '', p_input text default '', p_text text default '', p_name text default '')
 returns jsonb language plpgsql volatile security invoker set search_path = '' as $$
@@ -651,22 +651,25 @@ begin
       select cid into v_cid from public.scraps where url = v_url order by created desc limit 1;
     end if;
     v_old := v_cid is not null;
+    -- 같은 글이 2분 안에 또 오면(응답이 끊겨 다시 누름) 새로 만들지 않음
+    if v_url is null and v_st = 'new' then select cid into v_cid from public.scraps where kind = 'text' and body = v_t and created > v_ms - 120000 order by created desc limit 1; end if;
   else v_cid := v_st; end if;
 
   -- 1) 첫 호출: 아직 저장하지 않고 묻기만 함
   if v_st = '' then
-    if v_url is null then v_cid := 'new';
+    if v_url is null then
+      return jsonb_build_object('type','text','state','new|t','default','','title','제목을 적어 주세요 (비워 두면 글만 저장돼요)');
     else
       if v_old then select coalesce(nullif(title,''), v_title) into v_title from public.scraps where cid = v_cid; end if;
       if coalesce(v_title,'') = '' then v_title := public.scrap_title(v_url); end if; -- 이름이 안 넘어온 링크(인스타그램 등)는 바로 읽어 채움
       return jsonb_build_object('type','text','state',coalesce(v_cid,'new') || '|t','default',coalesce(v_title,''),
         'title', case when v_old then '이미 모은 링크예요. ' else '' end || case when coalesce(v_title,'') = '' then '제목을 적어 주세요 (비워 두면 자동으로 채워요)' else '이 제목으로 저장할까요?' end);
     end if;
-  -- 2) 제목을 완료했거나 글의 분류를 고름: 여기서 저장
+  -- 2) 제목을 완료함: 여기서 저장
   elsif v_st = 'new' and v_cid is null then
     v_cid := 'q' || to_hex(v_ms) || substr(md5(random()::text), 1, 6);
     insert into public.scraps(cid, kind, url, title, body, site, note, created)
-      values (v_cid, case when v_url is null then 'text' else 'link' end, v_url, case when v_url is not null then nullif(v_in,'') end, case when v_url is null then v_t end, v_site, nullif(v_rest,''), v_ms);
+      values (v_cid, case when v_url is null then 'text' else 'link' end, v_url, case when v_step = 't' then nullif(v_in,'') end, case when v_url is null then v_t end, v_site, nullif(v_rest,''), v_ms);
   elsif v_step = 't' and v_in <> '' then update public.scraps set title = v_in, updated_at = now() where cid = v_cid;
   end if;
 

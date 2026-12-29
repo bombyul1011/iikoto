@@ -770,6 +770,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .scr-s{display:flex;align-items:center;gap:4px;font-size:var(--dow-label-size);line-height:1.35;color:var(--ts);}
 .scr-s i{font-size:var(--dow-label-size);color:rgb(235,180,20);}
 .scr-n{font-size:var(--main-text-size);line-height:1.45;word-break:keep-all;overflow-wrap:anywhere;}
+.scr-b{white-space:pre-wrap;}
 .scr-ib{width:36px;height:40px;border:0;background:none;padding:0;display:grid;place-items:center;font-size:17px;color:var(--ts);cursor:pointer;flex-shrink:0;}
 .scr-ib:last-child{margin-right:-9px;}
 .scr-pick{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 10px 28px;}
@@ -779,6 +780,8 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .scr-sheet{padding:0 18px;}
 .scr-sheet .h{font-size:var(--main-text-size);font-weight:500;line-height:1.45;color:var(--tp);word-break:keep-all;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
 .scr-sheet .h.ed{display:block;width:100%;box-sizing:border-box;border:0;background:none;padding:0;margin:0;resize:none;outline:none;overflow:hidden;font-family:'DM Sans',sans-serif;}
+.scr-sheet .h.ed::placeholder{color:var(--ts);font-weight:400;}
+.scr-sheet .h.b{margin-top:5px;font-weight:400;white-space:pre-wrap;}
 .scr-sheet .s{margin:3px 0 14px;font-size:var(--dow-label-size);color:var(--ts);}
 .scr-cats{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;}
 .scr-cats button{height:56px;padding:0;border-radius:13px;border:1px solid var(--card-b);background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-family:'DM Sans',sans-serif;font-size:var(--dow-label-size);color:var(--ts);cursor:pointer;}
@@ -3274,7 +3277,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261229g"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261229h"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>

@@ -8930,7 +8930,7 @@ let _memoMode='memo',_scrCat='all',_scrStar=false,_scrShown=SCRAP_PAGE,_scrFresh
 const _scrMeta=k=>SCRAP_CATS[k]||{label:'미분류',icon:'ti-bookmark',pal:'warmgray'};
 const _scrVar=p=>`--r:var(--pal-${p}-rgb);--k:var(--pal-${p}-text)`;
 const _scrIsOld=r=>!r.star&&Date.now()-r.created>SCRAP_OLD_MS;
-const _scrTitle=r=>(r.kind==='text'?r.body:r.title||(r.url||'').replace(/^https?:\/\/(www\.)?/,''))||'';
+const _scrTitle=r=>r.title||(r.kind==='text'?r.body:(r.url||'').replace(/^https?:\/\/(www\.)?/,''))||'';
 function setMemoMode(m){
   if(_memoMode===m)return;
   _memoMode=m;
@@ -8960,7 +8960,7 @@ function renderScraps(){
   const list=all.filter(r=>old?_scrIsOld(r):(_scrCat==='all'||(_scrCat==='none'?!SCRAP_CATS[r.cat]:r.cat===_scrCat))&&(!_scrStar||r.star));
   let h=list.slice(0,_scrShown).map(r=>{
     const c=_scrMeta(r.cat),id=escapeAttr(r.cid),text=r.kind==='text',href=text?'':safeUrl(r.url);
-    const inner=`<i class="ti ${c.icon}" aria-hidden="true"></i><span class="scr-tx"><span class="scr-t${_scrOpen===r.cid?' open':''}">${escapeHtml(_scrTitle(r))}</span><span class="scr-s">${r.star?'<i class="ti ti-star-filled" aria-label="별 붙임"></i>':''}<span>${escapeHtml((text?'글':r.site||'링크')+' · '+_scrDay(r.created))}</span></span>${r.note?`<span class="scr-n">${escapeHtml(r.note)}</span>`:''}</span>`;
+    const inner=`<i class="ti ${c.icon}" aria-hidden="true"></i><span class="scr-tx"><span class="scr-t${_scrOpen===r.cid?' open':''}">${escapeHtml(_scrTitle(r))}</span><span class="scr-s">${r.star?'<i class="ti ti-star-filled" aria-label="별 붙임"></i>':''}<span>${escapeHtml((text?'글':r.site||'링크')+' · '+_scrDay(r.created))}</span></span>${text&&r.title&&_scrOpen===r.cid?`<span class="scr-n scr-b">${escapeHtml(r.body||'')}</span>`:''}${r.note?`<span class="scr-n">${escapeHtml(r.note)}</span>`:''}</span>`;
     const main=href?`<a class="scr-main" href="${href}" target="_blank" rel="noopener">${inner}</a>`:`<div class="scr-main" data-a="open">${inner}</div>`;
     const btns=old?`<button type="button" class="scr-ib" data-a="keep" aria-label="별 붙여서 계속 두기" style="color:var(--pal-yellow-text);"><i class="ti ti-star" aria-hidden="true"></i></button><button type="button" class="scr-ib" data-a="del" aria-label="삭제" style="color:var(--pal-rose-text);"><i class="ti ti-trash" aria-hidden="true"></i></button>`
       :`<button type="button" class="scr-ib" data-a="menu" aria-label="메뉴"><i class="ti ti-dots" aria-hidden="true"></i></button>`;
@@ -9021,7 +9021,7 @@ async function _scrFillTitles(){
 }
 function renderScrapSheet(){
   const r=rowFind('scrap',_scrSheetCid),el=document.getElementById('scrap-sheet-body');if(!r)return closeSheet('scrap-sheet');
-  el.innerHTML=`${r.kind==='text'?`<div class="h">${escapeHtml(_scrTitle(r))}</div>`:`<textarea class="h ed" id="scrap-title-inp" rows="1" aria-label="제목" placeholder="제목" autocomplete="off" oninput="_scrFit(this)" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();this.blur();}" onchange="scrapSheetTitle(this.value)">${escapeHtml(_scrTitle(r))}</textarea>`}<div class="s">${escapeHtml((r.kind==='text'?'글':r.site||'링크')+' · '+_scrDay(r.created))}</div>
+  el.innerHTML=`<textarea class="h ed" id="scrap-title-inp" rows="1" aria-label="제목" placeholder="${r.kind==='text'?'제목 붙이기 (선택)':'제목'}" autocomplete="off" oninput="_scrFit(this)" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();this.blur();}" onchange="scrapSheetTitle(this.value)">${escapeHtml(_scrInp(r))}</textarea>${r.kind==='text'?`<div class="h b">${escapeHtml(r.body||'')}</div>`:''}<div class="s">${escapeHtml((r.kind==='text'?'글':r.site||'링크')+' · '+_scrDay(r.created))}</div>
     <div class="scr-cats">${Object.entries(SCRAP_CATS).map(([k,c])=>`<button type="button" class="${r.cat===k?'on':''}" style="${_scrVar(c.pal)}" onclick="scrapSheetCat('${k}')"><i class="ti ${c.icon}" aria-hidden="true"></i>${c.label}</button>`).join('')}</div>
     <input class="scr-note" id="scrap-note-inp" aria-label="내 메모" placeholder="왜 저장했는지 한 줄 (선택)" autocomplete="off" value="${escapeAttr(r.note||'')}" onchange="scrapSheetNote(this.value)">
     <div class="sheet-item" onclick="scrapSheetStar()"><i class="ti ti-star${r.star?'-filled':''}" style="font-size:18px;color:rgb(215,165,15);" aria-hidden="true"></i>${r.star?'계속 둘 것으로 표시됨':'계속 둘 것으로 표시'}</div>
@@ -9029,13 +9029,14 @@ function renderScrapSheet(){
     <div class="sheet-item del" onclick="scrapSheetDelete()"><i class="ti ti-trash" style="font-size:18px;color:var(--pal-rose-text);" aria-hidden="true"></i>삭제</div>`;
   const t=document.getElementById('scrap-title-inp');if(t)requestAnimationFrame(()=>_scrFit(t));
 }
-// 제목은 눌러서 바로 고침 — 줄 수에 맞춰 높이가 늘어남. 비우면 원래대로
+// 제목은 눌러서 바로 고침 — 줄 수에 맞춰 높이가 늘어남. 비우면 링크는 원래대로, 글은 제목 없이
+const _scrInp=r=>r.kind==='text'?r.title||'':_scrTitle(r);
 function _scrFit(t){t.style.height='auto';t.style.height=t.scrollHeight+'px';}
 function scrapSheetTitle(v){
   const r=rowFind('scrap',_scrSheetCid);if(!r)return;
   v=v.replace(/\s+/g,' ').trim();
-  if(v&&v!==_scrTitle(r))_scrPatch({title:v});
-  const t=document.getElementById('scrap-title-inp');if(t){t.value=_scrTitle(rowFind('scrap',_scrSheetCid));_scrFit(t);}
+  if(v!==_scrInp(r)&&(v||r.kind==='text'))_scrPatch({title:v||null});
+  const t=document.getElementById('scrap-title-inp');if(t){t.value=_scrInp(rowFind('scrap',_scrSheetCid));_scrFit(t);}
 }
 function _scrPatch(p){rowPut('scrap',_scrSheetCid,p);renderScraps();}
 function scrapSheetCat(k){const r=rowFind('scrap',_scrSheetCid);if(!r)return;_scrPatch({cat:r.cat===k?null:k});if(_scrFresh===r.cid){_scrFresh=null;renderScraps();}renderScrapSheet();}
