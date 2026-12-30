@@ -134,6 +134,33 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 @keyframes bdPop{0%{opacity:0;transform:scale(.4);}70%{opacity:1;transform:scale(1.15);}100%{opacity:1;transform:scale(1);}}
 @keyframes bdFall{0%{opacity:0;transform:translateY(0) rotate(0);}10%{opacity:1;}100%{opacity:1;transform:translateY(110vh) rotate(540deg);}}
 @media (prefers-reduced-motion:reduce){.bd-cf{display:none;}}
+/* 새해 첫날(1/1) 스플래시(2026-12-31) — 왼쪽 위에서 흰빛이 내려와 닿으면 연도의 0 자리에서 네잎클로버가 펴짐. 만드는 코드는 #splash 바로 아래 스크립트 */
+#splash.ny .sp-dots{display:none;}
+#splash.ny .sp-logo,#splash.ny .sp-sub,.ny-yr{position:relative;top:-7%;z-index:2;}
+#splash.ny .sp-sub{color:#87917f;}
+.ny-day{position:absolute;left:0;right:0;bottom:0;height:88%;background:linear-gradient(to top,#eef3dc 24%,#e6f0e8 44%,rgba(209,227,241,.85) 72%,rgba(247,244,238,0));opacity:0;animation:fadeIn 1.3s .3s ease forwards;}
+.ny-ray{position:absolute;left:calc(50% - 17px);top:calc(43% + 36px);width:0;height:0;transform:rotate(-34deg);filter:blur(12px);z-index:1;}
+.ny-ray i{position:absolute;bottom:-150px;height:860px;left:-165px;width:330px;clip-path:polygon(41% 0,59% 0,100% 100%,0 100%);background:linear-gradient(to bottom,rgba(255,255,252,.95),rgba(255,255,250,.6) 62%,rgba(255,255,250,0));transform-origin:50% 0;opacity:0;animation:nyBeam 1s .4s cubic-bezier(.3,.1,.3,1) forwards;}
+.ny-ray i+i{left:-85px;width:170px;clip-path:polygon(39% 0,61% 0,100% 100%,0 100%);background:linear-gradient(to bottom,rgba(255,254,246,.85),rgba(255,254,244,.55) 64%,rgba(255,255,250,0));animation-delay:.48s;}
+@keyframes nyBeam{0%{opacity:0;transform:scaleY(.15);}35%{opacity:.9;}100%{opacity:1;transform:none;}}
+.ny-glow{position:absolute;left:calc(50% - 17px);top:calc(43% + 36px);width:150px;height:150px;margin:-75px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,248,.9),rgba(255,255,250,0) 70%);opacity:0;animation:fadeIn .8s 1.05s ease forwards;z-index:1;}
+.ny-dust{position:absolute;width:5px;height:5px;border-radius:50%;background:#fff;box-shadow:0 0 6px #fff;opacity:0;z-index:2;animation:nyDust 2.6s var(--t) ease-in-out infinite;}
+@keyframes nyDust{0%{opacity:0;transform:none;}30%{opacity:1;}100%{opacity:0;transform:translate(20px,34px);}}
+.ny-yr{display:flex;align-items:center;height:52px;margin:9px 0 8px;color:#6f7a6c;}
+.ny-yr>svg{width:30px;height:52px;fill:currentColor;opacity:0;transform:translateY(8px);animation:fadeUp .5s .5s ease forwards;}
+.ny-clv{position:relative;width:52px;height:52px;margin:0 6px;}
+.ny-clv svg{position:absolute;inset:-3px;width:58px;height:58px;overflow:visible;transform-origin:50% 100%;animation:nySway 1.6s 2.7s ease-in-out infinite alternate;}
+@keyframes nySway{from{transform:rotate(-3deg);}to{transform:rotate(5deg);}}
+.ny-st{opacity:0;animation:fadeIn .6s 1.15s ease forwards;}
+.ny-lf{transform:scale(0);animation:nyLeaf .85s var(--t) cubic-bezier(.3,1.3,.5,1) forwards;}
+@keyframes nyLeaf{to{transform:scale(1);}}
+.ny-hill{position:absolute;left:0;right:0;bottom:0;height:34%;z-index:3;}
+.ny-hill svg{position:absolute;inset:0;width:100%;height:100%;display:block;}
+.ny-hill .fl{transform-box:fill-box;transform-origin:50% 100%;opacity:0;animation:nyGrow .5s var(--t) cubic-bezier(.3,1.6,.5,1) forwards;}
+@keyframes nyGrow{0%{opacity:0;transform:scale(0);}100%{opacity:1;transform:none;}}
+.ny-tw{position:absolute;z-index:3;opacity:0;animation:nyTw 1s var(--t) ease forwards;}
+@keyframes nyTw{0%{opacity:0;transform:scale(.2) rotate(-40deg);}45%{opacity:1;transform:scale(1.1);}100%{opacity:0;transform:scale(.7) rotate(25deg);}}
+@media (prefers-reduced-motion:reduce){.ny-dust,.ny-tw{display:none;}#splash.ny *{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important;}}
 @keyframes fadeUp{to{opacity:1;transform:translateY(0);}}
 @keyframes fadeIn{to{opacity:1;}}
 
@@ -2085,6 +2112,28 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 }catch(e){}})();
 </script>
 
+<script>
+/* 새해 첫날(1/1) 스플래시 — 연도는 자동. 숫자는 Comfortaa Bold 글자 모양을 그대로 옮긴 그림(글꼴을 못 받아도 똑같이 보이게). 보여 주는 최소 시간은 app.js _splashMinTimer */
+(function(){try{
+  var now=new Date();if(now.getMonth()!==0||now.getDate()!==1)return;
+  var s=document.getElementById('splash');if(!s||s.classList.contains('bday'))return;
+  var D=["M15 42Q11.8 42 9.6 40Q7.3 38.1 6.1 34.4Q5 30.7 5 25.6Q5 20.4 6.1 16.7Q7.3 13.1 9.6 11.1Q11.8 9.2 15 9.2Q18.2 9.2 20.4 11.2Q22.7 13.1 23.9 16.8Q25 20.5 25 25.6Q25 30.7 23.9 34.3Q22.7 38 20.4 40Q18.2 42 15 42ZM15 37.6Q16.9 37.6 18.2 36.1Q19.5 34.5 20.1 31.8Q20.7 29 20.7 25.6Q20.7 22.1 20.1 19.4Q19.5 16.7 18.2 15.1Q16.9 13.5 15 13.5Q13.1 13.5 11.8 15.1Q10.5 16.6 9.9 19.4Q9.3 22.1 9.3 25.6Q9.3 29.1 9.9 31.8Q10.5 34.5 11.8 36.1Q13.1 37.6 15 37.6Z", "M16.9 42Q16 42 15.4 41.4Q14.8 40.7 14.8 39.9V14.2L11.7 15.5Q11 15.8 10.4 15.8Q9.4 15.8 8.8 15.2Q8.2 14.7 8.2 13.7Q8.2 13.1 8.6 12.5Q8.9 12 9.6 11.7L16.2 9.4Q16.4 9.3 16.6 9.2Q16.8 9.2 17 9.2Q17.9 9.2 18.5 9.8Q19.1 10.4 19.1 11.4V39.9Q19.1 40.7 18.4 41.4Q17.8 42 16.9 42Z", "M7.5 42Q6.6 42 6 41.4Q5.4 40.7 5.4 39.9Q5.4 38.9 6 38.3L17.9 24.4Q19.2 22.9 19.9 21.6Q20.5 20.3 20.5 19.2Q20.5 17.3 19.9 16Q19.3 14.6 18.1 13.9Q16.9 13.1 15.3 13.1Q13.7 13.1 12.4 14Q11.1 14.8 10.4 16.1Q9.7 17.5 9.7 19.2Q9.7 20 9.1 20.6Q8.4 21.3 7.5 21.3Q6.6 21.3 6 20.6Q5.4 20 5.4 19.2Q5.4 16.3 6.7 14Q8 11.8 10.2 10.5Q12.5 9.2 15.3 9.2Q18.1 9.2 20.2 10.4Q22.4 11.6 23.5 13.9Q24.7 16.1 24.7 19.2Q24.7 20.5 24.1 21.9Q23.5 23.3 22.7 24.5Q21.8 25.8 20.9 26.8L11.3 37.7H23.1Q24 37.7 24.6 38.4Q25.2 39 25.2 39.9Q25.2 40.7 24.6 41.4Q24 42 23.1 42Z", "M15.5 42Q12.4 42 9.9 40.7Q7.5 39.4 6.1 37.1Q4.7 34.8 4.7 31.9Q4.7 31 5.3 30.3Q5.9 29.7 6.7 29.7Q7.5 29.7 8 30.3Q8.6 31 8.6 31.9Q8.6 33.6 9.5 35.1Q10.4 36.5 11.9 37.4Q13.4 38.3 15.3 38.3Q18 38.3 19.7 36.7Q21.4 35.2 21.4 32.4Q21.4 30.7 20.7 29.3Q19.9 27.8 18.6 27Q17.3 26.2 15.7 26.2Q14.8 26.2 14.2 25.5Q13.6 24.9 13.6 24Q13.6 23.1 14.2 22.4Q14.8 21.8 15.7 21.8Q16.9 21.8 18 21.2Q19.1 20.6 19.8 19.6Q20.5 18.6 20.5 17.3Q20.5 15.4 19.1 14.2Q17.8 12.9 15.7 12.9Q14.1 12.9 12.8 13.5Q11.5 14.2 10.7 15.2Q9.9 16.3 9.9 17.6Q9.9 18.5 9.4 19.2Q8.8 19.8 8 19.8Q7.2 19.8 6.6 19.2Q6 18.6 6 17.7Q6 15.2 7.3 13.3Q8.6 11.4 10.7 10.3Q12.9 9.2 15.6 9.2Q18.1 9.2 20.1 10.2Q22.1 11.3 23.2 13.1Q24.4 15 24.4 17.3Q24.4 18.9 23.7 20.2Q22.9 21.4 21.8 22.3Q20.6 23.2 19.4 23.8Q21.6 24.6 23 25.9Q24.4 27.1 25 28.8Q25.7 30.5 25.7 32.5Q25.7 35.2 24.3 37.4Q22.9 39.5 20.6 40.8Q18.3 42 15.5 42Z", "M20.3 42Q19.4 42 18.8 41.4Q18.3 40.7 18.3 39.9V34.6H4.3Q3.3 34.6 2.8 34Q2.2 33.4 2.1 32.6Q2.1 31.8 2.5 31.2L18.6 10.1Q19 9.7 19.4 9.4Q19.9 9.2 20.4 9.2Q21.3 9.2 21.8 9.8Q22.4 10.5 22.4 11.4V30.7H24.9Q25.8 30.7 26.4 31.1Q27 31.5 27 32.6Q27 33.4 26.4 34Q25.8 34.6 24.9 34.6H22.4V39.9Q22.4 40.7 21.8 41.4Q21.2 42 20.3 42ZM6.8 31.9 5.7 30.7H18.3V13.4L19.6 15.1Z", "M15.2 42Q12.2 42 9.8 40.6Q7.3 39.2 5.9 36.8Q4.5 34.3 4.5 31.3Q4.5 30.4 5.1 29.8Q5.7 29.1 6.6 29.1Q7.5 29.1 8.2 29.8Q8.8 30.4 8.8 31.3Q8.8 33.1 9.6 34.6Q10.5 36 11.9 36.9Q13.4 37.7 15.2 37.7Q17 37.7 18.5 36.9Q19.9 36 20.8 34.6Q21.6 33.1 21.6 31.3Q21.6 29.4 20.8 28Q19.9 26.5 18.5 25.7Q17 24.9 15.2 24.9H8.2Q7.3 24.9 6.7 24.3Q6.1 23.6 6.1 22.7V11.4Q6.1 10.5 6.7 9.8Q7.3 9.2 8.2 9.2H22.2Q23.1 9.2 23.7 9.8Q24.3 10.5 24.3 11.4Q24.3 12.2 23.7 12.9Q23.1 13.5 22.2 13.5H10.3V20.6H15.2Q18.3 20.6 20.7 22Q23.1 23.4 24.5 25.8Q25.9 28.2 25.9 31.3Q25.9 34.3 24.5 36.8Q23.1 39.2 20.7 40.6Q18.3 42 15.2 42Z", "M15.4 42Q12.5 42 10.3 40.7Q8 39.4 6.8 37.2Q5.5 34.9 5.5 32Q5.5 29.1 6.8 26.9Q8 24.6 10.3 23.3Q12.5 22 15.4 22Q18.3 22 20.6 23.3Q22.8 24.6 24.1 26.9Q25.3 29.1 25.3 32Q25.3 34.9 24.1 37.2Q22.8 39.4 20.6 40.7Q18.3 42 15.4 42ZM15.4 38.2Q17.1 38.2 18.4 37.4Q19.8 36.7 20.5 35.3Q21.3 33.9 21.3 32Q21.3 30.2 20.5 28.8Q19.8 27.4 18.4 26.6Q17.1 25.8 15.4 25.8Q13.7 25.8 12.4 26.6Q11 27.4 10.3 28.8Q9.6 30.2 9.6 32Q9.6 33.9 10.3 35.3Q11 36.7 12.4 37.4Q13.7 38.2 15.4 38.2ZM6.9 26.7 16.7 10.4Q17.4 9.2 18.6 9.2Q19.5 9.2 20.1 9.7Q20.6 10.2 20.8 11Q20.9 11.8 20.5 12.5L14.5 22.4Z", "M9.5 42Q8.7 42 8 41.4Q7.4 40.7 7.4 39.9Q7.4 39.5 7.5 39.2Q7.6 38.9 7.8 38.5L19.9 13.5H7.1Q6.2 13.5 5.6 12.9Q4.9 12.3 4.9 11.3Q4.9 10.4 5.6 9.8Q6.2 9.2 7.1 9.2H23.1Q24 9.2 24.6 9.8Q25.2 10.5 25.2 11.3Q25.2 11.6 25.1 11.9Q25.1 12.2 24.9 12.5L11.5 40.8Q10.8 42 9.5 42Z", "M15 42Q12.2 42 10 40.6Q7.8 39.3 6.6 37Q5.3 34.7 5.3 31.9Q5.3 29.1 6.6 26.9Q7.8 24.7 10 23.4Q12.2 22.2 15 22.2Q17.8 22.2 20 23.4Q22.2 24.7 23.4 26.9Q24.7 29.1 24.7 31.9Q24.7 34.7 23.4 37Q22.1 39.3 19.9 40.6Q17.8 42 15 42ZM15 38.1Q16.6 38.1 17.8 37.3Q19.1 36.4 19.8 35Q20.5 33.6 20.5 31.9Q20.5 30.2 19.8 28.9Q19.1 27.6 17.9 26.8Q16.6 26 15 26Q13.5 26 12.2 26.8Q10.9 27.6 10.2 28.9Q9.5 30.2 9.5 31.9Q9.5 33.6 10.2 35Q10.9 36.4 12.2 37.3Q13.4 38.1 15 38.1ZM15 25.2Q12.6 25.2 10.8 24.2Q8.9 23.1 7.8 21.4Q6.7 19.6 6.7 17.3Q6.7 14.9 7.8 13Q8.9 11.2 10.8 10.1Q12.6 8.9 15 8.9Q17.4 8.9 19.3 10Q21.2 11.1 22.2 13Q23.3 14.9 23.3 17.3Q23.3 19.6 22.2 21.4Q21.1 23.1 19.2 24.2Q17.4 25.2 15 25.2ZM15 21.8Q16.2 21.8 17.1 21.1Q18 20.5 18.6 19.5Q19.1 18.4 19.1 17.2Q19.2 15.9 18.6 15Q18.1 14 17.2 13.4Q16.2 12.9 15 12.9Q13.3 12.9 12.1 14.1Q10.9 15.3 10.9 17.2Q10.8 19.1 12 20.4Q13.2 21.8 15 21.8Z", "M14.6 9.2Q17.5 9.2 19.7 10.4Q22 11.7 23.2 14Q24.5 16.2 24.5 19.1Q24.5 22 23.2 24.3Q22 26.5 19.7 27.8Q17.5 29.1 14.6 29.1Q11.7 29.1 9.5 27.8Q7.2 26.5 5.9 24.3Q4.7 22 4.7 19.1Q4.7 16.2 5.9 14Q7.2 11.7 9.4 10.4Q11.7 9.2 14.6 9.2ZM14.6 12.9Q12.9 12.9 11.6 13.7Q10.2 14.5 9.5 15.9Q8.7 17.3 8.7 19.1Q8.7 20.9 9.5 22.3Q10.2 23.7 11.6 24.5Q12.9 25.3 14.6 25.3Q16.3 25.3 17.6 24.5Q19 23.7 19.7 22.3Q20.4 20.9 20.4 19.1Q20.4 17.3 19.7 15.9Q19 14.5 17.6 13.7Q16.3 12.9 14.6 12.9ZM23.1 24.5 13.3 40.7Q12.6 41.9 11.4 41.9Q10.6 41.9 10 41.4Q9.4 40.9 9.2 40.1Q9.1 39.4 9.5 38.6L15.5 28.7Z"],H='M0 0C-3 -5 -12 -8 -12 -15.5C-12 -22 -4.5 -23.5 0 -17.5C4.5 -23.5 12 -22 12 -15.5C12 -8 3 -5 0 0Z',yr=String(now.getFullYear());
+  var dg=c=>`<svg viewBox="0 0 30 52"><path d="${D[+c]}"/></svg>`;
+  var mini=(x,y,k,t,c)=>`<g transform="translate(${x} ${y}) scale(${k})"><g class="fl" style="--t:${t}s"><path d="M0 0Q1 12 0 22" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round"/>${[0,120,240].map(a=>`<path transform="rotate(${a})" d="${H}" fill="${c}"/>`).join('')}</g></g>`;
+  var fl=(x,y,k,t,c)=>`<g transform="translate(${x} ${y}) scale(${k})"><g class="fl" style="--t:${t}s"><path d="M0 0V20" stroke="#8fc49a" stroke-width="2.6" stroke-linecap="round"/>${[0,72,144,216,288].map(a=>`<circle transform="rotate(${a})" cy="-6" r="4.6" fill="${c}"/>`).join('')}<circle r="3.4" fill="#f5d98a"/></g></g>`;
+  var at=(x,y,t)=>`left:calc(50% + ${x}px);top:calc(43% + ${y}px);--t:${t}s`;
+  var dust=[[-128,-118,1.1],[-92,-84,1.7],[-150,-168,1.5],[-62,-20,2],[-104,-140,2.2]].map(a=>`<span class="ny-dust" style="${at(...a)}"></span>`).join('');
+  var tw=[[-52,-14,2.2,13],[-6,-22,2.4,10],[-60,40,2.55,9]].map(a=>`<svg class="ny-tw" style="${at(a[0],a[1],a[2])}" width="${a[3]}" viewBox="0 0 20 20"><path fill="#f5d98a" d="M10 0Q11 9 20 10Q11 11 10 20Q9 11 0 10Q9 9 10 0Z"/></svg>`).join('');
+  var leaf=[45,135,225,315].map((a,i)=>`<g transform="rotate(${a})"><g class="ny-lf" style="--t:${(1.1+i*.24).toFixed(2)}s"><path d="${H}" fill="#93c99c"/><path d="M0 -3V-12" stroke="#c9e6c4" stroke-width="2" stroke-linecap="round"/></g></g>`).join('');
+  var wide=window.innerWidth>600; // 맥·태블릿처럼 넓은 창에선 언덕만 옆으로 늘리고 꽃은 원래 크기로
+  s.classList.add('ny');
+  s.insertAdjacentHTML('afterbegin',`<div class="ny-day"></div><div class="ny-ray"><i></i><i></i></div><div class="ny-glow"></div>${dust}`);
+  var sub=s.querySelector('.sp-sub');sub.textContent='happy new year';
+  sub.insertAdjacentHTML('beforebegin',`<div class="ny-yr">${dg(yr[0])}<span class="ny-clv"><svg viewBox="-27 -27 54 54"><path class="ny-st" d="M8 24Q1 13 0 0" fill="none" stroke="#7fb98b" stroke-width="3.2" stroke-linecap="round"/>${leaf}</svg></span>${dg(yr[2])}${dg(yr[3])}</div>`);
+  s.insertAdjacentHTML('beforeend',tw+`<div class="ny-hill"><svg viewBox="0 0 402 265" preserveAspectRatio="${wide?'none':'xMidYMin slice'}"><path fill="#cfe6c9" d="M-200 66Q40 6 230 50T620 40V700H-200Z"/><path fill="#b9dcb9" d="M-200 128Q90 58 300 112T640 104V700H-200Z"/><path fill="#a8d3ae" d="M-200 200Q60 128 240 172T640 160V700H-200Z"/></svg><svg viewBox="0 0 402 265" preserveAspectRatio="${wide?'xMidYMin meet':'xMidYMin slice'}">${mini(62,40,.42,1.2,'#b4d9b4')+mini(318,48,.36,1.4,'#b4d9b4')}${fl(96,84,.85,1.3,'#fffaf3')+fl(352,104,.75,1.5,'#f7cfcf')+mini(236,82,.55,1.6,'#9fcfa5')}${mini(46,146,.7,1.5,'#8fc498')+fl(150,144,1,1.7,'#f7cfcf')+fl(296,164,1.05,1.85,'#fffaf3')+mini(364,152,.62,1.75,'#8fc498')}</svg></div>`);
+}catch(e){}})();
+</script>
+
 <div id="app">
 
   <!-- TOPBAR -->
@@ -3277,7 +3326,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261231a"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261231b"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>
