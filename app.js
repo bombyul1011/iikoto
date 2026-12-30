@@ -5238,7 +5238,7 @@ function hideSplash(){
   setTimeout(()=>{ s.style.display='none'; },700);
 }
 
-const _splashMinTimer=new Promise(res=>setTimeout(res,document.getElementById('splash')?.classList.contains('bday')?2200:Math.max(200,(document.getElementById('splash')?.classList.contains('ny')?3300:1700)-performance.now()))); // 새해 첫날은 클로버가 다 펴질 때까지
+const _splashMinTimer=new Promise(res=>setTimeout(res,document.getElementById('splash')?.classList.contains('bday')?2200:Math.max(200,(document.getElementById('splash')?.classList.contains('ny')?2500:1700)-performance.now()))); // 새해 첫날은 클로버가 다 펴질 때까지
 
 // ── DATE NAV
 // 특정 탭이 현재 열려있을 때만 해당 로드 함수를 다시 호출 — 데이터/날짜가 바뀐 뒤 열린 탭만 갱신할 때 공용으로 사용
