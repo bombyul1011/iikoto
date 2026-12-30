@@ -3074,42 +3074,6 @@ function logAppErr(tag,e){
 }
 window.addEventListener('error',ev=>logAppErr('error',ev.error||ev.message));
 window.addEventListener('unhandledrejection',ev=>logAppErr('promise',ev.reason));
-// ── 화면 속도 기록(2026-12-24, 허브 로딩 점검용 — 원인을 찾고 나면 지움) ──
-// 탭·허브를 열 때 코드 실행 시간(ms)과 화면에 실제로 그려지기까지(paint_ms)를 재서 서버 app_perf 표에 모아 둠.
-// up=앱 켠 뒤 몇 초째였는지, synced=첫 동기화가 끝난 뒤였는지 — '켜자마자 들어가면 느리다'를 숫자로 보려는 것.
-const _perfQ=[];
-const _perfDev=(window.matchMedia&&matchMedia('(pointer:coarse)').matches)?'mobile':'pc';
-function perfRec(what,t0,ms){
-  try{
-    let synced=null;try{synced=!!_initSyncDone;}catch(_){}
-    const rec={at:new Date().toISOString(),what:String(what).slice(0,60),ms:Math.round(ms),paint_ms:null,up:Math.round(performance.now()/1000),synced,device:_perfDev,
-      v:(document.querySelector('script[src*="app.js"]')?.getAttribute('src')||'').split('v=')[1]||''};
-    _perfQ.push(rec);
-    const hid0=_perfHidAt;
-    requestAnimationFrame(()=>setTimeout(()=>{rec.paint_ms=Math.round(performance.now()-t0);
-      if(_perfHidAt!==hid0)rec.what+=' (가림)'; // 그 사이 앱을 내렸으면 화면이 안 그려진 게 정상 — 따로 표시
-      if(_perfQ.length>=20)perfFlush();},0));
-  }catch(_){}
-}
-function perfWrap(what,fn){
-  return function(){const t0=performance.now();try{return fn.apply(this,arguments);}finally{perfRec(typeof what==='function'?what.apply(null,arguments):what,t0,performance.now()-t0);}};
-}
-let _perfHidAt=0;
-document.addEventListener('visibilitychange',()=>{_perfHidAt=performance.now();});
-let _perfFlushing=false;
-async function perfFlush(){
-  if(_perfFlushing||!navigator.onLine)return;
-  const rows=_perfQ.filter(r=>r.paint_ms!=null);if(!rows.length)return;
-  _perfFlushing=true;
-  rows.forEach(r=>_perfQ.splice(_perfQ.indexOf(r),1));
-  try{
-    const res=await fetch(SUPA_URL+'/rest/v1/app_perf',{method:'POST',headers:supaHeaders({'Content-Type':'application/json','Prefer':'return=minimal'}),body:JSON.stringify(rows),keepalive:true});
-    if(!res.ok)throw 0;
-  }catch(_){if(_perfQ.length<200)_perfQ.unshift(...rows);}
-  _perfFlushing=false;
-}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')perfFlush();});
-setInterval(perfFlush,60000);
 function renderAppErrLog(){
   const el=document.getElementById('app-errlog');if(!el)return;
   const arr=S.get('app_err_log')||[];
@@ -3744,15 +3708,34 @@ function removeDelPending(type,dk,cid){
 function getDelPendingCids(type,dk){
   return (S.get(type+'_delpending_list')||[]).filter(e=>e.dk===dk).map(e=>e.cid);
 }
-// ── 바뀐 항목만 올리기(감사 P1-13, 5단계 5-3) ──
-// 예전엔 하루(할일·메모·리듬)·한 달(콘텐츠) 묶음 안의 항목을 매번 전부 올려서, 다른 기기에서 그사이 고친 다른 항목을
-// 이 기기의 옛 내용으로 되돌릴 수 있었음. 이제 묶음마다 '마지막으로 서버에 올려 성공한 행'의 지문(cid→해시)을 기억해 두고,
-// 지문이 달라진 항목(실제로 이 기기에서 고친 것)만 올림. 지문이 없으면(처음·기록 유실) 예전처럼 전부 올림 — 지금보다 나빠지지 않음.
-// 받아오기 쪽은 건드리지 않음: 다른 기기의 변경을 받아 로컬이 바뀌면 그 항목은 한 번 더 올라가지만 서버와 같은 내용이라 무해.
+// ── 바뀐 칸만 올리기(감사 P1-13 → 2026-12-31 칸 단위로) ──
+// 예전엔 바뀐 '항목'을 통째로 올려서, 두 기기에서 같은 항목의 다른 칸(폰은 완료 체크, 맥은 글 수정)을 고치면 나중에 올린 쪽이
+// 상대의 수정까지 옛 내용으로 덮었음. 이제 항목마다 '마지막으로 서버와 같았던 상태'의 지문을 칸별로 기억해 두고, 달라진 칸만 고침(PATCH).
+// 새 항목이거나 지문이 없으면(처음·기록 유실·예전 형식) 예전처럼 항목 전체를 올림 — 지금보다 나빠지지 않음.
+// 받아오기 쪽은 건드리지 않음: 올릴 것이 남은 날짜는 받지 않고, 다 올린 뒤에 받으면 두 기기의 수정이 합쳐져 있음.
 function _rowHash(o){
   const str=JSON.stringify(o);let h=0x811c9dc5;
   for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,0x01000193);}
   return (h>>>0).toString(36)+'.'+str.length.toString(36);
+}
+// 한 항목의 칸별 지문을 한 줄로: '칸 이름들의 지문|칸1,칸2,…' — 칸 구성이 바뀐 새 버전에서는 앞부분이 달라져 자동으로 '지문 없음' 취급
+const _COL_SHORT={'null':'0','true':'1','false':'2','""':'3','[]':'4','{}':'5'};
+function _rowPrint(row){
+  const ks=Object.keys(row);
+  return _rowHash(ks)+'|'+ks.map(k=>{const j=JSON.stringify(row[k]??null);return _COL_SHORT[j]||_rowHash(j);}).join(',');
+}
+// 함께 움직여야 말이 되는 칸 — 하나라도 바뀌면 묶음째 올림(완료 여부와 완료 시각, 종료 시각과 자동 종료 표시)
+const _COL_GROUPS={todos:[['done','completed_at']],rhythm_blocks:[['end_time','auto_closed']]};
+// 지문과 비교해 바뀐 칸만 담은 객체. 바뀐 게 없으면 {}, 비교할 수 없으면 null(=전체 올리기)
+function _changedCols(table,row,print){
+  if(typeof print!=='string')return null;
+  if(!print.includes('|'))return print===_rowHash(row)?{}:null; // 12월까지 쓰던 항목 단위 지문
+  const [sig,cols]=print.split('|'),[nSig,nCols]=_rowPrint(row).split('|');
+  if(sig!==nSig)return null;
+  const a=cols.split(','),b=nCols.split(','),ks=Object.keys(row),set=new Set(ks.filter((k,i)=>a[i]!==b[i]));
+  (_COL_GROUPS[table]||[]).forEach(g=>{if(g.some(k=>set.has(k)))g.forEach(k=>set.add(k));});
+  const out={};set.forEach(k=>{out[k]=row[k]??null;});
+  return out;
 }
 function _upSnapKey(table,filterQ){return 'upsnap:'+table+':'+filterQ;}
 // 서버에서 받아 로컬에 반영한 직후, 그 항목들을 '서버와 같은 상태'로 지문에 기록(5-3 보정, 11/22).
@@ -3766,7 +3749,7 @@ function markSyncedFromServer(type,key,onlyCids){
   const sk=_upSnapKey(table,`${col}=eq.${key}`);
   const items=S.get(S.key(type,key))||[];
   const snap=onlyCids?(S.get(sk)||{}):{};
-  items.forEach(it=>{if(it&&it.cid&&(!onlyCids||onlyCids.has(it.cid))&&it.created!=null)snap[it.cid]=_rowHash(toRow(key,it));});
+  items.forEach(it=>{if(it&&it.cid&&(!onlyCids||onlyCids.has(it.cid))&&it.created!=null)snap[it.cid]=_rowPrint(toRow(key,it));});
   S.set(sk,snap);
 }
 async function syncListUpSafe(table,filterQ,uniqueCols,localItems,toRow,delCids){
@@ -3774,14 +3757,25 @@ async function syncListUpSafe(table,filterQ,uniqueCols,localItems,toRow,delCids)
     const snapKey=_upSnapKey(table,filterQ);
     const snap=S.get(snapKey)||{};
     const rows=localItems.map(toRow);
-    const hashes=rows.map(_rowHash);
-    const changed=rows.filter((r,i)=>!r.client_id||snap[r.client_id]!==hashes[i]);
-    if(changed.length){
-      const ok=await supaUpsert(table,uniqueCols,changed);
-      if(!ok)return false;
+    const full=[],part=[];
+    rows.forEach(r=>{
+      const d=r.client_id?_changedCols(table,r,snap[r.client_id]):null;
+      if(d===null)full.push(r);else if(Object.keys(d).length)part.push([r,d]);
+    });
+    // 성공한 항목부터 바로 '서버와 같음'으로 기록 — 일부만 실패해도 이미 올린 것을 다시 올려 그사이 다른 기기가 고친 걸 덮지 않게
+    const done=r=>{if(!r.client_id)return;const c=S.get(snapKey)||{};c[r.client_id]=_rowPrint(r);S.set(snapKey,c);};
+    let allOk=true;
+    for(let i=0;i<part.length;i+=6)await Promise.all(part.slice(i,i+6).map(async([r,d])=>{
+      const upd=await _supaPatchRows(`${table}?${filterQ}&client_id=eq.${encodeURIComponent(r.client_id)}&select=client_id`,d);
+      if(upd===null){allOk=false;return;}
+      if(upd.length)done(r);else full.push(r); // 서버에 그 항목이 없음(다른 기기에서 지움) — 여기서 고친 내용을 살려 전체를 다시 넣음
+    }));
+    if(full.length){
+      if(await supaUpsert(table,uniqueCols,full))full.forEach(done);else allOk=false;
     }
+    if(!allOk)return false;
     // 성공 — 지금 로컬에 있는 항목 기준으로 지문 갱신(지워진 항목의 지문은 버림)
-    const next={};rows.forEach((r,i)=>{if(r.client_id)next[r.client_id]=hashes[i];});
+    const next={};rows.forEach(r=>{if(r.client_id)next[r.client_id]=_rowPrint(r);});
     S.set(snapKey,next);
   }else{
     try{localStorage.removeItem(_upSnapKey(table,filterQ));}catch(e){}
@@ -4019,7 +4013,13 @@ function sleepDurMin(sl){
   const [sh,sm]=sl.sleep.split(':').map(Number),[wh,wm]=sl.wake.split(':').map(Number);
   return ((wh*60+wm)-(sh*60+sm)+1440)%1440;
 }
-function saveSleepData(dk,v){S.set(S.key('sleep',dk),v);S.set(S.key('sleep_pending',dk),true);autoSync('sleep',dk);}
+// 고친 칸(sleep·wake·score)만 적어 두었다가 그 칸만 올림 — 단축어로 취침을 기록한 걸 이 기기가 아직 못 받은 채 기상을 눌러도 취침이 지워지지 않게(2026-12-31)
+function saveSleepData(dk,v){
+  const old=getSleep(dk),n=x=>x==null||x===''?null:x;
+  S.set(S.key('sleep_dirty',dk),[...new Set([...(S.get(S.key('sleep_dirty',dk))||(S.get(S.key('sleep_pending',dk))?SLEEP_FIELDS:[])),...SLEEP_FIELDS.filter(k=>n(old[k])!==n(v[k]))])]);
+  S.set(S.key('sleep',dk),v);S.set(S.key('sleep_pending',dk),true);autoSync('sleep',dk);
+}
+const SLEEP_FIELDS=['sleep','wake','score'],SLEEP_COL={sleep:'sleep_time',wake:'wake_time',score:'score'};
 // sleep 서버 row → 로컬 저장 포맷 변환 (down/월간프리페치 공통 사용)
 function sleepRowToLocal(r){return {sleep:r.sleep_time,wake:r.wake_time,score:r.score};}
 function getSleepScore(dk){const d=getSleep(dk);return d.score!=null?d.score:null;}
@@ -4479,15 +4479,17 @@ async function syncSleepDown(dk){return syncSleepDownMany([dk]);}
 // 성공 여부를 돌려줌 — 호출부는 true일 때만 sleep_pending을 끈다(감사 P1-1).
 // 값을 전부 비운 경우도 서버에 빈 값으로 올림(감사 P3-6 — 예전엔 건너뛰어서 서버의 옛 값이 다시 내려왔음).
 async function syncSleepUp(dk){
-  const d=getSleep(dk);
-  const ok=await supaUpsert('sleep','date_key',[{date_key:dk,sleep_time:d.sleep||null,wake_time:d.wake||null,score:d.score!=null?d.score:null}]);
+  const d=getSleep(dk),fields=S.get(S.key('sleep_dirty',dk))||SLEEP_FIELDS,row={date_key:dk};
+  if(!fields.length)return true;
+  fields.forEach(k=>{row[SLEEP_COL[k]]=d[k]==null||d[k]===''?null:d[k];});
+  const ok=await supaUpsert('sleep','date_key',[row]); // 행 하나라, 넣지 않은 칸은 서버 값 그대로
   return !!ok;
 }
 // 업로드 성공 후, 그사이 같은 날짜를 다시 고치지 않았을 때만 대기 표시를 끔(고쳤으면 다음 동기화에서 다시 올라감)
 async function _syncSleepUpAndClear(dk){
   const sent=JSON.stringify(getSleep(dk));
   const ok=await syncSleepUp(dk);
-  if(ok&&JSON.stringify(getSleep(dk))===sent)S.set(S.key('sleep_pending',dk),false);
+  if(ok&&JSON.stringify(getSleep(dk))===sent){S.set(S.key('sleep_pending',dk),false);try{localStorage.removeItem(S.key('sleep_dirty',dk));}catch(e){}}
   return ok;
 }
 async function syncMealsDown(dk){return syncMealsDownMany([dk]);}
@@ -4768,16 +4770,19 @@ async function syncContentsDown(mk){
   return runContentsSyncLocked(mk,()=>syncContentsDownRaw(mk));
 }
 async function syncContentsDownRaw(mk){
+  // 이 기기에서 고친 게 남아 있으면 먼저 올림(고친 칸만) — 못 올렸으면 받지 않고 다음에. 예전엔 먼저 받아서 항목 단위로 최신 쪽을 골라,
+  // 다른 기기가 나중에 다른 칸을 고친 작품은 여기서 오프라인으로 고친 내용이 통째로 사라질 수 있었음(2026-12-31)
+  const pending=()=>S.get(S.key('contents_pending',mk))||getDelPendingCids('contents',mk).length>0;
+  if(pending()){await upAndClear('contents',mk);if(pending())return false;}
+  const before=localStorage.getItem(S.key('contents',mk));
   const rows=await supaFetch(`contents?month_key=eq.${mk}&order=created`);
-  if(!rows)return false;
+  if(!rows||pending()||localStorage.getItem(S.key('contents',mk))!==before)return false; // 받는 사이 고쳤으면 다음에 다시
   // rows=0이고 로컬에 데이터 있으면 덮어쓰지 않음 (사파리↔PWA 엇박 방지)
   if(!rows.length&&getContents(mk).length){
     if(S.get(S.key('contents_pending',mk)))await upAndClear('contents',mk);
     return true;
   }
   const local=getContents(mk);
-  const localByCid={};
-  local.forEach(it=>{if(it.cid)localByCid[it.cid]=it;});
   const delCids=new Set(getDelPendingCids('contents',mk));
   const merged=[];
   const seenCids=new Set();
@@ -4786,14 +4791,8 @@ async function syncContentsDownRaw(mk){
     const cid=r.client_id||genCid();
     seenCids.add(cid);
     if(delCids.has(cid))return; // 로컬에서 삭제 예정인 항목은 서버값이 와도 무시
-    const l=localByCid[cid];
     const serverItem={cat:r.content_cat,title:r.title,startDate:r.start_date,endDate:r.end_date,status:r.status,review:r.review,stars:r.stars,poster:r.poster||null,author:r.author||'',musicUrl:r.music_url||null,album:r.album||null,releaseYear:r.release_year||null,totalUnit:r.total_unit||null,currentUnit:r.current_unit||null,notes:r.notes||[],reviewSavedDk:r.review_saved_dk||null,reviewSavedTime:r.review_saved_time||null,unitLabel:r.unit_label||null,readSeconds:r.read_seconds||0,watchedDaysCount:r.watched_days_count||null,watchSpanDays:r.watch_span_days||null,watchedSeconds:r.watched_seconds||null,pauseHistory:r.pause_history||null,created:r.created,cid,updatedAt:r.updated_at,lastActivityAt:r.last_activity_at||0};
-    if(!l){merged.push(serverItem);fromServer.add(cid);return;}
-    // 로컬/서버 둘 다 있으면 updated_at(서버) vs 로컬수정시각 비교, 서버가 더 최신이거나 로컬에 수정시각 기록이 없으면 서버값 채택
-    const localTs=l.updatedAt?new Date(l.updatedAt).getTime():0;
-    const serverTs=r.updated_at?new Date(r.updated_at).getTime():0;
-    if(serverTs>=localTs){merged.push(serverItem);fromServer.add(cid);}
-    else{l.cid=cid;merged.push(l);} // 로컬값 채택 시에도 서버 cid를 물려받아 다음 매칭이 정상 작동하도록
+    merged.push(serverItem);fromServer.add(cid); // 올릴 것이 없는 상태에서만 여기 오므로 서버 값이 곧 최신
   });
   // 서버에 없는 로컬 항목: 방금(5분 이내) 생성된 것만 "아직 업로드 안 한 신규"로 보고 보존.
   // 그보다 오래된 항목이 서버에 없다는 건 다른 기기에서 이미 삭제됐다는 뜻이므로 로컬에서도 제거.
@@ -13363,11 +13362,9 @@ function openContentHub(){
   chTab('now');
   setTimeout(()=>{
     if(!document.getElementById('content-hub-ov').classList.contains('on'))return;
-    const t0=performance.now();
     _chSafe(_wcalRefresh);
     _chSafe(renderChHubMonthBanners);
     _chSafe(()=>chExpandMonth(monthKey(new Date()))); // 당월을 기본으로 펼쳐서 시작
-    perfRec('contentHub:달력·아카이브',t0,performance.now()-t0);
   },60);
 }
 function closeContentHub(){
@@ -16372,7 +16369,6 @@ async function initSync(){
 }
 // 앱 시작 동기화에 걸린 시간 기록(최근 10회) — 설정 > 기기 저장 줄에 최근·평균으로 표시. 스플래시 길이 점검용(2026-12-04).
 function _logInitSyncMs(ms){
-  perfRec('initSync',performance.now()-ms,ms);
   try{const log=(S.get('init_sync_ms')||[]).slice(-9);log.push({at:Date.now(),ms:Math.round(ms)});S.set('init_sync_ms',log);}catch(e){}
 }
 // 오늘 이미 전부 받아 둔 기기면 바뀐 것만 확인하므로, 신호가 약해도 시작 화면을 오래 붙잡지 않음(아래 deadline)
@@ -16387,7 +16383,6 @@ setTimeout(checkAndRecoverPushSubscription, 1500);
   while(!_initSyncDone&&Date.now()<deadline){
     await new Promise(res=>setTimeout(res,50));
   }
-  perfRec('boot:시작 화면 끝',0,performance.now());
   hideSplash();
   // 1시간 리마인드 알림으로 콜드 스타트된 경우 — 스플래시가 완전히 사라진 뒤에만 메모 모달을 띄운다.
   syncBirthdayFromServer(); // 서버에 저장된 생일을 로컬 사본(스플래시용)과 맞춤
@@ -16732,13 +16727,3 @@ var NumPad=(()=>{ // var: 스크립트 로딩 순서와 무관하게 closeModal�
   return{close};
 })();
 
-// 화면 속도 기록 대상(맨 끝에서 감쌈 — 위의 함수 선언이 모두 끝난 뒤라야 바꿔 끼울 수 있음)
-switchToTab=perfWrap(v=>'tab:'+v,switchToTab);
-openContentHub=perfWrap('contentHub:열기',openContentHub);
-chTab=perfWrap(t=>'contentHub:'+t,chTab);
-openWellness=perfWrap(t=>'wellness:열기',openWellness);
-wlTab=perfWrap(t=>'wellness:'+t,wlTab);
-openSettings=perfWrap('settings:열기',openSettings);
-loadDaily=perfWrap('loadDaily',loadDaily);
-loadWeekly=perfWrap('loadWeekly',loadWeekly);
-requestAnimationFrame(()=>setTimeout(()=>perfRec('boot:첫 화면',0,performance.now()),0));
