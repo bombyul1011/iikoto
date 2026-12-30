@@ -161,6 +161,19 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .ny-tw{position:absolute;z-index:3;opacity:0;animation:nyTw 1s var(--t) ease forwards;}
 @keyframes nyTw{0%{opacity:0;transform:scale(.2) rotate(-40deg);}45%{opacity:1;transform:scale(1.1);}100%{opacity:0;transform:scale(.7) rotate(25deg);}}
 @media (prefers-reduced-motion:reduce){.ny-dust,.ny-tw{display:none;}#splash.ny *{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important;}}
+/* 절기(입춘·입하·입추·입동) 스플래시(2026-12-31) — 평소 스플래시 문구 아래에 작은 계절 그림 하나. 만드는 코드는 새해 스크립트 아래 */
+#splash.se .sp-dots{margin-top:4px;}
+.se-art{width:84px;height:56px;margin-top:6px;overflow:visible;}
+.se-dr{stroke-dasharray:1;stroke-dashoffset:1;opacity:0;animation:seDraw var(--d,.6s) var(--t) ease-out forwards;}
+@keyframes seDraw{1%{opacity:1;}to{opacity:1;stroke-dashoffset:0;}}
+.se-pop{transform:scale(0) rotate(var(--r,0deg));animation:sePop var(--d,.6s) var(--t) cubic-bezier(.3,1.3,.5,1) forwards;}
+@keyframes sePop{to{transform:none;}}
+.se-fd{opacity:0;animation:fadeIn .5s var(--t) ease forwards;}
+.se-bell{animation:seBell 1s var(--t) ease-in-out infinite alternate;}
+@keyframes seBell{from{transform:rotate(-4deg);}to{transform:rotate(5deg);}}
+.se-flk{opacity:0;animation:seFlk 1.3s var(--t) ease-out forwards;}
+@keyframes seFlk{0%{opacity:0;transform:translateY(-16px) rotate(-40deg);}100%{opacity:1;transform:none;}}
+@media (prefers-reduced-motion:reduce){#splash.se *{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important;}}
 @keyframes fadeUp{to{opacity:1;transform:translateY(0);}}
 @keyframes fadeIn{to{opacity:1;}}
 
@@ -2134,6 +2147,68 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 }catch(e){}})();
 </script>
 
+<script>
+/* 해의 위치(황경) — 절기 날짜 계산용. 아래 절기 스플래시와 app.js getSolarTermOn이 함께 씀 */
+function _sunLongitude(ms){
+  const jd=ms/86400000+2440587.5+70/86400; // 70초: 지구 자전 시각과 천문 계산 시각의 차이
+  const T=(jd-2451545)/36525,t=(jd-2415020)/36525;
+  const sin=x=>Math.sin(x*Math.PI/180),cos=x=>Math.cos(x*Math.PI/180);
+  const M=357.52911+35999.05029*T-0.0001537*T*T;
+  const L=280.46646+36000.76983*T+0.0003032*T*T
+    +(1.914602-0.004817*T)*sin(M)+(0.019993-0.000101*T)*sin(2*M)+0.000289*sin(3*M)
+    -0.00569-0.00478*sin(125.04-1934.136*T)
+    +0.00134*cos(153.23+22518.7541*t)+0.00154*cos(216.57+45037.5082*t)+0.002*cos(312.69+32964.3577*t)
+    +0.00179*sin(350.74+445267.1142*t-0.00144*t*t)+0.00178*sin(231.19+20.2*t);
+  return ((L%360)+360)%360;
+}
+/* 입춘·입하·입추·입동 당일 스플래시 — 날짜는 해마다 자동. 생일·새해가 먼저. 보여 주는 최소 시간은 app.js _splashMinTimer */
+(function(){try{
+  var s=document.getElementById('splash');if(!s||s.classList.contains('bday')||s.classList.contains('ny'))return;
+  var n=new Date(),st=Date.UTC(n.getFullYear(),n.getMonth(),n.getDate())-9*3600000;
+  var a=Math.floor(_sunLongitude(st)/15),b=Math.floor(_sunLongitude(st+86400000)/15);
+  var k=a!==b&&{21:'spring',3:'summer',9:'autumn',15:'winter'}[b];if(!k)return; // 황경 315°·45°·135°·225°
+const G=(x,y,s,r=0,k=1)=>`<g transform="translate(${x} ${y}) rotate(${r}) scale(${k})">${s}</g>`;
+const line=(d,c,w,t,u=.6)=>`<path class="se-dr" pathLength="1" style="--t:${t}s;--d:${u}s" d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+const pop=(s,t,r=0,d=.6)=>`<g class="se-pop" style="--t:${t}s;--r:${r}deg;--d:${d}s">${s}</g>`;
+const LEAF='M0 0C5 -11 19 -15 34 -9C28 5 13 10 0 0Z';
+const leaf=(x,y,r,k,t,c,v)=>G(x,y,pop(`<path d="${LEAF}" fill="${c}"/><path d="M3 -.5Q14 -4 27 -7" fill="none" stroke="${v}" stroke-width="1.6" stroke-linecap="round"/>`,t,-30),r,k);
+const S={
+spring:{en:'hello spring',art:()=>{const br='#c0b0a4',pd='#c3c79c',pt='M0 -2C-6 -5 -12 -14 -10 -21C-9 -25 -5.5 -27.5 -3.4 -27.5L0 -22.5L3.4 -27.5C5.5 -27.5 9 -25 10 -21C12 -14 6 -5 0 -2Z';
+ const fl=(x,y,k,r,t0)=>G(x,y,[0,72,144,216,288].map((a,i)=>G(0,0,pop(`<path d="${pt}" fill="${i%2?'#f9d9da':'#f7cfd1'}"/>`,(t0+i*.08).toFixed(2),-25),a)).join('')+`<g class="se-fd" style="--t:${t0+.45}s">${[...Array(8)].map((_,i)=>`<g transform="rotate(${i*45+18})"><path d="M0 -3V-9" stroke="#eab0b4" stroke-width="1.2" stroke-linecap="round"/><circle cy="-${i%2?9:11}" r="1.3" fill="#ecc98f"/></g>`).join('')}<circle r="3" fill="#eaa9ad"/></g>`,r,k);
+ const bud=(x,y,r,k,t0)=>G(x,y,pop('<path d="M0 2C-7 -2 -6 -12 0 -17C6 -12 7 -2 0 2Z" fill="#f3bfc2"/><path d="M-4.6 -4Q0 1 4.6 -4Q4 4 0 5Q-4 4 -4.6 -4Z" fill="#cdb09f"/>',t0),r,k);
+ return line('M6 92Q36 76 68 77Q108 77 148 46',br,3,.5,.7)+line('M118 65Q132 66 144 74',br,2.2,.9,.35)
+ +line('M58 77Q54 66 54 52',pd,2.2,.8,.3)+line('M62 77Q84 66 98 46',pd,2.2,.85,.3)+line('M61 77Q70 52 76 24',pd,2,.9,.35)+line('M146 48Q150 40 148 30',pd,2,1,.25)
+ +leaf(74,77,52,.72,1,'#dbe0bd','#c5cea6')+leaf(142,73,14,.42,1.15,'#dbe0bd','#c5cea6')
+ +fl(50,44,1.14,-10,.9)+fl(102,42,.96,16,1.02)+bud(77,25,8,.95,1.15)+bud(148,31,-6,.85,1.2)
+ +G(8,68,`<g class="se-flk" style="--t:1.35s"><path d="${pt}" fill="#f7cfd1" transform="scale(.48)"/></g>`,-40)}},
+summer:{en:'hello summer',art:()=>{const st='#a9c9a4';const bell=(x,y,k,t)=>G(x,y,`<g class="se-bell" style="--t:${t}s">${pop('<path d="M0 -8V0" stroke="#a9c9a4" stroke-width="2" stroke-linecap="round"/><path d="M0 -1C-9 -1 -11 8 -11.5 15Q-13 19 -14.5 20Q-10 22.5 -7 19.5Q-3.5 23.5 0 20Q3.5 23.5 7 19.5Q10 22.5 14.5 20Q13 19 11.5 15C11 8 9 -1 0 -1Z" fill="#cbdcee"/><path d="M-6.5 5Q-7.8 9 -7.8 14" fill="none" stroke="#e9f1f8" stroke-width="2.4" stroke-linecap="round"/>',t)}</g>`,0,k);
+ return `<g transform="translate(0 4)">`+G(18,92,pop('<path d="M0 0C-16 -22 -14 -58 12 -84C26 -56 22 -20 0 0Z" fill="#c3dcbc"/><path d="M1 -6Q0 -40 11 -72" fill="none" stroke="#abcca5" stroke-width="1.8" stroke-linecap="round"/>',.6,-20,.7),-8)
+ +line('M20 90Q30 20 82 14Q116 11 142 32',st,3,.7,.7)
+ +bell(56,31,1.02,.95)+bell(85,23,.96,1.05)+bell(112,24,.82,1.15)+bell(134,34,.62,1.25)+G(146,38,pop('<circle r="4" fill="#cbdcee"/>',1.35))+'</g>'}},
+autumn:{en:'hello autumn',art:()=>{const br='#c0b0a4';
+ const mp=(x,y,r,k,t0,c,v,cls)=>{const L=[[0,33,1],[40,29,.95],[-40,29,.95],[80,22,.85],[-80,22,.85],[122,12,.7],[-122,12,.7]];
+  const s=`<path d="M0 0Q2 12 -1 21" fill="none" stroke="${v}" stroke-width="2" stroke-linecap="round"/><g fill="${c}">${L.map(([a,l,w])=>`<path transform="rotate(${a})" d="M0 3C${-9*w} ${-l*.22} ${-7*w} ${-l*.62} 0 ${-l}C${7*w} ${-l*.62} ${9*w} ${-l*.22} 0 3Z"/>`).join('')}<circle cy="-3" r="9.5"/></g><g stroke="${v}" stroke-width="1.3" stroke-linecap="round">${L.slice(0,5).map(([a,l])=>`<path transform="rotate(${a})" d="M0 0V${-l*.68}"/>`).join('')}</g>`;
+  return G(x,y,cls?`<g class="se-flk" style="--t:${t0}s">${s}</g>`:pop(s,t0,-35,.65),r,k)};
+ return line('M6 66Q40 48 76 52Q114 54 150 34',br,3,.5,.7)
+ +mp(36,71,195,.84,.95,'#f0c795','#dfae76')+mp(95,74,167,.96,1.03,'#eeb193','#db9778')
+ +mp(20,47,-25,.52,1.12,'#eaa891','#d98f79')+mp(63,30,-6,1.1,.85,'#eaa891','#d98f79')+mp(114,35,18,.84,1,'#f0c795','#dfae76')+mp(156,26,38,.5,1.15,'#eaa891','#d98f79')
+ +mp(142,82,130,.44,1.3,'#f0c795','#dfae76',1)}},
+winter:{en:'hello winter',art:()=>{const fk=(x,y,r,t0)=>`<circle class="se-flk" style="--t:${t0}s" cx="${x}" cy="${y}" r="${r}" fill="#cfdceb"/>`;
+ return line('M14 98Q78 88 142 98','#cfdceb',3,.45,.6)
+ +G(78,94,pop('<path d="M0 0C-22 1 -28 -13 -26 -24C-24 -38 -12 -43 0 -43C12 -43 24 -38 26 -24C28 -13 22 1 0 0Z" fill="#eaf0f7"/><path d="M-18 -8Q-10 -1.5 4 -1.8Q20 -2 24 -14Q28 1 0 0Q-13 0 -18 -8Z" fill="#d8e3ef"/><circle cy="-22" r="1.8" fill="#b9aaa0"/><circle cy="-13" r="1.8" fill="#b9aaa0"/>',.6))
+ +line('M54 66Q42 60 32 48M38 55L30 57','#c0b0a4',2.4,1.2,.35)+line('M102 66Q114 60 124 50M117 56L125 59','#c0b0a4',2.4,1.25,.35)
+ +G(78,53,pop('<circle cy="-15" r="18.5" fill="#eff4f9"/><path d="M-13 -3Q-4 2 5 0Q15 -3 18 -13Q20 3 0 3.4Q-8 3.4 -13 -3Z" fill="#dbe5f0"/><circle cx="-6.5" cy="-17" r="2" fill="#93857c"/><circle cx="6.5" cy="-17" r="2" fill="#93857c"/><path d="M-1 -13Q8 -13 13 -9.5Q7 -8.6 -1 -9.8Z" fill="#efb58c"/><circle cx="-11" cy="-11" r="2.6" fill="#f6d3d3" opacity=".9"/>',.85))
+ +G(78,51,pop('<path d="M-16 -1Q0 7 16 -1Q18 4 15 6Q0 12 -15 6Q-18 4 -16 -1Z" fill="#e6a9ab"/><path d="M9 5L18 21L10 24L4 8Z" fill="#dc999d"/><path d="M11.4 24.4l.8 3M14.4 23.2l1.2 2.8M17.4 21.8l1.4 2.4" stroke="#dc999d" stroke-width="1.6" stroke-linecap="round"/>',1.15))
+ +G(80,22,pop('<path d="M-15 1C-14 -13 -7 -18 0 -18C7 -18 14 -13 15 1Z" fill="#b5cfe6"/><rect x="-18" y="-3" width="36" height="7.5" rx="3.7" fill="#d5e3f0"/><circle cy="-20" r="5" fill="#d5e3f0"/>',1.3),6)
+ +fk(30,22,3.4,.8)+fk(126,18,2.8,.95)+fk(12,62,2.6,1.1)+fk(144,74,3.2,1.2)+fk(50,10,2.2,1.3)}}
+};
+
+  var o=S[k];s.classList.add('se');
+  var sub=s.querySelector('.sp-sub');sub.textContent=o.en;
+  sub.insertAdjacentHTML('afterend','<svg class="se-art" viewBox="0 0 156 104" aria-hidden="true">'+o.art()+'</svg>');
+}catch(e){}})();
+</script>
+
 <div id="app">
 
   <!-- TOPBAR -->
@@ -3326,7 +3401,7 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
   </div>
 </div>
 
-<script src="app.js?v=20261231d"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20261231e"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>

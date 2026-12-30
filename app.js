@@ -3120,18 +3120,7 @@ function sanitizeAiHtml(html){
 // ── 절기(節氣) 정보 — 해의 위치(황경)를 계산해 날짜를 찾으므로 해마다 표를 고칠 필요 없음(2026-12-31)
 // 한국 날짜 기준. 2026~2060년 840개 절기를 천문 계산 라이브러리와 대조해 모두 일치(오차 7분 이내)
 const SOLAR_TERM_NAMES=[['춘분','春分'],['청명','淸明'],['곡우','穀雨'],['입하','立夏'],['소만','小滿'],['망종','芒種'],['하지','夏至'],['소서','小暑'],['대서','大暑'],['입추','立秋'],['처서','處暑'],['백로','白露'],['추분','秋分'],['한로','寒露'],['상강','霜降'],['입동','立冬'],['소설','小雪'],['대설','大雪'],['동지','冬至'],['소한','小寒'],['대한','大寒'],['입춘','立春'],['우수','雨水'],['경칩','驚蟄']]; // 황경 0°(춘분)부터 15° 간격
-function _sunLongitude(ms){
-  const jd=ms/86400000+2440587.5+70/86400; // 70초: 지구 자전 시각과 천문 계산 시각의 차이
-  const T=(jd-2451545)/36525,t=(jd-2415020)/36525;
-  const sin=x=>Math.sin(x*Math.PI/180),cos=x=>Math.cos(x*Math.PI/180);
-  const M=357.52911+35999.05029*T-0.0001537*T*T;
-  const L=280.46646+36000.76983*T+0.0003032*T*T
-    +(1.914602-0.004817*T)*sin(M)+(0.019993-0.000101*T)*sin(2*M)+0.000289*sin(3*M)
-    -0.00569-0.00478*sin(125.04-1934.136*T)
-    +0.00134*cos(153.23+22518.7541*t)+0.00154*cos(216.57+45037.5082*t)+0.002*cos(312.69+32964.3577*t)
-    +0.00179*sin(350.74+445267.1142*t-0.00144*t*t)+0.00178*sin(231.19+20.2*t);
-  return ((L%360)+360)%360;
-}
+// 해의 위치 계산 _sunLongitude는 index.html 스플래시 스크립트에 있음(스플래시가 app.js보다 먼저 떠야 해서 한 곳에 둠)
 // 그날(한국 0시~24시) 안에 절기로 들어서면 그 절기, 아니면 null
 function getSolarTermOn(date){
   const start=Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())-9*3600000;
@@ -5243,7 +5232,7 @@ function hideSplash(){
   setTimeout(()=>{ s.style.display='none'; },700);
 }
 
-const _splashMinTimer=new Promise(res=>setTimeout(res,document.getElementById('splash')?.classList.contains('bday')?2200:Math.max(200,(document.getElementById('splash')?.classList.contains('ny')?2500:1700)-performance.now()))); // 새해 첫날은 클로버가 다 펴질 때까지
+const _splashMinTimer=new Promise(res=>setTimeout(res,document.getElementById('splash')?.classList.contains('bday')?2200:Math.max(200,(document.getElementById('splash')?.classList.contains('ny')?2500:document.getElementById('splash')?.classList.contains('se')?2300:1700)-performance.now()))); // 새해 첫날은 클로버가, 절기엔 계절 그림이 다 그려질 때까지
 
 // ── DATE NAV
 // 특정 탭이 현재 열려있을 때만 해당 로드 함수를 다시 호출 — 데이터/날짜가 바뀐 뒤 열린 탭만 갱신할 때 공용으로 사용
