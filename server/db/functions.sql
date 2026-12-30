@@ -331,7 +331,7 @@ create extension if not exists http with schema extensions; -- scrap_title이 �
 create or replace function public.quick_step(p_state text default '', p_input text default '')
 returns jsonb language plpgsql volatile security invoker set search_path = '' as $$
 declare
-  c_cats constant jsonb := '[["exercise","운동",["홈트","헬스장","바레","러닝"]],["rest","휴식",["낮잠","빈둥빈둥"]],["groom","단장",[]],["work","업무",["재택","외근"]],["appointment","외출",[]],["note","작업",["일기","노트정리","개인작업","콘텐츠"]],["enjoy","감상",[]],["home","살림",["정리","세탁","주방"]]]';
+  c_cats constant jsonb := '[["exercise","운동",["홈트","헬스장","바레","러닝"]],["rest","휴식",["낮잠","빈둥빈둥"]],["groom","단장",[]],["work","업무",["재택","외근"]],["appointment","외출",[]],["note","작업",["일기","노트정리","개인작업","콘텐츠"]],["enjoy","감상",[]],["home","살림",["정리","세탁","주방"]],["sleep","수면",[]]]';
   c_skip constant text := '세부 항목 없이';
   v_tz text := coalesce((select nullif(timezone,'') from public.user_settings limit 1), 'Asia/Seoul');
   v_now timestamp := now() at time zone v_tz;
@@ -368,7 +368,7 @@ begin
     else
       v_mode := case when v_in like '%지난 리듬%' then 'past' when v_in like '%시간 정해서%' then 'at' when v_in like '%시작' then 'now' end;
       if v_mode is null then return jsonb_build_object('type','done','message','다시 한 번 눌러 주세요'); end if;
-      select jsonb_agg(c->>1) into v_items from jsonb_array_elements(c_cats) c;
+      select jsonb_agg(c->>1) into v_items from jsonb_array_elements(c_cats) c where v_mode <> 'past' or c->>0 <> 'sleep';
       return jsonb_build_object('type','list','title',case v_mode when 'past' then '어떤 리듬이었나요?' else '어떤 리듬을 시작할까요?' end,'items',v_items,'state','cat|'||v_mode);
     end if;
 
@@ -425,7 +425,7 @@ begin
         v_items := v_items || to_jsonb(i || '분 전 (' || to_char(v_now - make_interval(mins => i), 'HH24:MI') || ')');
       end if;
     end loop;
-    return jsonb_build_object('type','list','title',case v_mode when 'stop' then '언제 끝났나요?' else '언제 시작했나요?' end,
+    return jsonb_build_object('type','list','title',case when v_mode = 'stop' then '언제 끝났나요?' when v_cat = 'sleep' then '언제 잠자리에 들었나요?' else '언제 시작했나요?' end,
       'items',v_items || to_jsonb('직접 고르기'::text),'state','pick|'||v_mode||'|'||v_cat||'|'||v_sub||'|'||v_ccid||'|'||v_hm);
   end if;
 
@@ -481,6 +481,25 @@ begin
         on conflict (source_type, source_cid) do update set alert_at = excluded.alert_at, title = excluded.title, body = excluded.body, sent = false;
     end if;
     return jsonb_build_object('type','done','message',v_msg);
+  end if;
+
+  -- ── 수면: 취침 시각만(기상은 점수·해빗까지 이어져서 앱에서). 본앱 applySleepTime('sleep')과 같은 규칙 ──
+  -- 기록은 일어나는 날에, 안 끝난 리듬(또는 취침으로 자동 종료됐던 것)은 취침 1분 전으로 닫음
+  if v_step = 'save' and v_cat = 'sleep' then
+    v_m := public.quick_min(v_hm);
+    if v_m >= 600 and v_m < 1080 then return jsonb_build_object('type','done','message','낮에는 휴식 · 낮잠으로 기록해 주세요'); end if;
+    v_odk := to_char(case when v_m >= 1080 then v_today + 1 else v_today end, 'YYYY-MM-DD');
+    if exists (select 1 from public.sleep where date_key = v_odk and coalesce(wake_time,'') <> '') then
+      return jsonb_build_object('type','done','message','이미 기상까지 기록된 날이에요. 앱에서 고쳐 주세요');
+    end if;
+    insert into public.sleep(date_key, sleep_time) values (v_odk, v_hm) on conflict (date_key) do update set sleep_time = excluded.sleep_time;
+    v_label := to_char(time '00:00' + make_interval(mins => (v_m - 1) % 1440), 'HH24:MI');
+    for r in select * from public.rhythm_blocks b where b.start_time <> '' and (b.end_time = '' or b.auto_closed)
+      and ((b.date_key = v_dk and public.quick_min(b.start_time) < v_m) or (v_m < 600 and b.date_key = v_prev)) order by b.created loop
+      update public.rhythm_blocks set end_time = v_label, auto_closed = true where id = r.id;
+      if r.end_time = '' then v_msg := coalesce(v_msg || ', ', '') || public.quick_block_name(r.cat, r.text); end if;
+    end loop;
+    return jsonb_build_object('type','done','message','취침 ' || v_hm || ' · 잘 자요' || coalesce(' (' || v_msg || ' 종료)', ''));
   end if;
 
   -- ── 시작·지난 기록 저장 ──
