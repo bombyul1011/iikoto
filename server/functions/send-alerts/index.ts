@@ -1,6 +1,6 @@
 // ── send-alerts Edge Function ──
 // pg_cron이 1분마다 호출. 세 갈래 작업을 순서대로 수행:
-// 1) 고정 시각형 알림(아침브리핑/수면/수면점수 미등록/주간·월말리포트) — user_settings.timezone
+// 1) 고정 시각형 알림(아침브리핑/수면/수면점수 미등록/주간리포트) — user_settings.timezone
 //    기준 현지시각과 user_settings 시각이 일치하고 해당 종류가 enabled일 때만 생성.
 //    timezone 컬럼은 평소 기본값 Asia/Seoul, 여행 중에만 클라이언트(app.js syncUserTimezoneIfChanged)가
 //    기기 시간대가 바뀌었을 때만 갱신함 — 그 외에는 항상 한국 기준으로 동작.
@@ -127,25 +127,25 @@ const RHYTHM_REMIND_BODIES: Record<string, string[]> = {
 const RHYTHM_REMIND_BODIES_3H: Record<string, string[]> = {
   exercise: [
     "벌써 3시간째예요. 오늘의 운동, 어떻게 흘러왔나요?",
-    "긴 시간 이어온 운동, 지금까지의 흘름을 남겨볼까요?",
+    "긴 시간 이어온 운동, 지금까지의 흐름을 남겨볼까요?",
   ],
   rest: [
     "3시간째 쉬고 있어요. 충분히 쉬어지고 있나요?",
     "긴 휴식이었어요. 지금 상태를 한 줄로 남겨보세요.",
   ],
   groom: [
-    "3시간째 이어지고 있어요. 오늘의 루틴을 되집어볼까요?",
+    "3시간째 이어지고 있어요. 오늘의 루틴을 되짚어볼까요?",
   ],
   work: [
     "3시간째 이어진 작업, 지금까지 어디까지 왔나요?",
     "긴 시간 집중했어요. 진행 상황을 남겨볼까요?",
   ],
   appointment: [
-    "3시간째 밖에 계시네요. 오늘 하루 어땐나요?",
+    "3시간째 밖에 계시네요. 오늘 하루 어땠나요?",
     "긴 외출이었어요. 오늘을 한 줄로 남겨보세요.",
   ],
   note: [
-    "3시간째 작업 중이에요. 지금까지의 흘름을 남겨볼까요?",
+    "3시간째 작업 중이에요. 지금까지의 흐름을 남겨볼까요?",
   ],
   enjoy: [
     "3시간째 감상 중이에요. 지금까지 느낀 걸 남겨볼까요?",
@@ -289,7 +289,7 @@ async function maybeScheduleSleepScoreMissing(supabase: ReturnType<typeof create
 // 별개로, "하루를 회고하며 짧게 남겨보라"는 유도 톤. 리듬 리마인드처럼 여러 개 중 랜덤 선택(2026-09-19).
 const SLEEP_MEMO_TITLES: string[] = [
   "오늘 하루는 어땠나요?",
-  "잠들기 전, 오늘을 잠깐 되짜어볼까요?",
+  "잠들기 전, 오늘을 잠깐 되짚어볼까요?",
   "오늘 있었던 일 하나쯤 남겨볼까요?",
 ];
 const SLEEP_MEMO_BODIES: string[] = [
@@ -300,19 +300,14 @@ const SLEEP_MEMO_BODIES: string[] = [
 
 async function maybeScheduleReports(
   supabase: ReturnType<typeof createClient>,
-  dk: string, dow: number, y: number, m: number, d: number, nowIso: string,
+  dk: string, dow: number, nowIso: string,
 ) {
   if (dow === 0) {
     const { data: existing } = await supabase
       .from("alerts").select("id").eq("source_type", "weekly_report").eq("source_cid", dk).maybeSingle();
     if (!existing) await upsertAlert(supabase, "weekly_report", dk, nowIso, "이번주 리포트가 준비됐어요", "한 주를 돌아볼까요?");
   }
-  const lastDayOfMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  if (d === lastDayOfMonth) {
-    const { data: existing } = await supabase
-      .from("alerts").select("id").eq("source_type", "monthly_report").eq("source_cid", dk).maybeSingle();
-    if (!existing) await upsertAlert(supabase, "monthly_report", dk, nowIso, "이번달 리포트가 준비됐어요", "한 달을 정리해볼까요?");
-  }
+  // 말일 '이번달 리포트' 알림은 없앰(2027-01-01) — 월간 리포트는 매월 1일 새벽 Claude 예약 작업이 만들고 완료 알림도 그쪽에서 보냄
 }
 
 const RHYTHM_REMIND_STAGES: { elapsedMin: number; suffix: string; stage: "1h" | "3h"; titleSuffix: string }[] = [
@@ -366,7 +361,7 @@ Deno.serve(async (_req: Request) => {
   const nowIso = new Date().toISOString();
 
   const { data: settings } = await supabase.from("user_settings").select("*").eq("id", true).maybeSingle();
-  const { hhmm, dk, dow, y, m, d, totalMin } = nowInTz(settings?.timezone);
+  const { hhmm, dk, dow, totalMin } = nowInTz(settings?.timezone);
 
   // 예약 시각 여유 창(감사 5-9): 예전엔 '정확히 그 분'에만 만들어서, 그 1분의 예약 호출이 늦거나 빠지면 그날 알림이 통째로 사라졌음.
   // 이제 설정 시각부터 5분 안이면 만듦. 같은 날 중복은 각 maybeSchedule*가 source_cid(날짜)로 이미 막음.
@@ -380,7 +375,7 @@ Deno.serve(async (_req: Request) => {
     if (settings.morning_enabled && due(settings.morning_briefing_time)) await maybeScheduleMorningBriefing(supabase, dk, nowIso, settings.birthday);
     if (settings.sleep_enabled && due(settings.sleep_alert_time)) await maybeScheduleSleepAlert(supabase, dk, nowIso);
     if (settings.sleep_score_enabled && due("09:00")) await maybeScheduleSleepScoreMissing(supabase, dk, nowIso);
-    if (settings.report_enabled && due("22:00")) await maybeScheduleReports(supabase, dk, dow, y, m, d, nowIso);
+    if (settings.report_enabled && due("22:00")) await maybeScheduleReports(supabase, dk, dow, nowIso);
     if (settings.rhythm_enabled) await maybeScheduleRhythmReminders(supabase, dk, totalMin, nowIso);
   }
 

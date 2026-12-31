@@ -58,6 +58,8 @@ function renderHomeBody(section){
   if(!body)return;
   body.innerHTML='';
   _aflStopTicker();
+  const monthBanner=makeMonthlyReportBanner(); // 매월 1일, 지난달 리포트가 만들어진 뒤에만
+  if(monthBanner)body.appendChild(monthBanner);
   if(section==='morning'){
     // 아침: 기상 등록 전엔 대기 카드, 등록 후엔 브리핑·오전 제안·식사·시간 배분·리듬 배너(makeMorningHome)
     const wr=makeWellnessRemind(); // 월요일, 이번 주 측정 전이면 한 줄
@@ -73,12 +75,12 @@ function renderHomeBody(section){
     body.appendChild(makeAfternoonDock());
     _aflStartTicker();
   } else if(section==='dawn'){
-    const reportBanner=makeEveningReportBanner(); // 일요일·말일 밤 리포트 배너가 자정 뒤에도 이어지게
+    const reportBanner=makeEveningReportBanner(); // 일요일 밤 리포트 배너가 자정 뒤에도 이어지게
     if(reportBanner)body.appendChild(reportBanner);
     body.appendChild(makeDawnPage());
     body.appendChild(makeTodayRhythmBanner());
   } else {
-    // 저녁: [리포트 배너(일요일·말일 22시 이후)] → 오늘의 꽃 → 오늘 저녁엔 → 습관 → 리듬 기록
+    // 저녁: [리포트 배너(일요일 22시 이후)] → 오늘의 꽃 → 오늘 저녁엔 → 습관 → 리듬 기록
     const reportBanner=makeEveningReportBanner();
     if(reportBanner)body.appendChild(reportBanner);
     body.appendChild(makeEveningFlowerCard());
@@ -1581,9 +1583,9 @@ function renderMonthChipsGeneric(wrapId,curYear,curMonth,onSelect){
   if(activeChip)activeChip.scrollIntoView({behavior:'auto',block:'nearest',inline:'center'});
 }
 
-function openMonthlyReportSheet(){
-  const _ld=getLogicalDate(); // 1일 새벽 4시 전엔 막 끝난 달을 엶(그 시간엔 저녁 홈 '이번 달 누계 보기' 배너가 떠 있음)
-  _reportYear=_ld.getFullYear();_reportMonth=_ld.getMonth();
+function openMonthlyReportSheet(y,mo){ // y,mo를 주면 그 달을 엶(1일 홈 배너)
+  const _ld=getLogicalDate(); // 1일 새벽 4시 전엔 막 끝난 달을 엶
+  _reportYear=y??_ld.getFullYear();_reportMonth=mo??_ld.getMonth();
   renderReportMonthChips();
   loadMonthlyReportContent();
   openSheet('monthly-report-sheet');
@@ -7358,23 +7360,39 @@ function checkAfternoonTodo(i,cid){
 // ══════════════════════════════════════════════════════════
 // ██ 저녁 홈 — 리포트 배너 / 오늘의 꽃 / 오늘 저녁엔 / (습관·리듬은 공용 카드) ██
 // ══════════════════════════════════════════════════════════
-// 일요일 22시 이후엔 주간 리뷰, 말일 22시 이후엔 이번 달 누계 배너를 인사카드 바로 아래에 띄움(그 외엔 null).
-// 저녁 홈 22시 이후(night_2)와 새벽 홈(0~4시, dawn)에서 그려짐. getLogicalDate()는 새벽 4시 컷이라 논리적 요일/말일 판정에 사용(물리적 getDay() 대신).
+function _reportBannerEl(icon,title,sub,onClick){
+  const b=document.createElement('div');b.className='ev-report';
+  b.innerHTML=`<span class="ev-report-ico"><i class="ti ${icon}" aria-hidden="true"></i></span>
+    <span class="ev-report-txt"><span class="ev-report-title">${title}</span><span class="ev-report-sub">${sub}</span></span>
+    <i class="ti ti-chevron-right ev-report-arrow" aria-hidden="true"></i>`;
+  b.addEventListener('click',onClick);
+  return b;
+}
+// 일요일 22시 이후엔 주간 리뷰 배너를 인사카드 바로 아래에 띄움(그 외엔 null).
+// 저녁 홈 22시 이후(night_2)와 새벽 홈(0~4시, dawn)에서 그려짐. getLogicalDate()는 새벽 4시 컷이라 논리적 요일 판정에 사용(물리적 getDay() 대신).
 function makeEveningReportBanner(){
   const slot=getHomeTimeSlot();
   if(slot!=='night_2'&&slot!=='dawn')return null; // 자정~새벽 4시도 논리적으로는 전날 밤이라 계속 띄움(2026-12-28: 자정 넘어 들어오니 배너가 사라져 볼 곳이 없었음)
-  const ld=getLogicalDate();
-  const nextDay=new Date(ld);nextDay.setDate(ld.getDate()+1);
-  const isLastDayOfMonth=nextDay.getDate()===1;
-  const isSundayNight=ld.getDay()===0;
-  if(!isLastDayOfMonth&&!isSundayNight)return null;
-  const month=isLastDayOfMonth;
-  const b=document.createElement('div');b.className='ev-report';
-  b.innerHTML=`<span class="ev-report-ico"><i class="ti ${month?'ti-leaf':'ti-sparkles'}" aria-hidden="true"></i></span>
-    <span class="ev-report-txt"><span class="ev-report-title">${month?'이번 달 누계 보기':'주간 리뷰'}</span><span class="ev-report-sub">${month?'한 달 동안의 기록을 모아봤어요':'지난 한주간의 나는 어땠을까요?'}</span></span>
-    <i class="ti ti-chevron-right ev-report-arrow" aria-hidden="true"></i>`;
-  b.addEventListener('click',month?openMonthlyReportSheet:openWeeklyReviewSheet);
-  return b;
+  if(getLogicalDate().getDay()!==0)return null;
+  return _reportBannerEl('ti-sparkles','주간 리뷰','지난 한주간의 나는 어땠을까요?',openWeeklyReviewSheet);
+}
+// 지난달 월간 리포트 배너 — 매월 1일 하루만(0시~다음 날 새벽 4시), 리포트 요약(claude_monthly_)이 서버에 저장된 뒤부터 시간대와 상관없이 홈 맨 위에.
+// 말일 밤에 띄우던 '이번 달 누계 보기'를 대신함(2027-01-01). 아직 없으면 홈을 다시 그릴 때 3분 간격으로만 다시 확인.
+let _monthBannerTryAt=0;
+function makeMonthlyReportBanner(){
+  const now=new Date(),ld=getLogicalDate();
+  const first=now.getDate()===1?now:(ld.getDate()===1?ld:null);
+  if(!first)return null;
+  const d=new Date(first.getFullYear(),first.getMonth()-1,1),y=d.getFullYear(),mo=d.getMonth(),mk=monthKey(d);
+  const got=S.get('claude_monthly_'+mk);
+  if(!got||typeof got!=='object'){
+    if(Date.now()>=_monthBannerTryAt&&navigator.onLine){
+      _monthBannerTryAt=Date.now()+3*60*1000;
+      _getClaudeMonthly(mk).then(r=>{if(r)refreshHomeIfOpen();}).catch(()=>{});
+    }
+    return null;
+  }
+  return _reportBannerEl('ti-leaf',`${mo+1}월 리포트`,'한 달 동안의 기록을 모아봤어요',()=>openMonthlyReportSheet(y,mo));
 }
 // 수면 꽃잎 채움 정도 — 수면 점수(앱의 5단계 구간)를 따름. 점수가 없으면 기록 여부로 가득/비움.
 function _evSleepFrac(sl,sd){
