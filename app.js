@@ -12320,7 +12320,7 @@ const ROW_STORES={
     def:{status:'wish',recipe:'',use_count:0,last_used:''},
     onDown(){const p=document.getElementById('meal-library-panel');if(p&&p.style.display!=='none'&&!(document.activeElement&&p.contains(document.activeElement)))renderMealLibrary();}},
   body:{table:'body_records',key:'date_key',ls:'wl_body',order:'date_key.asc',cols:['weight','fat_pct','fat_kg','muscle','waist','memo'],def:{},onDown(){_wlOnDown('body');}},
-  wnote:{table:'workout_notes',key:'block_cid',ls:'wl_wnote',order:'created_at.asc',cols:['intensity','note'],def:{},onDown(){_wlOnDown('workout');}},
+  wnote:{table:'workout_notes',key:'block_cid',ls:'wl_wnote',order:'created_at.asc',cols:['intensity','note','shower'],def:{},onDown(){_wlOnDown('workout');}},
   pantry:{table:'pantry_items',key:'cid',ls:'wl_pantry',order:'created_at.asc',cols:['name','qty','zone','status','last_used','last_bought','prio','sort'],def:{},req:['name','zone','status'],onDown(){_wlOnDown('pantry');}},
   scrap:{table:'scraps',key:'cid',ls:'scraps',order:'created.desc',cols:['kind','url','title','body','site','note','cat','star','created'],def:{kind:'link',star:false},req:['kind','star','created'],onDown(){renderScraps();}}
 };
@@ -13733,6 +13733,7 @@ function renderWlWeek(){
 // 여기엔 앱 어디서나 쓰는 것만(종류·실제 운동 시간·강도/메모 창·이번 주 탭 오늘 줄) 두고,
 // 운동 탭 화면(통계·4주 달력·메모 목록)은 workout.js에 따로 — 운동 탭을 열 때만 불러옴(앱 시작 부담 없게).
 const WO_TYPES={barre:{name:'바레',pal:'pink',travel:20},gym:{name:'헬스',pal:'sky',travel:20},run:{name:'러닝',pal:'mint',travel:10},home:{name:'홈트',pal:'yellow',travel:0},etc:{name:'기타',pal:'warmgray',travel:0}};
+const WO_SHOWER=30; // 샤워한 날 뺄 분 — 켤 때 이 값을 기록(workout_notes.shower)에 저장하므로 나중에 바꿔도 지난 기록은 그대로
 const WO_ORDER=['barre','gym','run','home','etc'];
 function woTypeOf(text){
   const t=(text||'').trim();
@@ -13743,16 +13744,17 @@ function woTypeOf(text){
   return 'etc';
 }
 // 이이코토엔 집 출발~귀가로 적으니 이동 시간을 뺌(바레·헬스 왕복 20분, 러닝 10분). 30분 안으로 이어진 운동은 한 묶음 —
-// 묶음 맨 앞 운동에서 편도, 맨 뒤 운동에서 편도만 뺌. blocks: 같은 날 운동 막대들({cid,start,end,text}), 반환 {cid: 분}
+// 묶음 맨 앞 운동에서 편도, 맨 뒤 운동에서 편도만 뺌. 샤워를 켠 운동은 저장된 분만큼 더 뺌. blocks: 같은 날 운동 막대들({cid,start,end,text}), 반환 {cid: 분}
 function woNetMinutes(blocks){
   const list=blocks.filter(b=>b.start&&b.end).slice().sort((a,b)=>toMin(a.start)-toMin(b.start));
-  const out={};
+  const out={},shw={};
+  rowGet('wnote').forEach(n=>{if(n.shower)shw[n.block_cid]=n.shower;});
   for(let i=0;i<list.length;i++){
     const b=list[i],prev=list[i-1],next=list[i+1];
     const joinPrev=prev&&toMin(b.start)-toMin(prev.end)<=30,joinNext=next&&toMin(next.start)-toMin(b.end)<=30;
     const half=WO_TYPES[woTypeOf(b.text)].travel/2;
     const dur=_rhythmDurationMin(b.start,b.end);
-    out[b.cid]=Math.max(1,dur-(joinPrev?0:half)-(joinNext?0:half));
+    out[b.cid]=Math.max(1,dur-(joinPrev?0:half)-(joinNext?0:half)-(shw[b.cid]||0));
   }
   return out;
 }
@@ -13772,26 +13774,36 @@ function _woTodayRows(dk){
   }).join('')}</div>`;
 }
 // 강도·메모 창 — 리듬에서 운동을 끝낼 때, 이번 주 탭 오늘 줄·운동 탭 메모 줄을 누를 때
-let _woNoteCid=null,_woNoteInt=0;
+let _woNoteCid=null,_woNoteInt=0,_woNoteShw=0,_woNoteBase=null; // Shw: 샤워로 뺄 분(0=안 함), Base: 샤워를 빼기 전 분
 function openWorkoutNote(cid,dk){
   const b=(getRhythmBlocks(dk)||[]).find(x=>x.cid===cid)||(window._woBlockCache&&window._woBlockCache[cid]);
   if(!b)return;
   _woNoteCid=cid;
   const n=rowFind('wnote',cid)||{};
-  _woNoteInt=n.intensity||0;
+  _woNoteInt=n.intensity||0;_woNoteShw=n.shower||0;
   const t=woTypeOf(b.text),same=(getRhythmBlocks(dk)||[]).filter(x=>x.cat==='exercise');
   const mins=b.end?(b.min||woNetMinutes(same.length?same:[b])[cid]||_rhythmDurationMin(b.start,b.end)):null;
-  document.getElementById('wo-note-ttl').innerHTML=`${woDot(t,9)}${dk===dateKey(new Date())&&b.end?`${WO_TYPES[t].name} 끝!`:`${fmtMdDow(dk)} ${WO_TYPES[t].name}`}<small>${b.start}${b.end?'–'+b.end:''}${mins?` · ${mins}분`:''}</small>`;
+  _woNoteBase=mins?mins+_woNoteShw:null;
+  document.getElementById('wo-note-ttl').innerHTML=`${woDot(t,9)}${dk===dateKey(new Date())&&b.end?`${WO_TYPES[t].name} 끝!`:`${fmtMdDow(dk)} ${WO_TYPES[t].name}`}<small>${b.start}${b.end?'–'+b.end:''}${mins?` · <span id="wo-note-min"></span>`:''}</small>`;
   document.getElementById('wo-note-inp').value=n.note||'';
-  _woPaintInt();
+  _woPaintInt();_woPaintShw();
   openModal('wo-note-modal');
 }
 function woPickInt(i){_woNoteInt=_woNoteInt===i?0:i;_woPaintInt();}
 function _woPaintInt(){document.querySelectorAll('#wo-int-row span').forEach(e=>e.classList.toggle('on',+e.dataset.i===_woNoteInt));}
+// 물방울 — 샤워한 날만 켜면 그만큼 운동 시간에서 빠짐
+function woToggleShower(){_woNoteShw=_woNoteShw?0:WO_SHOWER;_woPaintShw();}
+function _woPaintShw(){
+  const e=document.getElementById('wo-shw'),m=document.getElementById('wo-note-min');
+  e.classList.toggle('on',!!_woNoteShw);e.setAttribute('aria-pressed',!!_woNoteShw);
+  if(m)m.textContent=Math.max(1,_woNoteBase-_woNoteShw)+'분';
+}
 function confirmWorkoutNote(){
   if(!_woNoteCid)return;
   const note=(document.getElementById('wo-note-inp').value||'').trim();
-  rowPut('wnote',_woNoteCid,{intensity:_woNoteInt||null,note:note||null});
+  const patch={intensity:_woNoteInt||null,note:note||null},old=(rowFind('wnote',_woNoteCid)||{}).shower||0;
+  if(old!==_woNoteShw)patch.shower=_woNoteShw||null; // 바꿨을 때만 올림(다른 기기에서 켠 값을 덮지 않게)
+  rowPut('wnote',_woNoteCid,patch);
   closeModal('wo-note-modal');
   showToast('운동 기록을 남겼어요');
   if(document.getElementById('wellness-ov').classList.contains('on'))wlRender();

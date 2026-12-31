@@ -437,6 +437,7 @@ create table if not exists public.workout_notes (
   block_cid text not null unique,
   intensity integer,
   note text,
+  shower integer, -- 샤워로 운동 시간에서 뺄 분
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );

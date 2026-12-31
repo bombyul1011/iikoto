@@ -4123,10 +4123,11 @@ async function _yrWorkoutAndFbHtml(ctx){
   const y=ctx.y,now=new Date(),isCur=now.getFullYear()===y;
   const ses=_yrWoSessions(ctx.rblocks);
   const [notes,fbRows]=await Promise.all([
-    ses.length?supaFetch('workout_notes?select=block_cid,intensity'):Promise.resolve([]),
+    ses.length?supaFetch('workout_notes?select=block_cid,intensity,shower'):Promise.resolve([]),
     supaFetch('ai_cache?cache_key=eq.body_feedback&select=content')
   ]);
-  const intOf={};(notes||[]).forEach(n=>{if(n.intensity)intOf[n.block_cid]=n.intensity;});
+  const intOf={},shw={};(notes||[]).forEach(n=>{if(n.intensity)intOf[n.block_cid]=n.intensity;if(n.shower)shw[n.block_cid]=n.shower;});
+  ses.forEach(s=>{if(shw[s.cid])s.min=Math.max(1,s.min-shw[s.cid]);}); // 샤워한 날은 저장된 분만큼 더 뺌(본앱 woNetMinutes와 같게)
   let html='';
   if(ses.length){
     const h1=m=>(Math.round(m/6)/10).toFixed(1);
