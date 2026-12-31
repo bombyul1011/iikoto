@@ -1054,7 +1054,7 @@ let _reportYear=new Date().getFullYear();
 let _reportMonth=new Date().getMonth();
 function updateReportBannerLabel(){
   const el=document.getElementById('report-banner-month-lbl');if(!el)return;
-  el.textContent=(new Date().getMonth()+1)+'월 리포트';
+  el.textContent=(getLogicalDate().getMonth()+1)+'월 리포트'; // 여는 달(openMonthlyReportSheet)과 같게 새벽 4시 기준
 }
 // ── DIARY MONTH (하루한줄 모아보기)
 function updateDiaryBannerLabel(){
@@ -1562,21 +1562,19 @@ function renderContentAsGridHtml(byCat){
 
 // ── 월 선택 칩 공용 렌더러 (주간목표 모아보기, 콘텐츠 모아보기 등에서 공유) ──
 // wrapId: 칩을 그릴 컨테이너 id / curYear,curMonth: 현재 활성화된 (year, 0-based month)
-// onSelect(m): 칩 클릭 시 호출되는 콜백(0-based month 전달) — 상태 갱신+재렌더+콘텐츠 로드는 콜백 쪽 책임
+// onSelect(y,m): 칩 클릭 시 호출되는 콜백(연도, 0-based month 전달) — 상태 갱신+재렌더+콘텐츠 로드는 콜백 쪽 책임
 // (2026-08: 과거 무제한→최근 3개월로 축소. 그 이전 달은 아카이브앱에서 조회)
+// (2027-01-01: 올해 1~12월 칩만 그려서 해가 바뀌면 지난해 12월을 고를 수 없었음 → 연도와 상관없이 최근 3개월을 차례로 보여줌)
 function renderMonthChipsGeneric(wrapId,curYear,curMonth,onSelect){
   const wrap=document.getElementById(wrapId);if(!wrap)return;
   const now=new Date();
-  const monthsAgo=(y,m)=>(now.getFullYear()-y)*12+(now.getMonth()-m); // 이번 달 기준 몇 개월 전인지(0=이번 달)
   wrap.innerHTML='';
-  for(let m=0;m<12;m++){
-    const future=curYear>now.getFullYear()||(curYear===now.getFullYear()&&m>now.getMonth());
-    const tooOld=monthsAgo(curYear,m)>=3; // 최근 3개월(이번 달 포함) 밖이면 잠금
-    const disabled=future||tooOld;
+  for(let i=2;i>=0;i--){
+    const d=new Date(now.getFullYear(),now.getMonth()-i,1),y=d.getFullYear(),m=d.getMonth();
     const chip=document.createElement('div');
-    chip.className='m-chip'+(m===curMonth?' active':'')+(disabled?' disabled':'');
+    chip.className='m-chip'+(y===curYear&&m===curMonth?' active':'');
     chip.textContent=(m+1)+'월';
-    if(!disabled)chip.addEventListener('click',()=>onSelect(m));
+    chip.addEventListener('click',()=>onSelect(y,m));
     wrap.appendChild(chip);
   }
   const activeChip=wrap.querySelector('.m-chip.active');
@@ -1584,7 +1582,7 @@ function renderMonthChipsGeneric(wrapId,curYear,curMonth,onSelect){
 }
 
 function openMonthlyReportSheet(){
-  const _ld=new Date();
+  const _ld=getLogicalDate(); // 1일 새벽 4시 전엔 막 끝난 달을 엶(그 시간엔 저녁 홈 '이번 달 누계 보기' 배너가 떠 있음)
   _reportYear=_ld.getFullYear();_reportMonth=_ld.getMonth();
   renderReportMonthChips();
   loadMonthlyReportContent();
@@ -1597,7 +1595,7 @@ function openMonthlyReportSheet(){
   },50);
 }
 function renderReportMonthChips(){
-  renderMonthChipsGeneric('mr-month-chips',_reportYear,_reportMonth,m=>{_reportMonth=m;renderReportMonthChips();loadMonthlyReportContent();});
+  renderMonthChipsGeneric('mr-month-chips',_reportYear,_reportMonth,(y,m)=>{_reportYear=y;_reportMonth=m;renderReportMonthChips();loadMonthlyReportContent();});
 }
 async function loadMonthlyReportContent(){
   const el=document.getElementById('mr-content');if(!el)return;
@@ -1657,7 +1655,8 @@ async function loadMonthlyReportContent(){
       ${report.keywords&&report.keywords.length?`<div class="mr-tag-cloud">${report.keywords.map(k=>`<span class="mr-tag">${escapeHtml(k)}</span>`).join('')}</div>`:''}
     </div>`;
   } else {
-    slot2.innerHTML=`<div class="mr-ai-card"><div class="mr-sec-title"><i class="ti ti-sparkles ico-12" aria-hidden="true"></i> 이번 달 한눈에</div><div class="mr-ai-empty">이 달의 리포트가 아직 발행되지 않았어요</div></div>`;
+    const justEnded=now.getDate()===1&&now.getHours()<4&&mk===monthKey(getLogicalDate()); // 예약 작업이 1일 새벽(0시 30분 이후)에 만드는 동안
+    slot2.innerHTML=`<div class="mr-ai-card"><div class="mr-sec-title"><i class="ti ti-sparkles ico-12" aria-hidden="true"></i> 이번 달 한눈에</div><div class="mr-ai-empty">${justEnded?'오늘 새벽에 리포트가 올라와요':'이 달의 리포트가 아직 발행되지 않았어요'}</div></div>`;
   }
 }
 
