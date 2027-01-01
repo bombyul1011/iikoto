@@ -290,7 +290,8 @@ create table public.todos (
   alert_time text,
   event_alert_on boolean not null default false,
   todo_alert_on boolean not null default false,
-  is_vacation boolean default false
+  is_vacation boolean default false,
+  link text -- 스크랩에서 보낸 할 일의 원본 주소
 );
 
 create table public.trip_items (

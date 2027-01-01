@@ -226,7 +226,7 @@ function _sameAsLocal(type,dk,list){
 // todos 서버 행 → 로컬 객체 매핑을 한 곳에 모은 공용 함수 — 다운로드 경로 3곳(syncTodosDown/syncTodosDownMany/syncMonthRange)이 모두 이걸 쓴다.
 // todos 필드가 늘어나면 이 함수 하나만 고치면 되고, 한 경로만 놓쳐 필드가 누락된 채 로컬을 덮어쓰는 사고를 막는다.
 function todoRowToLocal(r){
-  return {text:r.text,done:r.done,created:r.created,timeSection:r.time_section||'none',cid:r.client_id||genCid(),strikeParts:r.strike_parts||[],strikeTimes:r.strike_times||{},completedAt:r.completed_at,sortOrder:(r.sort_order!=null?r.sort_order:undefined),isEvent:!!r.is_event,eventCat:r.event_cat||null,eventTime:r.event_time||null,eventEndDate:r.event_end_date||null,cat:r.cat||'todo',pinned:!!r.pinned,recurRuleCid:r.recur_rule_cid||undefined,alertTime:r.alert_time||null,eventAlertOn:!!r.event_alert_on,todoAlertOn:!!r.todo_alert_on,isVacation:!!r.is_vacation};
+  return {text:r.text,done:r.done,created:r.created,timeSection:r.time_section||'none',cid:r.client_id||genCid(),strikeParts:r.strike_parts||[],strikeTimes:r.strike_times||{},completedAt:r.completed_at,sortOrder:(r.sort_order!=null?r.sort_order:undefined),isEvent:!!r.is_event,eventCat:r.event_cat||null,eventTime:r.event_time||null,eventEndDate:r.event_end_date||null,cat:r.cat||'todo',pinned:!!r.pinned,recurRuleCid:r.recur_rule_cid||undefined,alertTime:r.alert_time||null,eventAlertOn:!!r.event_alert_on,todoAlertOn:!!r.todo_alert_on,isVacation:!!r.is_vacation,...(r.link?{link:r.link}:{})};
 }
 // 반복 규칙cid가 같은 항목이 두 개 이상 섞여 있으면(과거 경합으로 생긴 서버측 중복 등) 먼저 것만 남김.
 // syncTodosDown/syncTodosDownMany 두 곳에 각자 있던 동일 로직을 통합.
@@ -3090,6 +3090,11 @@ function pickRandom(pool){return pool[Math.floor(Math.random()*pool.length)];}
 function _todoAlertIconHtml(todoAlertOn,alertTime){
   return (todoAlertOn&&alertTime)?'<i class="ti ti-bell ico-sz-11" style="color:var(--tm);flex-shrink:0;" aria-hidden="true" title="알림 '+alertTime+'"></i>':'';
 }
+// 할일에 딸린 링크(스크랩에서 보낸 것) — 누르면 원본이 바로 열림. 줄 전체의 클릭(수정 메뉴·완료)과 섞이지 않게 여기서 멈춤.
+function _todoLinkHtml(link){
+  const href=link?safeUrl(link):'';
+  return href?`<a class="todo-link" href="${href}" target="_blank" rel="noopener" aria-label="링크 열기" onclick="event.stopPropagation()"><i class="ti ti-link" aria-hidden="true"></i></a>`:'';
+}
 function escapeHtml(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
 function escapeAttr(s){return escapeHtml(s).replace(/"/g,'&quot;');} // HTML 속성값(data-*)용 — 따옴표까지 이스케이프
 // ── 저장된 값을 HTML에 넣을 때 쓰는 도우미(감사 P1-11, 2026-11-16) ──
@@ -3715,8 +3720,10 @@ function _rowHash(o){
 }
 // 한 항목의 칸별 지문을 한 줄로: '칸 이름들의 지문|칸1,칸2,…' — 칸 구성이 바뀐 새 버전에서는 앞부분이 달라져 자동으로 '지문 없음' 취급
 const _COL_SHORT={'null':'0','true':'1','false':'2','""':'3','[]':'4','{}':'5'};
+// link는 값이 있을 때만 지문에 넣음(2027-01-01) — 새 칸이 생겼다고 기존 할 일이 모두 '지문 없음'이 되어 통째로 다시 올라가지 않게
+const _printKeys=row=>Object.keys(row).filter(k=>k!=='link'||row[k]!=null);
 function _rowPrint(row){
-  const ks=Object.keys(row);
+  const ks=_printKeys(row);
   return _rowHash(ks)+'|'+ks.map(k=>{const j=JSON.stringify(row[k]??null);return _COL_SHORT[j]||_rowHash(j);}).join(',');
 }
 // 함께 움직여야 말이 되는 칸 — 하나라도 바뀌면 묶음째 올림(완료 여부와 완료 시각, 종료 시각과 자동 종료 표시)
@@ -3727,7 +3734,7 @@ function _changedCols(table,row,print){
   if(!print.includes('|'))return print===_rowHash(row)?{}:null; // 12월까지 쓰던 항목 단위 지문
   const [sig,cols]=print.split('|'),[nSig,nCols]=_rowPrint(row).split('|');
   if(sig!==nSig)return null;
-  const a=cols.split(','),b=nCols.split(','),ks=Object.keys(row),set=new Set(ks.filter((k,i)=>a[i]!==b[i]));
+  const a=cols.split(','),b=nCols.split(','),ks=_printKeys(row),set=new Set(ks.filter((k,i)=>a[i]!==b[i]));
   (_COL_GROUPS[table]||[]).forEach(g=>{if(g.some(k=>set.has(k)))g.forEach(k=>set.add(k));});
   const out={};set.forEach(k=>{out[k]=row[k]??null;});
   return out;
@@ -4399,7 +4406,7 @@ function getGoal(key){return S.get(key)||[''];}
 function saveGoal(key,lines){S.set(key,lines);markGPending(key);autoSync('goal',key);}
 
 // ── SUPABASE SYNC
-function _todoRow(dk,t){return {date_key:dk,text:t.text,done:t.done,created:t.created,time_section:t.timeSection||'none',client_id:t.cid,strike_parts:t.strikeParts||[],strike_times:t.strikeTimes||{},completed_at:(t.completedAt!=null?t.completedAt:null),sort_order:(typeof t.sortOrder==='number'?t.sortOrder:null),is_event:!!t.isEvent,event_cat:t.eventCat||null,event_time:t.eventTime||null,event_end_date:t.eventEndDate||null,cat:t.cat||'todo',pinned:!!t.pinned,recur_rule_cid:t.recurRuleCid||null,alert_time:t.alertTime||null,event_alert_on:!!t.eventAlertOn,todo_alert_on:!!t.todoAlertOn,is_vacation:!!t.isVacation};}
+function _todoRow(dk,t){return {date_key:dk,text:t.text,done:t.done,created:t.created,time_section:t.timeSection||'none',client_id:t.cid,strike_parts:t.strikeParts||[],strike_times:t.strikeTimes||{},completed_at:(t.completedAt!=null?t.completedAt:null),sort_order:(typeof t.sortOrder==='number'?t.sortOrder:null),is_event:!!t.isEvent,event_cat:t.eventCat||null,event_time:t.eventTime||null,event_end_date:t.eventEndDate||null,cat:t.cat||'todo',pinned:!!t.pinned,recur_rule_cid:t.recurRuleCid||null,alert_time:t.alertTime||null,event_alert_on:!!t.eventAlertOn,todo_alert_on:!!t.todoAlertOn,is_vacation:!!t.isVacation,link:t.link||null};}
 async function syncTodosDown(dk){return syncTodosDownMany([dk]);}
 // 같은 dk에 대한 업로드가 동시에(재진입) 실행되는 것을 막는 락 — saveTodos의 즉시 업로드(autoSync)와
 // 탭 전환/주기 동기화(syncAll)가 같은 dk를 거의 동시에 올리면, 두 개의 upsert 요청이 겹쳐 서버가
@@ -6369,7 +6376,8 @@ function renderTodos(){
     const completedTimeHtml=(t.done&&t.completedAt)?`<div class="todo-completed-time" onclick="event.stopPropagation();openTodoCompletedTimePicker(${i})">${formatCompletedTimeHHMM(t.completedAt)}</div>`:'';
     const recurIconHtml=t.recurRuleCid?'<i class="ti ti-repeat ico-sz-11" style="color:var(--tm);flex-shrink:0;" aria-hidden="true" title="반복"></i>':'';
     const alertIconHtml=_todoAlertIconHtml(t.todoAlertOn,t.alertTime);
-    const rightIconsHtml=(recurIconHtml||alertIconHtml)?`<div style="display:flex;align-items:center;gap:4px;margin-left:auto;">${recurIconHtml}${alertIconHtml}</div>`:'';
+    const linkHtml=_todoLinkHtml(t.link);
+    const rightIconsHtml=(recurIconHtml||alertIconHtml||linkHtml)?`<div style="display:flex;align-items:center;gap:4px;margin-left:auto;">${recurIconHtml}${alertIconHtml}${linkHtml}</div>`:'';
     el.innerHTML=`${handleHtml}${chkHtml}${completedTimeHtml}<span class="todo-txt${t.done?' done':''}" data-todo-i="${i}" style="${partModeStyle}">${textHtml}</span>${rightIconsHtml}`;
     const hasMultipleParts=_isTouchDevice()&&parseTodoTextParts(t.text).parts.length>1;
     attachTodoItemClick(el,i,t.cid||'');
@@ -6414,7 +6422,7 @@ function parseScheduleTodos(dk,todos){
     if(!m)return;
     const hh=parseInt(m[1],10),mm=parseInt(m[2],10);
     if(hh>23||mm>59)return;
-    items.push({i:i,cid:t.cid,time:m[1].padStart(2,'0')+':'+m[2],min:hh*60+mm,label:m[3],done:t.done,todoAlertOn:t.todoAlertOn,alertTime:t.alertTime});
+    items.push({i:i,cid:t.cid,time:m[1].padStart(2,'0')+':'+m[2],min:hh*60+mm,label:m[3],done:t.done,todoAlertOn:t.todoAlertOn,alertTime:t.alertTime,link:t.link});
   });
   // 정렬 우선순위: ①지연(시각이 이미 지났는데 미완료 — 가장 급함) → ②아직 안 온 시각(가까운 순) → ③완료(맨 뒤).
   // 기존엔 지난 시각도 "다음날 것"으로 계산해 남은 시간이 커져버려, 정작 제일 급한 지연 항목이 뒤로 밀리는 문제가 있었음.
@@ -6470,7 +6478,7 @@ function renderScheduleList(dk,items){
       :`<div class="rt-time">${it.time}</div>`;
     // 오늘 할일 목록과 동일한 규칙(renderTodos의 alertIconHtml 계산과 동일) — 알림이 켜져있고 시각이 있을 때만 노출.
     const alertIconHtml=_todoAlertIconHtml(it.todoAlertOn,it.alertTime);
-    el.innerHTML=`<div class="chk${it.done?' on':''}" onclick="toggleTodo(${it.i},'${it.cid||''}')"></div>${timeClickHtml}<div class="rt-text" onclick="openTodoSheet(${it.i})">${escapeHtml(it.label)}</div>${alertIconHtml}`;
+    el.innerHTML=`<div class="chk${it.done?' on':''}" onclick="toggleTodo(${it.i},'${it.cid||''}')"></div>${timeClickHtml}<div class="rt-text" onclick="openTodoSheet(${it.i})">${escapeHtml(it.label)}</div>${alertIconHtml}${_todoLinkHtml(it.link)}`;
     list.appendChild(el);
   });
 }
@@ -6703,6 +6711,7 @@ function _carryTodoAlert(t){
   if(!t||t.isEvent||!t.todoAlertOn||!t.alertTime)return {};
   return {alertTime:t.alertTime,todoAlertOn:true};
 }
+const _carryTodoLink=t=>t&&t.link?{link:t.link}:{}; // 옮기거나 복사해도 링크가 따라가게
 function _scheduleCarriedAlert(nt,targetDk){
   const basis=alertBasisTimeFor(nt);
   if(basis)syncAlertFor('todo',nt.cid,targetDk,basis,nt.text);
@@ -6719,7 +6728,7 @@ function relocateTodo(dk,idx,targetDk,mode){
   if(!hasMultipleParts){
     const targetTodos=getTodos(targetDk);
     if(targetTodos.some(x=>x.text===todo.text))return{success:false,message:'이미 해당 날짜에 있어요'};
-    const nt={text:todo.text,done:false,created:Date.now(),timeSection:todo.timeSection||'none',cid:genCid(),strikeParts:[],strikeTimes:{},pinned:todo.pinned||false,..._carryTodoAlert(todo)};
+    const nt={text:todo.text,done:false,created:Date.now(),timeSection:todo.timeSection||'none',cid:genCid(),strikeParts:[],strikeTimes:{},pinned:todo.pinned||false,..._carryTodoAlert(todo),..._carryTodoLink(todo)};
     targetTodos.push(nt);
     saveTodos(targetDk,targetTodos);
     _scheduleCarriedAlert(nt,targetDk);
@@ -6743,7 +6752,7 @@ function relocateTodo(dk,idx,targetDk,mode){
   const targetTodos=getTodos(targetDk);
   if(!targetTodos.some(x=>x.text===movedText)){
     // 옮겨가는 조각들은 아직 미완료 상태이므로 시각 정보 없이 새로 시작
-    const nt={text:movedText,done:false,created:Date.now(),timeSection:todo.timeSection||'none',cid:genCid(),strikeParts:[],strikeTimes:{},pinned:todo.pinned||false,..._carryTodoAlert(todo)};
+    const nt={text:movedText,done:false,created:Date.now(),timeSection:todo.timeSection||'none',cid:genCid(),strikeParts:[],strikeTimes:{},pinned:todo.pinned||false,..._carryTodoAlert(todo),..._carryTodoLink(todo)};
     targetTodos.push(nt);
     saveTodos(targetDk,targetTodos);
     _scheduleCarriedAlert(nt,targetDk);
@@ -7338,7 +7347,7 @@ function openNewMemoFromHome(){
 // 남은 할 일 시트 — 오늘 미완료 할 일(일정 제외)을 목록으로 보여주고, 누르면 기존 완료 처리(toggleTodoAt)로 체크.
 function _aflTodoRowsHtml(dk){
   const rows=[];
-  getTodos(dk).forEach((t,i)=>{if(!t.isEvent&&!t.done)rows.push(`<div class="afl-todo-row" onclick="checkAfternoonTodo(${i},'${escapeAttr(t.cid||'')}')"><span class="afl-todo-ck"></span><span class="afl-todo-text">${escapeHtml(t.text||'')}</span></div>`);});
+  getTodos(dk).forEach((t,i)=>{if(!t.isEvent&&!t.done)rows.push(`<div class="afl-todo-row" onclick="checkAfternoonTodo(${i},'${escapeAttr(t.cid||'')}')"><span class="afl-todo-ck"></span><span class="afl-todo-text">${escapeHtml(t.text||'')}</span>${_todoLinkHtml(t.link)}</div>`);});
   return rows.length?rows.join(''):'<div class="afl-todo-empty">남은 할 일이 없어요</div>';
 }
 function openAfternoonTodoSheet(){
@@ -8503,7 +8512,7 @@ async function confirmTodo(){
     todos.splice(editIdx,1);
     saveTodos(dk,todos);
     const targetTodos=getTodos(newDk);
-    targetTodos.push({text,done:old.done||false,created:old.created||Date.now(),timeSection,isEvent:true,eventCat,eventTime,eventEndDate,cid:old.cid,strikeParts:[],strikeTimes:{},pinned:false,alertTime:null,eventAlertOn,isVacation});
+    targetTodos.push({text,done:old.done||false,created:old.created||Date.now(),timeSection,isEvent:true,eventCat,eventTime,eventEndDate,cid:old.cid,strikeParts:[],strikeTimes:{},pinned:false,alertTime:null,eventAlertOn,isVacation,..._carryTodoLink(old)});
     saveTodos(newDk,targetTodos);
     // 연속일정 저장(오프 여부 포함)이 로컬에 실제로 반영된 뒤에 캐시 무효화+배너 재렌더 — saveTodos 이전에 하면 옛 값으로 다시 그려지는 타이밍 문제가 있음.
     if(eventEndDate)_invalidateVacationCache();
@@ -8723,7 +8732,7 @@ function confirmTodoToReserve(cat){
   todos.splice(ti,1);
   saveTodos(dk,todos);
   const reserveTodos=getReserveTodos();
-  reserveTodos.push({text:t.text,done:false,created:Date.now(),timeSection:'none',cid:genCid(),cat});
+  reserveTodos.push({text:t.text,done:false,created:Date.now(),timeSection:'none',cid:genCid(),cat,..._carryTodoLink(t)});
   saveReserveTodos(reserveTodos);
   updateReserveCountBadge();
   renderTodos();
@@ -9058,11 +9067,11 @@ function _scrPatch(p){rowPut('scrap',_scrSheetCid,p);renderScraps();}
 function scrapSheetCat(k){const r=rowFind('scrap',_scrSheetCid);if(!r)return;_scrPatch({cat:r.cat===k?null:k});if(_scrFresh===r.cid){_scrFresh=null;renderScraps();}renderScrapSheet();}
 function scrapSheetNote(v){if(rowFind('scrap',_scrSheetCid))_scrPatch({note:v.trim()||null});}
 function scrapSheetStar(){const r=rowFind('scrap',_scrSheetCid);if(!r)return;_scrPatch({star:!r.star});renderScrapSheet();}
-// 할 일에는 제목만 — 조각 구분자(/ >)와 줄바꿈은 빼서 조각으로 쪼개지지 않게. 스크랩은 그대로 남음
+// 할 일에는 제목과 링크(글 스크랩은 제목만) — 조각 구분자(/ >)와 줄바꿈은 빼서 조각으로 쪼개지지 않게. 스크랩은 그대로 남음
 function scrapSheetTodo(){
   const r=rowFind('scrap',_scrSheetCid);closeSheet('scrap-sheet');if(!r)return;
   const text=(r.kind==='text'?_scrTitle(r):r.title||r.site||'스크랩 보기').replace(/[\/>\s]+/g,' ').trim().slice(0,60),dk=dateKey(getLogicalDate()),todos=getTodos(dk);
-  todos.push({text,done:false,created:Date.now(),timeSection:'none',cid:genCid(),strikeParts:[],strikeTimes:{}});
+  todos.push({text,done:false,created:Date.now(),timeSection:'none',cid:genCid(),strikeParts:[],strikeTimes:{},...(r.kind!=='text'&&r.url?{link:r.url}:{})});
   saveTodos(dk,todos);if(dk===dateKey(currentDate))renderTodos();
   showToast('오늘 할 일에 넣었어요');
 }
@@ -16020,7 +16029,7 @@ function renderReserveList(){
     el.innerHTML=handleHtml
       +`<button class="item-cat-icon ${cat}" onclick="toggleItemCatDropup(this,${i})" title="카테고리 변경"><i class="ti ${catIcon[cat]} ico-sz-15" aria-hidden="true"></i></button>`
       +`<span class="reserve-text" data-i="${i}">${escapeHtml(t.text)}</span>`
-      +`<div class="item-actions">`
+      +`<div class="item-actions">`+_todoLinkHtml(t.link)
       +`<button class="reserve-act-btn" onclick="openReserveMoveModal(${i})" title="날짜 지정"><i class="ti ti-calendar-plus ico-sz-15" aria-hidden="true"></i></button>`
       +`<button class="reserve-del-btn" onclick="deleteReserveTodo(${i})" title="삭제"><i class="ti ti-x ico-sz-14" aria-hidden="true"></i></button>`
       +`</div>`;
@@ -16153,7 +16162,7 @@ function confirmReserveMove(){
   }
   saveReserveTodos(todos);
   // 선택한 날짜 투두에 추가
-  const newTodo={text:movedText,done:false,created:Date.now(),timeSection:_reserveSection,cid:genCid()};
+  const newTodo={text:movedText,done:false,created:Date.now(),timeSection:_reserveSection,cid:genCid(),..._carryTodoLink(t)};
   const targetTodos=getTodos(val);targetTodos.push(newTodo);saveTodos(val,targetTodos);
   // 오늘 날짜면 화면도 갱신
   if(val===dateKey(currentDate))renderTodos();

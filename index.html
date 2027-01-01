@@ -600,6 +600,10 @@ body{height:100%;overflow:hidden;font-family:'DM Sans',sans-serif;-webkit-font-s
 .chk.ts-none.on::after{border-color:var(--pal-warmgray-text);}
 .todo-txt{flex:1;line-height:1.4;cursor:pointer;}
 .todo-txt.done{text-decoration:line-through;color:var(--tm);}
+/* 할일에 딸린 링크 — 아이콘은 작게, 누르는 범위는 줄 높이만큼 넓게 */
+.todo-link{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:36px;height:34px;margin:-8px -11px -8px -7px;color:rgba(75,145,180,0.85);text-decoration:none;-webkit-tap-highlight-color:transparent;}
+.todo-link i{font-size:15px;}.todo-item:has(.todo-txt.done) .todo-link{opacity:.55;}.todo-link:active{opacity:.5;}
+.afl-todo-row .todo-link{margin:-6px -4px -6px auto;}.reserve-item .todo-link{margin:-4px 0;}
 .add-btn-row{display:flex;gap:8px;margin-top:8px;}
 .add-btn-half{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;height:38px;box-sizing:border-box;background:rgba(255,250,240,.35);border:1.3px dashed color-mix(in srgb, var(--tp) 22%, transparent);border-radius:10px;color:var(--ts);font-size:calc(var(--main-text-size) - 1px);cursor:pointer;font-family:'DM Sans',sans-serif;position:relative;}
 .add-btn-half:active{opacity:.65;}
@@ -3393,7 +3397,7 @@ winter:{en:'hello winter',art:()=>{const fk=(x,y,r,t0)=>`<circle class="se-flk" 
   </div>
 </div>
 
-<script src="app.js?v=20270101c"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20270101d"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>
