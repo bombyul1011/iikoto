@@ -95,7 +95,6 @@ function _woPaint(el,weeks,all){
       <div class="wl-7tot">${tot(days,'일','운동한 날')}${tot(hrs(totMin),'h','운동 시간')}${tot(inRange.length?Math.round(totMin/inRange.length):'–',inRange.length?'분':'','평균')}</div>
       ${split?`<div class="wo-split">${split}</div><div class="wo-split-lg">${splitLg}</div>`:''}
       <div class="wo-cal">${hdr}${cal}</div>
-      <div class="wo-cap">${_woWeek?'같은 주를 다시 누르면 전체 메모로':'주를 누르면 아래 메모가 그 주로 걸러져요'}</div>
     </div>
     <div class="wo-mhd"><span class="slabel">메모</span><div class="wo-filt">${filt}</div></div>
     <div class="card wo-mlist">${rows||'<div class="wl-empty" style="padding:10px 0;">기록이 없어요</div>'}${mem.length>_woShow?`<div class="wo-more" onclick="woMore()">더 보기</div>`:''}</div>`;

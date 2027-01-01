@@ -1515,12 +1515,11 @@ body:has(#v-home.on .afl-dock) .undo-toast{bottom:100px;}
 .wo-cal{margin-top:14px;padding-top:11px;border-top:1px dashed rgba(var(--divider-rgb),0.35);display:flex;flex-direction:column;gap:6px;}
 .wo-cw{display:flex;align-items:center;gap:6px;cursor:pointer;border-radius:6px;}
 .wo-cw .lb{width:46px;font-size:var(--xs-label-size);color:var(--tm);white-space:nowrap;}
-.wo-cw .cells{flex:1;display:flex;gap:3px;}.wo-cw .cells i{flex:1;height:14px;border-radius:4px;background:rgba(var(--divider-rgb),0.15);}
+.wo-cw .cells{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;}.wo-cw .cells i{height:14px;border-radius:4px;background:rgba(var(--divider-rgb),0.15);}
 .wo-cw .cells i.fut{background:none;border:1px dashed rgba(var(--divider-rgb),0.35);box-sizing:border-box;}
 .wo-cw .n{width:28px;text-align:right;font-size:var(--xs-label-size);color:var(--tm);}.wo-cw .n.ok{color:var(--ts);font-weight:500;}
-.wo-cw.hdr{cursor:default;}.wo-cw.hdr .cells span{flex:1;text-align:center;font-size:var(--xs-label-size);color:var(--tm);}
+.wo-cw.hdr{cursor:default;}.wo-cw.hdr .cells span{text-align:center;font-size:var(--xs-label-size);color:var(--tm);}
 .wo-cw.sel{background:rgba(var(--pal-yellow-rgb),0.18);box-shadow:0 0 0 3px rgba(var(--pal-yellow-rgb),0.18);}
-.wo-cap{font-size:var(--xs-label-size);color:var(--tm);text-align:right;margin-top:7px;}
 .wo-mhd{display:flex;justify-content:space-between;align-items:center;margin:16px 2px 7px;}
 .wo-mhd .slabel{margin:0;}
 .wo-filt{display:flex;gap:10px;}.wo-filt span{font-size:var(--xs-label-size);padding:2px 1px 3px;color:var(--tm);cursor:pointer;border-bottom:2px solid transparent;}
@@ -3394,7 +3393,7 @@ winter:{en:'hello winter',art:()=>{const fk=(x,y,r,t0)=>`<circle class="se-flk" 
   </div>
 </div>
 
-<script src="app.js?v=20270101b"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
+<script src="app.js?v=20270101c"></script> <!-- app.js를 수정해 올릴 때마다 v= 뒤 값을 바꿔야 브라우저가 옛 app.js를 재사용하지 않음(index.html과 버전이 어긋나면 새 UI가 옛 스크립트와 짝이 안 맞음) -->
 
 </body>
 </html>
