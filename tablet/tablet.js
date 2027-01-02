@@ -311,7 +311,7 @@ function calcSleepRegularity(sleepTimesMin,wakeTimesMin){
 function countContentsCompletedInRange(contents,startDk,endDk){
   return (contents||[]).filter(c=>{
     if(c.content_cat==='music')return c.start_date&&c.start_date>=startDk&&c.start_date<=endDk;
-    if(c.status!=='done'&&c.status!=='stopped')return false;
+    if(!_isContentCompleted(c))return false; // 중단작은 편수에서 제외(2027-01-02)
     if(!c.end_date)return false;
     return c.end_date>=startDk&&c.end_date<=endDk;
   }).length;
@@ -511,7 +511,7 @@ function switchTab(tab){
   else if(tab==='month'){loadMonthTab();}
   else if(tab==='reports'){resetReportsView();loadReportsTab();}
   else if(tab==='yearly')loadYearlyTab();
-  else if(tab==='settings'){_loadClaudeKeyStatus();_loadAppKeyStatus();}
+  else if(tab==='settings'){_loadAppKeyStatus();}
 }
 
 // ══════════════════════════════════════════════════════════
@@ -1201,14 +1201,14 @@ function shiftSelectedWeek(delta){
   loadWeekTab();
 }
 function goToCurrentWeek(){
-  const d=new Date();
+  const d=logicalTodayDate();
   _selectedDate=d;
   _sideCalDate=new Date(d);
   renderMiniCal();
   loadWeekTab();
 }
 function jumpTimelineToToday(){
-  const d=new Date();
+  const d=logicalTodayDate();
   _selectedDate=d;
   _sideCalDate=new Date(d);
   renderMiniCal();
@@ -1244,7 +1244,9 @@ function getWeekDates(baseDate){
   return arr;
 }
 
+let _wkLoadGen=0,_moLoadGen=0,_rpLoadGen=0,_mrpLoadGen=0; // 주·달을 빠르게 넘길 때 늦게 끝난 옛 조회가 화면을 덮지 않게(오늘탭 _tlLoadGen과 같은 방식)
 async function loadWeekTab(){
+  const gen=++_wkLoadGen;
   const weekDates=getWeekDates(_selectedDate);
   const wk='week:'+weekDates[0];
   const startDk=weekDates[0],endDk=weekDates[6];
@@ -1315,6 +1317,7 @@ async function loadWeekTab(){
     fetchVacationRanges(startDk,cmpEndDk),
     fetchVacationRanges(lastStartDk,lastCmpEndDk)
   ]);
+  if(gen!==_wkLoadGen)return;
   // 현재 읽는 책 1권 + 전체 책 목록 — 이제 contents(content_cat='book')에서 직접 파생(reading_books 제거로 별도 쿼리 불필요)
   const weekBooks=(contents||[]).filter(c=>c.content_cat==='book');
   const readingBook=weekBooks.find(c=>c.status==='watching');
@@ -1617,7 +1620,7 @@ function _bookCidSetOf(contents){
   return new Set((contents||[]).filter(c=>c.content_cat==='book').map(c=>c.client_id));
 }
 function _bookFinishedInRange(contents,startDk,endDk){
-  return (contents||[]).filter(c=>c.content_cat==='book'&&_isContentFinished(c)&&c.end_date&&c.end_date>=startDk&&c.end_date<=endDk);
+  return (contents||[]).filter(c=>c.content_cat==='book'&&_isContentCompleted(c)&&c.end_date&&c.end_date>=startDk&&c.end_date<=endDk);
 }
 // 현재 읽고 있는 책의 표지+진행률 바(무지개 구슬 포함)와, content_daily_log 기준 연속 독서일(스트릭)을 함께 보여줌.
 // 스트릭 계산은 본앱 getReadingStreak과 동일한 로직(어제부터 거슬러 올라가며 기록이 끊기는 지점까지 카운트)을
@@ -1866,6 +1869,7 @@ let _monthCalDate=new Date();
 const EX_WEEK_GOAL=3; // 운동 주간 목표(주 3회) — 습관·운동 카드의 주별 동그라미 수
 let _mcalHidden=new Set(); // 달력 보기 필터에서 끈 항목(ev 일정 · tx 하루한줄 · sl 수면 · dots 습관) — 달을 옮겨도 유지
 async function loadMonthTab(){
+  const gen=++_moLoadGen;
   _monthCalDate=new Date(_selectedDate);
   const y=_monthCalDate.getFullYear(),mo=_monthCalDate.getMonth();
   document.getElementById('month-title').textContent=`${y}년 ${mo+1}월`;
@@ -1890,6 +1894,7 @@ async function loadMonthTab(){
     supaFetch(`sleep?date_key=gte.${startDk}&date_key=lte.${endDk}&select=date_key,sleep_time,wake_time`),
     supaFetch(`todos?is_event=eq.true&date_key=gte.${prevMk}-01&date_key=lte.${endDk}&select=date_key,text,event_time,event_cat,event_end_date`)
   ]);
+  if(gen!==_moLoadGen)return;
   const mb=_bodyInRange(bodyRecs,startDk,endDk);
   renderMonthWellnessCard(_wellnessFlowOf(mMealRows,mExRows,startDk,endDk),_wellnessFlowOf(mMealRows,mExRows,prevMk+'-01',prevMk+'-31'),mb.body,mb.bodyPrev,mb.lastBody);
   const contentsData={cur:curContents||[],prev:prevContents||[]};
@@ -1988,6 +1993,8 @@ function mcalOpenDay(dk){
 // 콘텐츠 완결 여부 판정(done 또는 stopped) — 6곳에 흩어져 있던 동일 조건을 통합.
 // 음악은 이 판정 대상이 아님(진행/완결 개념 자체가 없음, 항상 등록일만 사용).
 function _isContentFinished(c){return c.status==='done'||c.status==='stopped';}
+// 끝까지 본 것만 — '완결 편수'를 셀 때 씀(목록·달력에는 중단작도 '중단'으로 남음)
+function _isContentCompleted(c){return c.status==='done';}
 function isContentCarryOverTablet(c,mk){
   if(c.content_cat==='music')return false;
   if(c.status==='watching')return true;
@@ -2004,6 +2011,7 @@ function _cgridPeriodLabel(c){
   return (e||s||'').slice(5).replace('-','.');
 }
 async function renderMonthTimetable(y,mo,contentsData){
+  const gen=_moLoadGen;
   const el=document.getElementById('month-tt');
   const mk=`${y}-${pad(mo+1)}`;
   const prevMk=monthKeyOf(new Date(y,mo-1,1));
@@ -2019,6 +2027,7 @@ async function renderMonthTimetable(y,mo,contentsData){
   if(hasWatching){
     const startDk=`${mk}-01`,endDk=`${mk}-31`;
     const rblocks=(await supaFetch(`rhythm_blocks?date_key=gte.${startDk}&date_key=lte.${endDk}&cat=eq.enjoy`))||[];
+    if(gen!==_moLoadGen)return;
     const cidMap=_contentsByCidMap([...contents,...prevContents]);
     watchedDaysByCid={};
     rblocks.forEach(b=>{
@@ -2221,6 +2230,7 @@ function switchMonthContentView(v){
   document.getElementById('month-tt').style.display=v==='tl'?'':'none';
 }
 async function renderMonthGallery(y,mo,contentsData){
+  const gen=_moLoadGen;
   const el=document.getElementById('month-gallery');
   const mk=`${y}-${pad(mo+1)}`;
   const dim=new Date(y,mo+1,0).getDate();
@@ -2235,6 +2245,7 @@ async function renderMonthGallery(y,mo,contentsData){
   switchMonthContentView(_mgalView);
   if(!list.length){el.innerHTML='<div class="empty-msg">이 달엔 감상한 콘텐츠가 없어요</div>';return;}
   const {logsByCid,sessByDkCid}=await _loadContentLogsAndSessions(list.filter(c=>c.content_cat!=='music'),`${mk}-01`,`${mk}-${pad(dim)}`,all);
+  if(gen!==_moLoadGen)return;
   _mgalLogs=logsByCid;_mgalSess={};
   Object.keys(sessByDkCid).forEach(k=>{const [dk,cid]=k.split('|');(_mgalSess[cid]=_mgalSess[cid]||{})[dk]=sessByDkCid[k];});
   // 처음엔 감상 로그가 있는 첫 작품을 펼쳐 둠(없으면 닫힌 상태)
@@ -2259,7 +2270,7 @@ function _renderMgal(){
   const tiles=_mgalList.map(c=>{
     const meta=CAT_ICON_META[c.content_cat]||{icon:'ti-stack-2',bg:'rgba(150,150,150,1)'};
     const img=c.poster?`<img src="${c.poster}" alt="" loading="lazy">`:`<span class="mgal-fb" style="background:${meta.bg};"><i class="ti ${meta.icon}" aria-hidden="true"></i></span>`;
-    const st=c.content_cat==='music'?'':(c.status==='watching'?(c.content_cat==='book'?'읽는 중':'보는 중'):'완결');
+    const st=c.content_cat==='music'?'':(c.status==='watching'?(c.content_cat==='book'?'읽는 중':'보는 중'):(c.status==='stopped'?'중단':'완결'));
     const n=c.content_cat==='music'?0:_mgalDays(c).length;
     return `<div class="mgal-tile${c.client_id===_mgalSel?' sel':''}" onclick="selectMgal('${c.client_id}')"><div class="mgal-sq">${img}${st?`<span class="mgal-st${c.status==='watching'?' w':''}">${st}</span>`:''}${n?`<span class="mgal-n">${n}일</span>`:''}</div><div class="mgal-tt">${escapeHtml(c.title||'')}</div><div class="mgal-ts">${(WCAL_CAT_META[c.content_cat]||{}).label||''}</div></div>`;
   }).join('');
@@ -2310,6 +2321,7 @@ function _mgalPanelHtml(c){
 // 이번 달 미니 통계바 — 주간탭과 같은 renderStatBar: 전월 대비 증감을 "오늘과 같은 날짜까지"만 잘라서 비교.
 // 당월이 진행 중(오늘이 이 달 안)이면 이번달/전달 모두 1일~오늘 날짜(day)까지만 반영. 과거 달을 보고 있으면 절단 없이 해당 달 전체 vs 전달 전체.
 async function renderMonthStatBar(y,mo,habitsData){
+  const gen=_moLoadGen;
   const mk=`${y}-${pad(mo+1)}`;
   const daysInMonth=new Date(y,mo+1,0).getDate();
   const realEndDk=`${mk}-${pad(daysInMonth)}`;
@@ -2346,6 +2358,7 @@ async function renderMonthStatBar(y,mo,habitsData){
     fetchVacationRanges(startDk,cmpEndDk),
     fetchVacationRanges(prevStartDk,prevCmpEndDk)
   ]);
+  if(gen!==_moLoadGen)return;
   const habits=_getHabitsActiveInRange(habitsRaw0||[],startDk,cmpEndDk); // 이 달(cmpEndDk까지) 범위 안에서 활성이었던 습관만 — 현재 시점 기준이 아니므로 과거 달 조회 시에도 정확
 
   renderStatBar('month-stat-bar',{
@@ -2404,6 +2417,7 @@ function _calcWatchTimeByCat(rblocks,contents,allContents){
 // 이번 달 수집한 문장(reading_quotes) — created 타임스탬프 기준, 책 단위로 그룹핑.
 // book_cid는 2026-08-29 본앱 통합 이후 contents.client_id와 동일한 ID 체계이므로 contents에서 직접 조회.
 async function renderMonthQuotes(y,mo){
+  const gen=_moLoadGen;
   const el=document.getElementById('month-quotes');
   const startMs=new Date(y,mo,1,0,0,0,0).getTime();
   const daysInMonth=new Date(y,mo+1,0).getDate();
@@ -2412,6 +2426,7 @@ async function renderMonthQuotes(y,mo){
     supaFetch(`reading_quotes?created=gte.${startMs}&created=lte.${endMs}&order=created.desc&select=text,created,book_cid,comment`),
     _ensureBareonbatangLoaded()
   ]);
+  if(gen!==_moLoadGen)return;
   const card=el.closest('.month-quotes-card');
   if(card)card.classList.toggle('empty',!rows||!rows.length); // 문장이 없는 달은 카드를 한 줄로 접음
   if(!rows||!rows.length){el.innerHTML='<div class="empty-msg">이번 달 수집한 문장이 없어요</div>';return;}
@@ -2420,6 +2435,7 @@ async function renderMonthQuotes(y,mo){
   if(bookCids.length){
     const cidFilter=bookCids.map(c=>`"${c}"`).join(',');
     const books=await supaFetch(`contents?client_id=in.(${cidFilter})&content_cat=eq.book&select=client_id,title,author,poster`);
+    if(gen!==_moLoadGen)return;
     (books||[]).forEach(b=>{bookMap[b.client_id]={cid:b.client_id,title:b.title,author:b.author,poster:b.poster};});
   }
   const groups=[];
@@ -2487,33 +2503,6 @@ function resetFontSize(){
 }
 
 // ══════════════════════════════════════════════════════════
-// Claude API 키 — 본앱과 동일한 방식(브라우저 localStorage에만 저장, 서버 전송 없음).
-// 2026-12-04 아카이브앱 자체 AI 호출을 멈춰 지금은 키 입력칸만 남음(같은 출처라 본앱과 같은 키를 공유).
-// ══════════════════════════════════════════════════════════
-function getClaudeKey(){return localStorage.getItem('claude_api_key')||'';}
-function saveClaudeApiKey(){
-  const input=document.getElementById('claude-api-key-input');
-  const statusEl=document.getElementById('api-key-status');
-  const key=(input.value||'').trim();
-  if(!key){
-    localStorage.removeItem('claude_api_key');
-    statusEl.textContent='키를 비워서 저장했어요';
-    statusEl.classList.remove('saved');
-    return;
-  }
-  localStorage.setItem('claude_api_key',key);
-  input.value='';
-  input.placeholder='저장됨 (••••••••)';
-  statusEl.textContent='저장했어요';
-  statusEl.classList.add('saved');
-}
-function _loadClaudeKeyStatus(){
-  const input=document.getElementById('claude-api-key-input');
-  if(!input)return;
-  if(getClaudeKey())input.placeholder='저장됨 (••••••••)';
-}
-
-// ══════════════════════════════════════════════════════════
 // 리포트탭 — 월간종합/주간 리뷰(2026-11-30 주간종합·습관·메모 통합), 월 단위로 모아보기
 // ══════════════════════════════════════════════════════════
 let _reportMonthDate=new Date();
@@ -2542,8 +2531,9 @@ async function _syncReadReportsFromServer(){
   if(_readReportsServerSynced)return; // 세션당 한 번만 — 매 탭 진입마다 전체 목록을 다시 받을 필요는 없음
   try{
     const rows=await supaFetch(`ai_cache?cache_key=like.${encodeURIComponent(REPORT_READ_PREFIX)}*&select=cache_key,content`);
+    if(!rows)return; // 못 받았으면 다음에 다시
     const serverMap=_loadReadReports();
-    (rows||[]).forEach(r=>{serverMap[r.cache_key.slice(REPORT_READ_PREFIX.length)]=r.content||'1';});
+    rows.forEach(r=>{serverMap[r.cache_key.slice(REPORT_READ_PREFIX.length)]=r.content||'1';});
     _saveReadReports(serverMap);
     _readReportsServerSynced=true;
   }catch(e){/* 서버 동기화 실패해도 로컬 캐시만으로 계속 동작 */}
@@ -2595,7 +2585,7 @@ function shiftReportMonth(delta){
 }
 // 로고 클릭 등으로 리포트탭에 재진입할 때 — 어떤 페이지를 보고 있었든 무조건 이번 달 전체보기로 리셋
 function resetReportsView(){
-  _reportMonthDate=new Date();
+  _reportMonthDate=shiftMonthStart(new Date(),_prevMonthlyUnread?-1:0);
   _reportFilter=null;
   document.querySelectorAll('.report-filter-chip').forEach(el=>el.classList.remove('on'));
 }
@@ -2670,6 +2660,7 @@ async function _fetchWeeklyReviewRows(weeks){
   return out;
 }
 async function _loadReportsMonthly(){
+  const gen=++_rpLoadGen;
   const y=_reportMonthDate.getFullYear(),mo=_reportMonthDate.getMonth();
   document.getElementById('report-page-title').textContent=`${y}년 ${mo+1}월`;
   const weeksInMonth=getReportWeeksOfMonth(y,mo);
@@ -2678,20 +2669,25 @@ async function _loadReportsMonthly(){
     supaFetch(`ai_cache?cache_key=in.(claude_monthly_${mk},monthly_report_${mk})&select=cache_key,created_at`),
     _fetchWeeklyReviewRows(weeksInMonth)
   ]);
+  if(gen!==_rpLoadGen)return;
   renderReportSummaryList(monthlyRows,mk);
   renderWeeklyReviewGrid(weeksInMonth,wrRows,false);
 }
 // filter별로 그 해에 필요한 캐시만 모아옴 (연간모드)
 async function _loadReportsYearly(filter){
+  const gen=++_rpLoadGen;
   const y=_reportMonthDate.getFullYear();
   document.getElementById('report-page-title').textContent=`${y}년 전체`;
   if(filter==='monthly'){
     const mkKeys=[];for(let mo=0;mo<12;mo++)mkKeys.push(`monthly_report_${y}-${pad(mo+1)}`,`claude_monthly_${y}-${pad(mo+1)}`);
     const rows=await supaFetch(`ai_cache?cache_key=in.(${mkKeys.join(',')})&select=cache_key,content,expires_at,created_at`);
+    if(gen!==_rpLoadGen)return;
     renderReportMonthlyYearList(rows||[],y);
   }else{
     const weeksInYear=_allWeeksOfYear(y);
-    renderWeeklyReviewGrid(weeksInYear,await _fetchWeeklyReviewRows(weeksInYear),true);
+    const wrRows=await _fetchWeeklyReviewRows(weeksInYear);
+    if(gen!==_rpLoadGen)return;
+    renderWeeklyReviewGrid(weeksInYear,wrRows,true);
   }
 }
 // 종합 리포트 칸 — 그 달 월간종합 리포트(주간은 아래 '주간 리뷰' 칸으로 옮김)
@@ -2881,20 +2877,23 @@ async function _weeklyReviewStatsHtml(wk){
   const line2=[topHabit?`→ 가장 많이 한 습관 <b>${escapeHtml(topHabit[0])}</b>`:'',frequentTodo?`◇ 자주 등장한 일 <b>${escapeHtml(frequentTodo[0])}(${frequentTodo[1]}회)</b>`:''].filter(Boolean).join(' · ');
   return [line1,line2,rhythmSentence?'◈ '+rhythmSentence:''].filter(Boolean).join('<br>');
 }
+let _prevMonthlyUnread=false; // 지난달 월간 리포트를 아직 안 읽었으면 리포트탭을 지난달부터 엶
 async function _updateSideReportBadge(){
   const dot=document.getElementById('side-logo-dot');
   if(!dot)return;
   await _syncReadReportsFromServer();
-  const y=new Date().getFullYear(),mo=new Date().getMonth();
-  const weeksInMonth=getReportWeeksOfMonth(y,mo);
-  const mk=monthKeyOf(new Date());
-  const keys=[`monthly_report_${mk}`,`claude_monthly_${mk}`,...weeksInMonth.map(wk=>`weekly_summary_${_mondayToSundayDk(wk)}`),...weeksInMonth.map(wk=>`challenge_review_week:${wk}`),...weeksInMonth.map(wk=>`weekly_memo_report_week:${wk}`)];
+  const now=new Date(),y=now.getFullYear(),mo=now.getMonth();
+  const prev=new Date(y,mo-1,1),mk=monthKeyOf(now),prevMk=monthKeyOf(prev);
+  // 월간 리포트는 다음 달 1일에, 마지막 주 리뷰는 달이 바뀐 뒤에 나오기도 해서 지난달 것도 함께 확인
+  const weeks=[...getReportWeeksOfMonth(prev.getFullYear(),prev.getMonth()).slice(-1),...getReportWeeksOfMonth(y,mo)];
+  const keys=[`monthly_report_${mk}`,`claude_monthly_${mk}`,`claude_monthly_${prevMk}`,...weeks.flatMap(wk=>Object.values(_wrKeysOf(wk)))];
   const rows=await supaFetch(`ai_cache?cache_key=in.(${keys.map(encodeURIComponent).join(',')})&select=cache_key,created_at`);
+  if(!rows)return;
   const readMap=_loadReadReports();
-  // 키가 존재하는지가 아니라, 그 키의 "현재 버전(created_at)"이 읽은 버전과 같은지로 판정.
-  // 같은 cache_key가 재발행(예: 아카이브앱이 추가 리포트 작업을 하며 upsert)돼도 created_at이 갱신되므로
-  // 예전에 그 키를 읽은 기록이 있어도 새 버전은 다시 "안읽음"으로 잡힘(2026-08-31 구조 개선).
-  const unreadCount=(rows||[]).filter(r=>readMap[r.cache_key]!==r.created_at).length;
+  // 키가 존재하는지가 아니라, 그 키의 "현재 버전(created_at)"이 읽은 버전과 같은지로 판정(다시 발행되면 안 읽음).
+  const unread=rows.filter(r=>readMap[r.cache_key]!==r.created_at);
+  _prevMonthlyUnread=unread.some(r=>r.cache_key===`claude_monthly_${prevMk}`);
+  const unreadCount=unread.length;
   dot.classList.toggle('on',unreadCount>0);
 }
 
@@ -2912,19 +2911,59 @@ async function init(){
 }
 init();
 
-// 태블릿을 오래 켜둔 채로 자정을 넘기는 경우를 위한 안전장치:
-// 화면이 다시 포그라운드로 돌아왔을 때, 오늘탭을 보고 있고 날짜가 바뀌었으면 자동 갱신
+// ── 켜 둔 화면 새로고침(2027-01-02) ──
+// 서버의 표들은 바뀔 때마다 번호표를 남김(본앱과 같은 sync_changes). 화면이 켜져 있으면 30초마다, 앱으로 돌아오면 바로 번호만 물어보고,
+// 달라졌을 때만 지금 탭을 조용히 다시 받음(보던 날짜·스크롤 유지). 연간·월간리포트·설정은 보는 중엔 그대로 두고 탭을 다시 열 때 새로 받음.
+const SYNC_PEEK_MS=30000;
+let _syncVer=null,_syncDirty=false,_syncBusy=false,_lastTodayDk=dateKey(logicalTodayDate());
+async function _syncChanges(since){
+  const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),15000);
+  try{
+    const res=await fetch(SUPA_URL+'/rest/v1/rpc/sync_changes',{method:'POST',headers:supaHeaders({'Content-Type':'application/json'}),body:JSON.stringify({p_since:since}),signal:ctl.signal});
+    return res.ok?await res.json():null;
+  }catch(e){return null;}finally{clearTimeout(t);}
+}
+async function checkServerChanges(){
+  if(_syncBusy||document.visibilityState!=='visible')return;
+  _syncBusy=true;
+  try{
+    _rollToday();
+    const r=await _syncChanges(_syncVer);
+    if(r){
+      if(_syncVer!=null&&(r.reset||(r.changes||[]).length))_syncDirty=true;
+      _syncVer=r.ver;
+    }
+    if(r&&_syncDirty)await _refreshQuietly(); // 서버에 닿았을 때만 — 끊긴 채로 다시 받으면 보던 화면이 비어 버림
+  }finally{_syncBusy=false;}
+}
+// 새벽 4시를 넘겨 '오늘'이 바뀌었을 때 — 오늘을 보고 있었으면 새 오늘로, 지난 날짜를 보고 있었으면 그대로 둠
+function _rollToday(){
+  const dk=dateKey(logicalTodayDate());
+  if(dk===_lastTodayDk)return;
+  if(dateKey(_selectedDate)===_lastTodayDk){_selectedDate=logicalTodayDate();_sideCalDate=new Date(_selectedDate);_syncDirty=true;}
+  _lastTodayDk=dk;
+  renderMiniCal();renderSideProgress();
+}
+async function _refreshQuietly(){
+  const a=document.activeElement;
+  if(document.querySelector('.report-overlay.on,.mobile-cal-overlay.on')||(a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)))return; // 읽거나 적는 중이면 다음 차례에
+  _syncDirty=false;
+  const tab=_currentTab,load={today:loadTimelineTab,week:loadWeekTab,month:loadMonthTab,reports:loadReportsTab}[tab];
+  renderMiniCal();renderSideProgress();
+  if(!load)return;
+  const boxes=[document.querySelector('.main-wrap'),document.getElementById('tab-'+tab)].filter(Boolean),pos=boxes.map(b=>b.scrollTop);
+  await load();
+  if(_currentTab===tab)boxes.forEach((b,i)=>{if(Math.abs(b.scrollTop-pos[i])>1)b.scrollTop=pos[i];});
+}
+checkServerChanges(); // 첫 번은 지금 번호만 받아 둠
+setInterval(checkServerChanges,SYNC_PEEK_MS);
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible')return;
   renderSideGreeting();
-  if(_currentTab!=='today')return;
-  const now=new Date();
-  if(dateKey(now)!==dateKey(_selectedDate)){
-    _selectedDate=now;
-    loadTimelineTab();
-    renderMiniCal();
-  }
+  _updateSideReportBadge(); // 리포트는 번호표가 없어 돌아올 때 따로 확인
+  checkServerChanges();
 });
+window.addEventListener('online',checkServerChanges);
 
 // ══════════════════════════════════════════════════════════
 // 월간리포트 전체페이지 — 리포트탭 "N월 월간종합 리포트" 클릭시에만 진입하는 아카이브 페이지.
@@ -2970,6 +3009,7 @@ function _mrpStatusLabel(c){
   return '완료';
 }
 async function loadMonthlyReportPage(){
+  const gen=++_mrpLoadGen;
   const y=_mrpDate.getFullYear(),mo=_mrpDate.getMonth();
   const mk=monthKeyOf(_mrpDate);
   document.getElementById('mrp-title').textContent=`${y}년 ${mo+1}월 리포트`;
@@ -3023,6 +3063,7 @@ async function loadMonthlyReportPage(){
     fetchVacationRanges(prevStartDk,prevEndDk),
     supaFetch(`ai_cache?cache_key=eq.claude_monthly_${mk}&select=content`)
   ]);
+  if(gen!==_mrpLoadGen)return;
   _mrpClaude=_mrpParseClaude(claudeRows);
 
 
@@ -3589,7 +3630,7 @@ function renderMrpContentsCmp(t,prevRblocks,inRangePrev,inRange,prevContents){
     <div class="mrp-cc-legend"><span><i class="mrp-cc-legend-dot cur"></i>이번 달</span><span><i class="mrp-cc-legend-dot prev"></i>지난달</span></div>`:'';
   // ③ 완결 편수 비교 — renderMrpContents 목록 뷰가 이미 월 범위로 판정해둔 inRange/inRangePrev를 그대로 셈(로직 이중화 방지).
   // 카테고리별 단위: 드라마=편, 영화=편, 독서=권, 음악=곡
-  const countCat=(list,cat)=>(list||[]).filter(c=>c.content_cat===cat).length;
+  const countCat=(list,cat)=>(list||[]).filter(c=>c.content_cat===cat&&c.status!=='stopped').length;
   const CAT_META4=[
     {cat:'drama',label:'드라마',icon:'ti-device-tv',color:'rgba(var(--pal-pink-rgb),1)',unit:'편'},
     {cat:'movie',label:'영화',icon:'ti-movie',color:'rgba(var(--pal-sky-rgb),1)',unit:'편'},
@@ -3676,7 +3717,7 @@ function renderMrpContents(contents,startDk,endDk,rblocks,prevContents,prevRbloc
     const catMin=timeByCat[cat]||0;
     const timeHtml=catMin>0?`<div class="mrp-content-group-time-wrap"><div class="mrp-content-group-time-bar-wrap"><div class="mrp-content-group-time-bar" style="width:${Math.round(catMin/maxCatMin*100)}%;background:${meta.bg};"></div></div><span class="mrp-content-group-time-val">${_fmtDur(catMin)}</span></div>`:'';
     return `<div class="mrp-content-group">
-      <div class="mrp-content-group-head"><i class="ti ${meta.icon}" style="color:${meta.bg};" aria-hidden="true"></i><span>${meta.label}</span><span class="mrp-content-group-count">${groups[cat].filter(c=>!c._paused).length}</span>${timeHtml}</div>
+      <div class="mrp-content-group-head"><i class="ti ${meta.icon}" style="color:${meta.bg};" aria-hidden="true"></i><span>${meta.label}</span><span class="mrp-content-group-count">${groups[cat].filter(c=>!c._paused&&c.status!=='stopped').length}</span>${timeHtml}</div>
       ${lines}
     </div>`;
   }).join('');
@@ -4261,7 +4302,7 @@ function _yrSummaryHeroHtml(ctx){
   const m0=firstAny?+firstAny.slice(5,7):1;
   const months=ctx.elapsedMonths-m0+1;
   const doneTodos=ctx.todos.filter(t=>t.done).length;
-  const finished=(ctx.contents||[]).filter(c=>c.content_cat!=='music'&&_isContentFinished(c)&&c.end_date&&c.end_date.startsWith(String(ctx.y))).length;
+  const finished=(ctx.contents||[]).filter(c=>c.content_cat!=='music'&&_isContentCompleted(c)&&c.end_date&&c.end_date.startsWith(String(ctx.y))).length;
   const ex=ctx.rblocks.filter(b=>b.cat==='exercise'&&b.end_time).length;
   // 새해 첫날처럼 아직 기록이 하나도 없으면 0을 늘어놓는 대신 짧은 안내
   const lead=!days.size?'아직 올해 남긴<br>기록이 없어요':m0>1?`${m0}월에 시작해<br>${days.size}일의 하루를 남겼어요`:`${days.size}일의 하루를<br>남겼어요`;
@@ -4331,7 +4372,7 @@ function _yrSummaryScenesHtml(ctx){
   if(wm>=0)cards.push(card('rhythm','--pal-sky-rgb','--pal-sky-text','가장 바빴던 달',`${wm+1}월`,Math.round(a.workMin[wm]/60),'시간 업무',
     `업무 기록한 날 ${a.workDays[wm]}일 · 하루 평균 ${_fmtDur(Math.round(a.workMin[wm]/Math.max(1,a.workDays[wm])))}`));
   // 2) 가장 많이 본 달 — 완결 수(음악 제외)
-  const fin=Array.from({length:12},(_,m)=>(ctx.contents||[]).filter(c=>c.content_cat!=='music'&&_isContentFinished(c)&&c.end_date&&c.end_date.startsWith(`${ctx.y}-${pad(m+1)}`)).length);
+  const fin=Array.from({length:12},(_,m)=>(ctx.contents||[]).filter(c=>c.content_cat!=='music'&&_isContentCompleted(c)&&c.end_date&&c.end_date.startsWith(`${ctx.y}-${pad(m+1)}`)).length);
   const cm=pick(ctx.states.content,fin);
   if(cm>=0){
     const mins=_yrContentMinutesByMonth(ctx.rblocks,ctx.contents,`${ctx.y}-${pad(cm+1)}`);
@@ -4651,7 +4692,7 @@ function renderYrContentGallery(ctx){
         <div class="bento-lbl">올해의 감상 아카이브</div>
         <div class="yr-cgrid-count-tag"><span id="yr-cgrid-count">${completed.length}</span>개</div>
       </div>
-      <div class="bento-sub" style="margin-top:0;margin-bottom:10px;">완결한 콘텐츠를 최근 순으로 모아봤어요. 눌러보면 평점과 총평을 볼 수 있어요.</div>
+      <div class="bento-sub" style="margin-top:0;margin-bottom:10px;">감상을 마친 콘텐츠를 최근 순으로 모아봤어요. 눌러보면 평점과 총평을 볼 수 있어요.</div>
       <div class="wcal-filter-chips" id="yr-cgrid-filter-chips"></div>
       <div class="yr-cgrid-scroll">
         <div class="cgrid-grid yr-cgrid-grid-4col" id="yr-cgrid-grid-inner">${_yrCgridRowsHtml(_yrCgridList)}</div>
@@ -5547,7 +5588,8 @@ function _tlDominantTextInCat(rblocks,cat){
 async function renderTimelineCompareCard(dk,todayTodos,todaySleep,todayRblocks,todayHabits,todayHabitChecks){
   const el=document.getElementById('tl-compare');
   if(!el)return;
-  el.innerHTML='<div class="empty-msg">비교 데이터를 불러오는 중...</div>';
+  const gen=_tlLoadGen;
+  if(el.dataset.dk!==dk)el.innerHTML='<div class="empty-msg">비교 데이터를 불러오는 중...</div>'; // 같은 날을 다시 받을 땐 깜빡이지 않게 그대로 둠
 
   // 비교 대상 날짜: 어제 1개 + 지난 4주 같은 요일(오늘 제외) 최대 4개
   const baseDate=new Date(dk+'T00:00:00');
@@ -5572,6 +5614,8 @@ async function renderTimelineCompareCard(dk,todayTodos,todaySleep,todayRblocks,t
     (rows||[]).forEach(r=>{(map[r.date_key]=map[r.date_key]||[]).push(r);});
     return map;
   };
+  if(gen!==_tlLoadGen)return;
+  el.dataset.dk=dk;
   const todosByDk=byDk(pastTodos),rblocksByDk=byDk(pastRblocks),habitChecksByDk=byDk(pastHabitChecks);
   const sleepByDk={};(pastSleep||[]).forEach(s=>{sleepByDk[s.date_key]=s;});
   const dowLabel=DOW[baseDate.getDay()]+'요일';
